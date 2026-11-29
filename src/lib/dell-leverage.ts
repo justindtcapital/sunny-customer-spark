@@ -64,6 +64,8 @@ export interface DellRow {
   engagementNotes: string;
   /** Dell-facing asks (DELL_ASKS_FIELD), one per item. */
   asks: string[];
+  /** DTC workstream status (e.g. "Working to Complete", "Stalled", "Early Conversations", "Completed"). */
+  dtcStatus: string;
   completed: boolean;
   /** The DTC "No Success" classification: closed because the work didn't work out. */
   noSuccess: boolean;
@@ -81,6 +83,8 @@ export interface DellWorkstreamInput {
   dellTargets: string;
   dellStakeholders: string;
   fields: Record<string, string>;
+  /** DTC workstream status (optional for callers building synthetic inputs). */
+  workstreamStatus?: string;
   completed: boolean;
   /** The DTC "No Success" classification. */
   noSuccess?: boolean;
@@ -135,6 +139,10 @@ export function dellRowsFrom(
         : { name: l.name, status: l.status })
       : resolveStakeholders(w.dellStakeholders, []).map((l) => ({ name: l.name, status: "unlinked" as const }));
     const products = list(w.fields?.["Dell Products Aligned"] || "");
+    const rawDtc = clean(w.workstreamStatus || w.fields?.["Workstream Status"] || "");
+    const dtcStatus = w.completed || /^(complete|completed)$/i.test(rawDtc)
+      ? "Completed"
+      : rawDtc || (w.noSuccess ? "No Success" : "");
     for (const [motion, statuses] of motions) {
       out.push({
         id: `${w.gid}:${motion}`,
@@ -151,6 +159,7 @@ export function dellRowsFrom(
         products,
         engagementNotes: (w.fields?.[DELL_NOTES_FIELD] || "").trim(),
         asks: parseAsks(w.fields?.[DELL_ASKS_FIELD] || ""),
+        dtcStatus,
         completed: !!w.completed,
         noSuccess: !!w.noSuccess,
         updatedAt: clean(w.lastActivity).slice(0, 10),
@@ -412,6 +421,7 @@ export interface DellWorkstream {
   products: string[];
   engagementNotes: string;
   asks: string[];
+  dtcStatus: string;
   completed: boolean;
   noSuccess: boolean;
   updatedAt: string;
@@ -423,7 +433,7 @@ export function workstreamsOf(rows: DellRow[]): DellWorkstream[] {
   for (const r of rows) {
     const w = by.get(r.workstreamId) ?? {
       workstreamId: r.workstreamId, company: r.company, name: r.name, bu: r.bu, motions: [], stakeholders: r.stakeholders,
-      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, completed: r.completed, noSuccess: r.noSuccess, updatedAt: r.updatedAt,
+      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, dtcStatus: r.dtcStatus, completed: r.completed, noSuccess: r.noSuccess, updatedAt: r.updatedAt,
     };
     if (!w.motions.some((m) => m.motion === r.motion)) w.motions.push({ motion: r.motion, statuses: r.statuses, stage: r.stage });
     by.set(r.workstreamId, w);
@@ -512,4 +522,97 @@ export function workstreamsMissingDellText(
   drafted: ReadonlySet<string> = new Set(),
 ): string[] {
   return [...new Set(workstreams.filter((w) => (!w.engagementNotes || !w.asks.length) && !drafted.has(w.workstreamId)).map((w) => w.workstreamId))].sort();
+}
+
+// ─── Quarterly summary & compact presentation helpers ───────────────
+
+export type QuarterKind = "past" | "next";
+
+const QUARTER_RE = /^(\d{4})-Q([1-4])$/;
+
+export const isQuarterKey = (s: string) => QUARTER_RE.test(s);
+
+/** Calendar quarter key (e.g. "2026-Q4") for a Date or ISO date string. */
+export function quarterOf(date: Date | string = new Date()): string {
+  const iso = typeof date === "string" ? date.slice(0, 10) : date.toISOString().slice(0, 10);
+  const [yStr, mStr] = iso.split("-");
+  const year = Number(yStr) || new Date().getUTCFullYear();
+  const month = Number(mStr) || 1;
+  const q = Math.min(4, Math.max(1, Math.floor((month - 1) / 3) + 1));
+  return `${year}-Q${q}`;
+}
+
+function parseQuarter(key: string): { year: number; q: number } {
+  const m = QUARTER_RE.exec(key);
+  if (!m) throw new Error(`Invalid quarter key: ${key}`);
+  return { year: Number(m[1]), q: Number(m[2]) };
+}
+
+const QUARTER_BOUNDS: Record<number, [string, string]> = {
+  1: ["01-01", "03-31"],
+  2: ["04-01", "06-30"],
+  3: ["07-01", "09-30"],
+  4: ["10-01", "12-31"],
+};
+
+/** Inclusive ISO date range for a calendar quarter key. */
+export function quarterRange(key: string): { from: string; to: string } {
+  const { year, q } = parseQuarter(key);
+  const [start, end] = QUARTER_BOUNDS[q]!;
+  return { from: `${year}-${start}`, to: `${year}-${end}` };
+}
+
+export function prevQuarter(key: string): string {
+  const { year, q } = parseQuarter(key);
+  return q === 1 ? `${year - 1}-Q4` : `${year}-Q${q - 1}`;
+}
+
+export function nextQuarter(key: string): string {
+  const { year, q } = parseQuarter(key);
+  return q === 4 ? `${year + 1}-Q1` : `${year}-Q${q + 1}`;
+}
+
+export function formatQuarter(key: string): string {
+  const m = QUARTER_RE.exec(key);
+  return m ? `Q${m[2]} ${m[1]}` : key;
+}
+
+/** Quarter picker options around `current`, newest first. */
+export function recentQuarters(current: string, back = 5, forward = 1): string[] {
+  const out: string[] = [];
+  let cursor = current;
+  for (let i = 0; i < forward; i++) cursor = nextQuarter(cursor);
+  for (let i = 0; i <= back + forward; i++) {
+    out.push(cursor);
+    cursor = prevQuarter(cursor);
+  }
+  return out;
+}
+
+/** Compact display name for stakeholder chips: first + last name only, titles and parentheticals stripped. */
+export function shortPersonName(name: string): string {
+  const stripped = clean(name)
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .split(/\s*(?:,| - | — | – |\||\/)\s*/)[0] || "";
+  const parts = clean(stripped).split(" ").filter(Boolean);
+  if (parts.length <= 2) return parts.join(" ");
+  return `${parts[0]} ${parts[parts.length - 1]}`;
+}
+
+/** Quarterly summary bullets made Dell-safe: internal terms stripped, deduped, capped in length and count. */
+export function sanitizeQuarterBullets(items: string[], max = 8): string[] {
+  return parseAsks(items.map((x) => sanitizeDellNote(x).slice(0, 220)).join("\n")).slice(0, max);
+}
+
+/** Split a Dell engagement note into a concise first line (headline) and remaining bullet lines. */
+export function noteBullets(text: string): { headline: string; items: string[] } {
+  const rawLines = (text || "")
+    .split(/\n+/)
+    .map((l) => l.replace(/^\s*[-*\u2022]\s*/, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (!rawLines.length) return { headline: "", items: [] };
+  if (rawLines.length > 1) return { headline: rawLines[0]!, items: rawLines.slice(1) };
+  const sentences = rawLines[0]!.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length <= 1) return { headline: rawLines[0]!, items: [] };
+  return { headline: sentences[0]!, items: sentences.slice(1) };
 }

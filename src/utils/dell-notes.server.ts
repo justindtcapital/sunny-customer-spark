@@ -65,3 +65,125 @@ export async function draftDellEngagementNotes(gids: string[]): Promise<{ notes:
   }
   return { notes, asks };
 }
+
+const PastSummarySchema = z.object({
+  positive: z.array(z.string()),
+  concerning: z.array(z.string()),
+});
+
+const NextSummarySchema = z.object({
+  watch: z.array(z.string()),
+  concerning: z.array(z.string()),
+});
+
+const QUARTER_SYSTEM_PAST = [
+  "You are V.I.C., writing a concise retrospective quarterly summary for a Dell Technologies quarterly business review (QBR).",
+  "Return two short bullet lists based only on the workstream movement, notes, asks, and statuses provided.",
+  "positive: 2-5 crisp bullets (max 22 words each) highlighting major wins — new contracts, new deployments, stage advances, live growth, or new active engagements.",
+  "concerning: 1-4 crisp bullets (max 22 words each) highlighting stalls, slips, closed/dropped motions, or engagements missing a Dell sponsor.",
+  "Name the portfolio company first in each bullet (e.g. 'Redis — advanced to Engaged / Progressing with Dell IT.').",
+  "Write neutrally and professionally so the page can be shared with Dell.",
+  "Never mention internal priorities, ROI, rankings, investment amounts, ownership, valuations, or internal opinions of people.",
+  "Do not invent facts or dates not in the input. If a list has nothing concrete, return an empty array.",
+].join(" ");
+
+const QUARTER_SYSTEM_NEXT = [
+  "You are V.I.C., writing a concise forward-looking quarterly summary for a Dell Technologies quarterly business review (QBR).",
+  "Return two short bullet lists based only on the active workstreams, Dell-facing notes, asks, and statuses provided.",
+  "watch: 2-5 crisp bullets (max 22 words each) highlighting things to watch next quarter — upcoming pilots, contract renewals, key decisions, joint launches, or high-momentum engagements.",
+  "concerning: 1-4 crisp bullets (max 22 words each) highlighting upcoming risks — stalled engagements needing a Dell executive sponsor, unresolved asks, or dependencies that could slip.",
+  "Name the portfolio company first in each bullet.",
+  "Write neutrally and professionally so the page can be shared with Dell.",
+  "Never mention internal priorities, ROI, rankings, investment amounts, ownership, valuations, or internal opinions of people.",
+  "Do not invent facts or dates not in the input. If a list has nothing concrete, return an empty array.",
+].join(" ");
+
+export async function draftDellQuarterSummary(
+  quarter: string,
+  kind: "past" | "next",
+): Promise<{ positive: string[]; watch: string[]; concerning: string[] }> {
+  const apiKey = process.env["LOVABLE_API_KEY"];
+  if (!apiKey) throw new Error("V.I.C. isn't connected right now.");
+  const { readWorkstreams, CHANGE_LOG_TAB } = await import("./portco-store.server");
+  const { fetchSheetTabIfExists } = await import("./sheets.server");
+  const {
+    dellRowsFrom, formatQuarter, movementInWindow, nextQuarter, quarterRange, sanitizeQuarterBullets, statusChangesFromLog, workstreamsOf,
+  } = await import("@/lib/dell-leverage");
+
+  const [all, log] = await Promise.all([readWorkstreams(), fetchSheetTabIfExists(CHANGE_LOG_TAB).catch(() => null)]);
+  const rows = dellRowsFrom(all);
+  const changes = log ? statusChangesFromLog(log) : [];
+  const range = quarterRange(quarter);
+  const today = new Date().toISOString().slice(0, 10);
+  // If we're early in the quarter, widen the movement lookback to 90 days so V.I.C. still sees recent shifts.
+  const daysSinceStart = Math.floor((Date.parse(today) - Date.parse(range.from)) / 86_400_000);
+  const moveFrom = daysSinceStart >= 0 && daysSinceStart < 30
+    ? new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10)
+    : range.from;
+  const moves = movementInWindow(changes, rows, moveFrom, range.to);
+  const workstreams = workstreamsOf(rows);
+  const active = workstreams.filter((w) => !w.completed && !w.noSuccess);
+  const closed = workstreams.filter((w) => w.completed || w.noSuccess);
+
+  const moveLines = moves.slice(0, 35).map((m) =>
+    `- [${m.kind}] ${m.company} — ${m.name} (${m.motion}): ${m.from} → ${m.to} (${m.at})`,
+  );
+  const wsLine = (w: (typeof workstreams)[number]) => {
+    const motions = w.motions.map((m) => `${m.motion}: ${m.statuses.join(", ") || m.stage}`).join(" | ");
+    const bits = [
+      `- ${w.company} — ${w.name} [${motions}]`,
+      w.bu ? `BU: ${w.bu}` : "",
+      w.dtcStatus ? `DTC status: ${w.dtcStatus}` : "",
+      w.engagementNotes ? `Notes: ${g(w.engagementNotes).slice(0, 300)}` : "",
+      w.asks.length ? `Asks: ${w.asks.join("; ").slice(0, 220)}` : "",
+    ].filter(Boolean);
+    return bits.join(" · ");
+  };
+
+  const prompt = [
+    kind === "past"
+      ? `Quarter being summarized (looking back): ${formatQuarter(quarter)} (${range.from} to ${range.to}).`
+      : `Quarter being planned (looking forward): ${formatQuarter(nextQuarter(quarter))} (after ${formatQuarter(quarter)}).`,
+    "",
+    `Status movement (${moveFrom} to ${range.to}, ${moves.length} total):`,
+    moveLines.length ? moveLines.join("\n") : "(No logged status moves in this window.)",
+    "",
+    `Active Dell workstreams (${active.length}):`,
+    active.slice(0, 60).map(wsLine).join("\n") || "(None)",
+    ...(kind === "past" && closed.length
+      ? ["", `Completed / No Success workstreams (${closed.length}, most recent first):`, closed.slice(0, 20).map(wsLine).join("\n")]
+      : []),
+  ].join("\n");
+
+  const runId = createLovableAiGatewayRunIdFetch();
+  const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+
+  if (kind === "past") {
+    const res = await generateText({
+      model: provider.responses("openai/gpt-6-astra"),
+      system: QUARTER_SYSTEM_PAST,
+      prompt,
+      output: Output.object({ schema: PastSummarySchema }),
+      providerOptions: { openai: { store: false } },
+    });
+    const out = res.output as z.infer<typeof PastSummarySchema>;
+    return {
+      positive: sanitizeQuarterBullets(out.positive || [], 6),
+      watch: [],
+      concerning: sanitizeQuarterBullets(out.concerning || [], 6),
+    };
+  }
+  const res = await generateText({
+    model: provider.responses("openai/gpt-6-astra"),
+    system: QUARTER_SYSTEM_NEXT,
+    prompt,
+    output: Output.object({ schema: NextSummarySchema }),
+    providerOptions: { openai: { store: false } },
+  });
+  const out = res.output as z.infer<typeof NextSummarySchema>;
+  return {
+    positive: [],
+    watch: sanitizeQuarterBullets(out.watch || [], 6),
+    concerning: sanitizeQuarterBullets(out.concerning || [], 6),
+  };
+}

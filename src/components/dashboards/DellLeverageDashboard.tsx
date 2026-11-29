@@ -4,21 +4,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ExternalLink, Loader2, Pencil, RefreshCw, Sparkles, UserRoundX, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, Pencil, RefreshCw, Sparkles, X } from "lucide-react";
 import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
+import { DellQuarterSummary } from "./DellQuarterSummary";
 import { draftDellNotesFn, fetchDellLeverageFn, type DellLeverageData } from "@/utils/dell-leverage.functions";
 import { updateWorkstreamFn } from "@/utils/asana.functions";
 import { useAuth } from "@/lib/auth-context";
 import {
-  ALL_STAGES, DEFAULT_DELL_FILTER, DELL_CLOSED, DELL_MOTIONS, DELL_ASKS_FIELD, DELL_NOTES_FIELD, NO_BU, PIPELINE_STAGES, closedCounts, companyStageBoard, engagementList, formatAsks, parseAsks,
-  existingOutcomes, filterDellRows, movementInWindow, peopleOf, productCounts, stageCounts, stakeholderMap, summarizeDell, trackIndex, workstreamsMissingDellText,
-  type DellFilter, type DellMotion, type DellRow, type DellStage, type DellWorkstream, type Movement, type MovementKind, type StakeholderPerson,
+  DEFAULT_DELL_FILTER, DELL_CLOSED, DELL_MOTIONS, DELL_ASKS_FIELD, DELL_NOTES_FIELD, NO_BU, PIPELINE_STAGES, closedCounts, companyStageBoard, engagementList, formatAsks, noteBullets, parseAsks,
+  filterDellRows, peopleOf, shortPersonName, stageCounts, summarizeDell, trackIndex, workstreamsMissingDellText,
+  type DellFilter, type DellMotion, type DellRow, type DellStage, type DellWorkstream, type StakeholderPerson,
 } from "@/lib/dell-leverage";
 import { useWorkstreams } from "@/lib/use-workstreams";
-import { WorkstreamDetail } from "@/components/portfolio/WorkstreamsPanel";
+import { WorkstreamDetail, statusTone } from "@/components/portfolio/WorkstreamsPanel";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -37,9 +37,6 @@ export const STAGE_COLOR: Record<DellStage, string> = {
   "Not set": "var(--muted-foreground)",
 };
 const ALL = "__all";
-const isoDaysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const shortStatus = (s: string) => s.replace(/^Existing - /, "");
 const TRACK_LABELS = ["Interested", "Working", "Stalled", "Progressing", "Existing"];
 
 export function useDellLeverage() {
@@ -133,11 +130,6 @@ function CompanyBoard({ rows, websites, stage, company, onStage, onCompany }: {
   </div>;
 }
 
-const MOVE_LABEL: Record<MovementKind, string> = { advanced: "Advanced", slipped: "Slipped", new: "New", closed: "Closed" };
-const MOVE_TONE: Record<MovementKind, string> = {
-  advanced: "bg-good text-good-foreground", slipped: "bg-hot text-hot-foreground", new: "bg-cold text-cold-foreground", closed: "bg-muted text-muted-foreground",
-};
-
 // ─── Engagement notes (V.I.C. drafts, saved only when approved) ─────
 
 type Drafts = {
@@ -190,9 +182,43 @@ const BOX: Record<BoxKind, { field: string; noun: string; empty: string; draftin
   asks: { field: DELL_ASKS_FIELD, noun: "Asks", empty: "No asks yet.", drafting: "V.I.C. is suggesting asks…", saved: "Asks saved", cleared: "Asks cleared", placeholder: "One ask per line, e.g. Introduction to the ISG storage lead", draftLabel: "V.I.C. suggestions — not saved" },
 };
 
-/** Bullet list of asks. */
+/** Compact bullet list of asks, clamped to 2 items with a More/Less toggle when longer. */
 function AskList({ items, muted }: { items: string[]; muted?: boolean }) {
-  return <ul className={cn("list-disc space-y-0.5 pl-4 text-xs", muted ? "text-muted-foreground" : "text-foreground")}>{items.map((a) => <li key={a}>{a}</li>)}</ul>;
+  const [expanded, setExpanded] = useState(false);
+  const needsClamp = items.length > 2 || items.some((a) => a.length > 55);
+  const visible = expanded ? items : items.slice(0, 2);
+  return <div>
+    <ul className={cn("list-disc space-y-0.5 pl-3.5 text-xs leading-snug", muted ? "text-muted-foreground" : "text-foreground")}>
+      {visible.map((a) => <li key={a}><span className={cn(!expanded && "line-clamp-2")}>{a}</span></li>)}
+    </ul>
+    {needsClamp && (
+      <button type="button" onClick={() => setExpanded((v) => !v)} className="mt-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground">
+        {expanded ? "Less" : items.length > 2 ? `More (+${items.length - 2})` : "More"}
+      </button>
+    )}
+  </div>;
+}
+
+/** Compact Dell engagement notes: bold headline line + muted bullets, clamped with More/Less. */
+function NotePreview({ text, muted }: { text: string; muted?: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const { headline, items } = useMemo(() => noteBullets(text), [text]);
+  const totalLen = headline.length + items.reduce((n, x) => n + x.length, 0);
+  const needsClamp = items.length > 1 || headline.length > 65 || totalLen > 95;
+  const visibleItems = expanded ? items : items.slice(0, 1);
+  return <div className="space-y-0.5 text-xs leading-snug">
+    {headline && <p className={cn("font-medium", muted ? "text-muted-foreground" : "text-foreground", !expanded && "line-clamp-2")}>{headline}</p>}
+    {visibleItems.length > 0 && (
+      <ul className="list-disc space-y-0.5 pl-3.5 text-muted-foreground">
+        {visibleItems.map((line) => <li key={line}><span className={cn(!expanded && "line-clamp-2")}>{line}</span></li>)}
+      </ul>
+    )}
+    {needsClamp && (
+      <button type="button" onClick={() => setExpanded((v) => !v)} className="text-[11px] font-medium text-muted-foreground hover:text-foreground">
+        {expanded ? "Less" : "More"}
+      </button>
+    )}
+  </div>;
 }
 
 /** One Dell-facing text field on a workstream (notes or asks): shows the saved value, else V.I.C.'s draft; saves only on click. */
@@ -212,7 +238,7 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
   const toEdit = (v: string) => kind === "asks" ? parseAsks(v).join("\n") : v;
   const fromEdit = (v: string) => kind === "asks" ? formatAsks(v.split("\n")) : v.trim();
   const show = (v: string, muted?: boolean) => kind === "asks" ? <AskList items={parseAsks(v)} muted={muted} />
-    : <p className={cn("whitespace-pre-line text-xs", muted ? "text-muted-foreground" : "text-foreground")}>{v}</p>;
+    : <NotePreview text={v} muted={muted} />;
 
   const save = async (raw: string) => {
     const value = fromEdit(raw);
@@ -261,12 +287,27 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
 }
 
 function People({ people, empty = "No Dell stakeholders named yet." }: { people: StakeholderPerson[]; empty?: string }) {
+  const [expanded, setExpanded] = useState(false);
   if (!people.length) return <p className="text-[11px] text-hot-foreground">{empty}</p>;
-  return <span className="flex flex-wrap gap-1">{people.map((p) => (
-    <span key={`${p.linked}:${p.name}`} title={p.title || undefined} className={cn("rounded-full border px-2 py-0.5 text-[11px]", p.linked ? "border-border bg-muted text-foreground" : "border-dashed border-muted-foreground/50 text-muted-foreground")}>
-      {p.name}{p.title && <span className="text-muted-foreground"> · {p.title}</span>}
+  const visible = expanded ? people : people.slice(0, 3);
+  const extra = people.length - visible.length;
+  const restTitle = people.slice(3).map((p) => p.title ? `${p.name} — ${p.title}` : p.name).join("\n");
+  return <span className="flex flex-wrap gap-1">{visible.map((p) => (
+    <span key={`${p.linked}:${p.name}`} title={p.title ? `${p.name} — ${p.title}` : p.name}
+      className={cn("rounded-full border px-2 py-0.5 text-[11px]", p.linked ? "border-border bg-muted text-foreground" : "border-dashed border-muted-foreground/50 text-muted-foreground")}>
+      {shortPersonName(p.name)}
     </span>
-  ))}</span>;
+  ))}{extra > 0 && (
+    <button type="button" onClick={() => setExpanded(true)} title={restTitle}
+      className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+      +{extra}
+    </button>
+  )}{expanded && people.length > 3 && (
+    <button type="button" onClick={() => setExpanded(false)}
+      className="rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+      Less
+    </button>
+  )}</span>;
 }
 
 /** Gantt-style track: five steps from Interested to Existing, filled in the current status's colour up to where this motion stands. */
@@ -291,8 +332,8 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
   const groups = useMemo(() => engagementList(rows), [rows]);
   if (!groups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
   return <div className="overflow-x-auto">
-    <table className="w-full min-w-[1000px] table-fixed text-xs [&_th]:px-3 [&_td]:px-3 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
-      <colgroup><col className="w-[14%]" /><col className="w-[16%]" /><col className="w-[22%]" /><col className="w-[16%]" /><col className="w-[18%]" /><col className="w-[14%]" /></colgroup>
+    <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
+      <colgroup><col className="w-[13%]" /><col className="w-[17%]" /><col className="w-[20%]" /><col className="w-[14%]" /><col className="w-[20%]" /><col className="w-[16%]" /></colgroup>
       <thead><tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
         <th className="py-2 font-medium">Company</th>
         <th className="py-2 font-medium">Engagement</th>
@@ -317,7 +358,12 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
               <button type="button" onClick={() => onOpen(w.workstreamId)} className="group inline-flex max-w-full items-start gap-1 text-left text-sm font-medium text-foreground hover:underline">
                 <span className="min-w-0 break-words">{w.name}</span><ExternalLink className="mt-1 h-3 w-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
               </button>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{w.bu}{w.products.length ? ` · ${w.products.map((p) => p.replace(/^Dell /, "")).join(", ")}` : ""}{w.completed ? " · completed" : w.noSuccess ? " · no success" : ""}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{w.bu}{w.products.length ? ` · ${w.products.map((p) => p.replace(/^Dell /, "")).join(", ")}` : ""}</p>
+              {w.dtcStatus && (
+                <span className={cn("mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium leading-tight", statusTone(w.dtcStatus))}>
+                  DTC: {w.dtcStatus}
+                </span>
+              )}
             </td>
             <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
             <td className="py-3"><People people={peopleOf(rows.filter((r) => r.workstreamId === w.workstreamId))} empty="None named yet" /></td>
@@ -334,12 +380,9 @@ export function DellLeverageDashboard() {
   const q = useDellLeverage();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<DellFilter>(DEFAULT_DELL_FILTER);
-  const [since, setSince] = useState(() => isoDaysAgo(90));
-  const [moveKind, setMoveKind] = useState<MovementKind | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const set = (patch: Partial<DellFilter>) => setFilter((f) => ({ ...f, ...patch }));
-  const toggle = <K extends keyof DellFilter>(k: K, v: DellFilter[K]) => setFilter((f) => ({ ...f, [k]: f[k] === v ? DEFAULT_DELL_FILTER[k] : v }));
   // A status or a company narrows the list; picking one replaces the other.
   const pickStage = (st: DellStage) => setFilter((f) => ({ ...f, company: null, stage: f.stage === st && !f.company ? null : st }));
   const pickCompany = (c: string) => setFilter((f) => ({ ...f, stage: null, company: f.company === c ? null : c }));
@@ -353,18 +396,12 @@ export function DellLeverageDashboard() {
   const rows = useMemo(() => filterDellRows(all, filter), [all, filter]);
   const boardRows = useMemo(() => filterDellRows(all, filter, ["stage", "company"]), [all, filter]);
   const motionRows = useMemo(() => filterDellRows(all, filter, ["motion", "stage", "company"]), [all, filter]);
-  const outcomes = useMemo(() => existingOutcomes(rows), [rows]);
-  const products = useMemo(() => productCounts(rows), [rows]);
-  const people = useMemo(() => stakeholderMap(rows), [rows]);
-  const moves = useMemo(() => movementInWindow(q.data?.changes ?? [], all, since, todayIso()), [q.data, all, since]);
-  const visibleIds = useMemo(() => new Set(rows.map((r) => `${r.workstreamId}:${r.motion}`)), [rows]);
-  const shownMoves = moves.filter((m) => visibleIds.has(`${m.workstreamId}:${m.motion}`));
-  const listRows = useMemo(() => moveKind ? rows.filter((r) => shownMoves.some((m) => m.kind === moveKind && m.workstreamId === r.workstreamId && m.motion === r.motion)) : rows, [rows, moveKind, shownMoves]);
+  const listRows = rows;
   const listWorkstreams = useMemo(() => engagementList(listRows).flatMap((g) => g.workstreams), [listRows]);
   const drafts = useNoteDrafts(listWorkstreams);
   const buOptions = useMemo(() => [...new Set(all.map((r) => r.bu))].sort((a, b) => (a === NO_BU ? 1 : b === NO_BU ? -1 : a.localeCompare(b))), [all]);
-  const filtered = JSON.stringify(filter) !== JSON.stringify(DEFAULT_DELL_FILTER) || !!moveKind;
-  const listKey = `${filter.motion}|${filter.stage}|${filter.company}|${moveKind}`;
+  const filtered = JSON.stringify(filter) !== JSON.stringify(DEFAULT_DELL_FILTER);
+  const listKey = `${filter.motion}|${filter.stage}|${filter.company}`;
   const firstRender = useRef(true);
 
   useEffect(() => {
@@ -395,14 +432,10 @@ export function DellLeverageDashboard() {
   if (!q.data || q.data.error) return <div className="space-y-4">{header}<Card className="border-border"><CardContent className="p-8 text-center text-sm text-muted-foreground">Dell workstream data is unavailable right now. Try again in a minute.</CardContent></Card></div>;
   if (!all.length) return <div className="space-y-4">{header}<Card className="border-border"><CardContent className="p-8 text-center text-sm text-muted-foreground">No workstreams have a Sell-In or Sell With Dell Status yet.</CardContent></Card></div>;
 
-  const maxProduct = Math.max(1, ...products.map((p) => p.count));
-  const maxOutcome = Math.max(1, ...outcomes.sellWith.map((o) => o.count), ...outcomes.sellIn.map((o) => o.count));
-  const moveCounts = (k: MovementKind) => shownMoves.filter((m) => m.kind === k).length;
   const websites = q.data.websites ?? {};
   const chips = [
     filter.stage && { label: filter.stage, clear: () => set({ stage: null }) },
     filter.company && { label: filter.company, clear: () => set({ company: null }) },
-    moveKind && { label: MOVE_LABEL[moveKind], clear: () => setMoveKind(null) },
   ].filter(Boolean) as Array<{ label: string; clear: () => void }>;
 
   return <div className="space-y-5">
@@ -417,7 +450,7 @@ export function DellLeverageDashboard() {
           <span className="text-xs text-muted-foreground">Split ring = both · number = workstreams at that status</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {filtered && <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setFilter(DEFAULT_DELL_FILTER); setMoveKind(null); }}><X className="mr-1 h-3.5 w-3.5" />Clear filters</Button>}
+          {filtered && <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setFilter(DEFAULT_DELL_FILTER)}><X className="mr-1 h-3.5 w-3.5" />Clear filters</Button>}
           <MultiSelect
             options={[...DELL_CLOSED]}
             value={closedShown}
@@ -440,6 +473,9 @@ export function DellLeverageDashboard() {
       {!q.data.stakeholdersLinked && <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><AlertTriangle className="h-3.5 w-3.5" />Network people couldn't be read, so stakeholder names aren't linked.</p>}
     </CardContent></Card>
 
+    {/* Quarterly summary: Last quarter (Positive / Concerning) and Next quarter (Things to watch / Concerning) */}
+    <DellQuarterSummary />
+
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">
       <Section title={`Workstreams · ${listWorkstreams.length}`}
@@ -457,83 +493,6 @@ export function DellLeverageDashboard() {
         <EngagementList rows={listRows} websites={websites} drafts={drafts} company={filter.company} onCompany={pickCompany} onOpen={setOpenId} onSaved={refresh} />
       </Section>
     </div>
-
-    {/* Movement */}
-    <Section title="Movement since last QBR" sub="Status changes recorded in the PortCo Change Log. Click a count to filter the workstream list above.">
-      {q.data.movementAvailable ? <>
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">Since
-            <Input type="date" value={since} max={todayIso()} onChange={(e) => e.target.value && setSince(e.target.value)} className="h-8 w-40 text-xs" />
-          </label>
-          {(["advanced", "slipped", "new", "closed"] as const).map((k) => (
-            <button key={k} type="button" onClick={() => setMoveKind(moveKind === k ? null : k)}
-              className={cn("inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium", MOVE_TONE[k], moveKind === k && "ring-2 ring-primary")}>
-              {MOVE_LABEL[k]} <span className="tabular-nums">{moveCounts(k)}</span>
-            </button>
-          ))}
-        </div>
-        {shownMoves.length ? <ul className="mt-3 divide-y divide-border">
-          {shownMoves.filter((m) => !moveKind || m.kind === moveKind).slice(0, 12).map((m: Movement) => (
-            <li key={`${m.workstreamId}:${m.motion}`}>
-              <button type="button" onClick={() => setOpenId(m.workstreamId)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 py-1.5 text-left text-xs hover:bg-muted/40">
-                <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", MOVE_TONE[m.kind])}>{MOVE_LABEL[m.kind]}</span>
-                <span className="font-medium text-foreground">{m.company}</span>
-                <span className="text-muted-foreground">{m.name}</span>
-                <span className="text-muted-foreground">· {m.motion}</span>
-                <span className="ml-auto text-muted-foreground">{m.kind === "new" ? m.to : `${m.from} → ${m.kind === "closed" && m.to === "Not set" ? "Cleared" : m.to}`} · {m.at}</span>
-              </button>
-            </li>
-          ))}
-        </ul> : <p className="mt-3 text-xs text-muted-foreground">No Dell status changes since {since}.</p>}
-      </> : <p className="text-xs text-muted-foreground">The PortCo Change Log is unavailable right now, so movement can't be shown.</p>}
-    </Section>
-
-    {/* Outcomes + products */}
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-      {([["Live with Dell — Sell-With", outcomes.sellWith, "Sell-With"], ["Sell-In account health", outcomes.sellIn, "Sell-In"]] as const).map(([title, list, motion]) => (
-        <Section key={title} title={title} sub={motion === "Sell-With" ? "How companies already go to market with Dell." : "Where Dell is already a customer."}>
-          <div className="space-y-2">
-            {list.map((o) => <div key={o.outcome} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
-              <span className="text-xs text-foreground">{shortStatus(o.outcome)}</span>
-              <span className="text-xs tabular-nums font-medium text-foreground">{o.count}</span>
-              <span className="col-span-2 h-1.5 rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: `${(o.count / maxOutcome) * 100}%`, background: STAGE_COLOR.Existing }} /></span>
-            </div>)}
-          </div>
-        </Section>
-      ))}
-      <Section title="Dell products aligned" sub="Workstreams naming each Dell product.">
-        {products.length ? <div className="space-y-2">
-          {products.map((p) => <div key={p.product} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
-            <span className="truncate text-xs text-foreground">{p.product.replace(/^Dell /, "")}</span>
-            <span className="text-xs tabular-nums font-medium text-foreground">{p.count}</span>
-            <span className="col-span-2 h-1.5 rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${(p.count / maxProduct) * 100}%` }} /></span>
-          </div>)}
-        </div> : <p className="text-xs text-muted-foreground">No products aligned on these workstreams yet.</p>}
-      </Section>
-    </div>
-
-    {/* Stakeholder map */}
-    <Section title="Dell stakeholders" sub="Dell people named on each BU's workstreams. Dashed names aren't linked to a Network person yet.">
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        {people.map((b) => <div key={b.bu} className="rounded-lg border border-border p-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <button type="button" onClick={() => toggle("bu", b.bu)} className="text-sm font-semibold text-foreground hover:underline">{b.bu}</button>
-            <span className="text-[11px] text-muted-foreground">{b.workstreams} workstream{b.workstreams === 1 ? "" : "s"}</span>
-          </div>
-          {b.people.length ? <ul className="mt-2 space-y-1">
-            {b.people.map((p) => <li key={`${p.linked}:${p.name}`} className="flex items-baseline gap-2 text-xs">
-              <span className={cn("shrink-0 rounded-full border px-2 py-0.5", p.linked ? "border-border bg-muted text-foreground" : "border-dashed border-muted-foreground/50 text-muted-foreground")}>{p.name}</span>
-              <span className="min-w-0 truncate text-muted-foreground" title={p.workstreams.map((w) => `${w.company} — ${w.name}`).join("\n")}>
-                {p.title ? `${p.title} · ` : ""}{[...new Set(p.workstreams.map((w) => w.company))].join(", ")}
-              </span>
-            </li>)}
-          </ul> : <p className="mt-2 text-xs text-muted-foreground">No stakeholders named yet.</p>}
-          {b.gaps > 0 && <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-hot-foreground">
-            <UserRoundX className="h-3 w-3" />{b.gaps} without a linked stakeholder
-          </p>}
-        </div>)}
-      </div>
-    </Section>
 
     <WorkstreamEditorSheet gid={openId} onClose={() => setOpenId(null)} onSaved={refresh} />
   </div>;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_DELL_FILTER, composeDellNote, formatAsks, parseAsks, sanitizeDellAsks, engagementList, trackIndex, DELL_NOTES_FIELD, EXCLUDED_FIELDS, buHeatmap, closedCounts, companiesAtStage, companyRelationships, sanitizeDellNote, workstreamsOf, companyStageBoard, dellRowsFrom, existingOutcomes, filterDellRows, movementInWindow,
   primaryStage, productCounts, workstreamsMissingDellText, stakeholderMap, statusChangesFromLog, summarizeDell, type DellWorkstreamInput,
+  formatQuarter, nextQuarter, noteBullets, prevQuarter, quarterOf, quarterRange, recentQuarters, sanitizeQuarterBullets, shortPersonName,
 } from "./dell-leverage";
 import type { Contact } from "./types";
 
@@ -32,7 +33,18 @@ describe("dell leverage rows", () => {
     const text = JSON.stringify(leaked);
     for (const f of EXCLUDED_FIELDS) expect(text).not.toContain(JSON.stringify(f));
     for (const v of ["Needle Mover", "High - Must Do", "High ROI", "Immediate - Active"]) expect(text).not.toContain(v);
-    expect(Object.keys(leaked[0]!).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "engagementNotes", "id", "motion", "name", "noSuccess", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
+    expect(Object.keys(leaked[0]!).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "dtcStatus", "engagementNotes", "id", "motion", "name", "noSuccess", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
+  });
+
+  it("carries the DTC workstream status onto each row and normalizes completed", () => {
+    const r = dellRowsFrom([
+      ws({ gid: "s1", sellInStatus: "Engaged / Stalled", workstreamStatus: "Stalled" }),
+      ws({ gid: "s2", sellInStatus: "Existing - Growing", workstreamStatus: "Complete", completed: true }),
+      ws({ gid: "s3", sellInStatus: "Interested", workstreamStatus: "Early Conversations" }),
+    ]);
+    expect(r.find((x) => x.workstreamId === "s1")!.dtcStatus).toBe("Stalled");
+    expect(r.find((x) => x.workstreamId === "s2")!.dtcStatus).toBe("Completed");
+    expect(r.find((x) => x.workstreamId === "s3")!.dtcStatus).toBe("Early Conversations");
   });
 
   it("Existing beats any pipeline stage; Dell Leverage category without a status is Not set", () => {
@@ -191,7 +203,7 @@ describe("dell status and company pop-ups", () => {
 });
 
 describe("engagement list", () => {
-  const base = { domain: "AI", outcomes: [], bu: "Dell IT", stakeholders: [], products: [], engagementNotes: "", asks: [] as string[], completed: false, noSuccess: false, updatedAt: "" };
+  const base = { domain: "AI", outcomes: [], bu: "Dell IT", stakeholders: [], products: [], engagementNotes: "", asks: [] as string[], dtcStatus: "", completed: false, noSuccess: false, updatedAt: "" };
   const row = (company: string, gid: string, motion: "Sell-In" | "Sell-With", stage: import("./dell-leverage").DellStage, name = gid) =>
     ({ ...base, id: `${gid}:${motion}`, workstreamId: gid, company, name, motion, statuses: [stage], stage });
 
@@ -243,5 +255,47 @@ describe("V.I.C. drafting is on demand", () => {
   });
   it("skips workstreams already drafted this visit", () => {
     expect(workstreamsMissingDellText([w("a", "", []), w("b", "", [])], new Set(["a"]))).toEqual(["b"]);
+  });
+});
+
+describe("quarterly summary and compact presentation helpers", () => {
+  it("computes calendar quarters, ranges, and neighbours across year boundaries", () => {
+    expect(quarterOf("2026-11-29")).toBe("2026-Q4");
+    expect(quarterOf("2026-01-15")).toBe("2026-Q1");
+    expect(quarterRange("2026-Q3")).toEqual({ from: "2026-07-01", to: "2026-09-30" });
+    expect(quarterRange("2026-Q1")).toEqual({ from: "2026-01-01", to: "2026-03-31" });
+    expect(prevQuarter("2026-Q1")).toBe("2025-Q4");
+    expect(nextQuarter("2026-Q4")).toBe("2027-Q1");
+    expect(formatQuarter("2026-Q4")).toBe("Q4 2026");
+    expect(recentQuarters("2026-Q4", 2, 1)).toEqual(["2027-Q1", "2026-Q4", "2026-Q3", "2026-Q2"]);
+  });
+
+  it("shortens stakeholder names to first and last without titles", () => {
+    expect(shortPersonName("Ward Williams")).toBe("Ward Williams");
+    expect(shortPersonName("Jane Marie Doe, SVP Infrastructure")).toBe("Jane Doe");
+    expect(shortPersonName("Samir Patel (Dell ISG)")).toBe("Samir Patel");
+    expect(shortPersonName("Addy")).toBe("Addy");
+  });
+
+  it("strips internal terms from quarterly summary bullets", () => {
+    expect(sanitizeQuarterBullets([
+      "Redis moved into Dell AI Factory reference architecture.",
+      "Druva is a Needle Mover with High ROI.",
+      "Twine pilot stalled awaiting ISG sponsor.",
+    ])).toEqual([
+      "Redis moved into Dell AI Factory reference architecture.",
+      "Twine pilot stalled awaiting ISG sponsor.",
+    ]);
+  });
+
+  it("splits notes into a headline and remaining bullets", () => {
+    expect(noteBullets("Pilot live with Dell IT.\nNext steps: sign off security review.")).toEqual({
+      headline: "Pilot live with Dell IT.",
+      items: ["Next steps: sign off security review."],
+    });
+    expect(noteBullets("Intro call booked. Follow-up with ISG next week.")).toEqual({
+      headline: "Intro call booked.",
+      items: ["Follow-up with ISG next week."],
+    });
   });
 });

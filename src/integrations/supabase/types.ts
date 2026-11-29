@@ -170,6 +170,39 @@ export type Database = {
         }
         Relationships: []
       }
+      dell_quarter_summaries: {
+        Row: {
+          concerning: string[]
+          id: string
+          kind: string
+          positive: string[]
+          quarter: string
+          updated_at: string
+          updated_by: string
+          watch: string[]
+        }
+        Insert: {
+          concerning?: string[]
+          id?: string
+          kind: string
+          positive?: string[]
+          quarter: string
+          updated_at?: string
+          updated_by?: string
+          watch?: string[]
+        }
+        Update: {
+          concerning?: string[]
+          id?: string
+          kind?: string
+          positive?: string[]
+          quarter?: string
+          updated_at?: string
+          updated_by?: string
+          watch?: string[]
+        }
+        Relationships: []
+      }
       morning_briefs: {
         Row: {
           brief: Json

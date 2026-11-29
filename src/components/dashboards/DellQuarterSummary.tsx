@@ -1,0 +1,270 @@
+// Quarterly summary for the Dell Leverage Dashboard: two side-by-side boxes above the workstream
+// list — Last quarter (Positive / Concerning) and Next quarter (Things to watch / Concerning).
+// Teammates edit bullets directly or ask V.I.C. to draft on demand; nothing saves until Save.
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { Loader2, Pencil, RefreshCw, Sparkles, X } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import {
+  formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, type QuarterKind,
+} from "@/lib/dell-leverage";
+import {
+  draftDellQuarterSummaryFn, fetchDellQuarterSummaryFn, saveDellQuarterSummaryFn,
+  type DellQuarterSummaryData, type QuarterBoxData,
+} from "@/utils/dell-leverage.functions";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+
+type BoxMeta = {
+  title: string;
+  primaryLabel: string;
+  primaryPlaceholder: string;
+  primaryTone: string;
+  concernPlaceholder: string;
+};
+
+const META: Record<QuarterKind, BoxMeta> = {
+  past: {
+    title: "Last quarter",
+    primaryLabel: "Positive",
+    primaryPlaceholder: "One bullet per line — new contracts, deployments, growth…",
+    primaryTone: "text-good-foreground",
+    concernPlaceholder: "One bullet per line — stalls, slips, losses…",
+  },
+  next: {
+    title: "Next quarter",
+    primaryLabel: "Things to watch",
+    primaryPlaceholder: "One bullet per line — contract renewal dates, important pilots, key decisions…",
+    primaryTone: "text-cold-foreground",
+    concernPlaceholder: "One bullet per line — upcoming risks, missing sponsors…",
+  },
+};
+
+function BulletGroup({ label, tone, items, empty, muted }: {
+  label: string; tone: string; items: string[]; empty: string; muted?: boolean;
+}) {
+  return <div>
+    <p className={cn("text-[11px] font-semibold uppercase tracking-wide", tone)}>{label}</p>
+    {items.length ? (
+      <ul className={cn("mt-1 list-disc space-y-1 pl-4 text-xs leading-snug", muted ? "text-muted-foreground" : "text-foreground")}>
+        {items.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+    ) : (
+      <p className="mt-1 text-xs text-muted-foreground">{empty}</p>
+    )}
+  </div>;
+}
+
+function QuarterBox({ quarter, kind, saved, onSaved }: {
+  quarter: string; kind: QuarterKind; saved: QuarterBoxData; onSaved: () => void;
+}) {
+  const meta = META[kind];
+  const badge = kind === "past" ? formatQuarter(quarter) : formatQuarter(nextQuarter(quarter));
+  const saveFn = useServerFn(saveDellQuarterSummaryFn);
+  const draftFn = useServerFn(draftDellQuarterSummaryFn);
+
+  const savedPrimary = kind === "past" ? saved.positive : saved.watch;
+  const savedConcern = saved.concerning;
+
+  const [draft, setDraft] = useState<{ primary: string[]; concerning: string[] } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [primaryText, setPrimaryText] = useState("");
+  const [concernText, setConcernText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+
+  // Clear transient edits/drafts when switching quarters.
+  useEffect(() => { setDraft(null); setEditing(false); }, [quarter]);
+
+  const openEdit = (p: string[], c: string[]) => {
+    setPrimaryText(p.join("\n"));
+    setConcernText(c.join("\n"));
+    setEditing(true);
+  };
+
+  const runDraft = async () => {
+    setDrafting(true);
+    try {
+      const r = await draftFn({ data: { quarter, kind } });
+      if (r.error) { toast.error(r.error); return; }
+      const primary = kind === "past" ? r.positive : r.watch;
+      const concerning = r.concerning;
+      if (!primary.length && !concerning.length) {
+        toast.error("V.I.C. didn't find enough recent activity to draft this summary.");
+        return;
+      }
+      if (editing) {
+        setPrimaryText(primary.join("\n"));
+        setConcernText(concerning.join("\n"));
+      } else {
+        setDraft({ primary, concerning });
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "V.I.C. couldn't draft right now.");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const saveBullets = async (primary: string[], concerning: string[]) => {
+    setSaving(true);
+    try {
+      const r = await saveFn({
+        data: {
+          quarter,
+          kind,
+          ...(kind === "past" ? { positive: primary } : { watch: primary }),
+          concerning,
+        },
+      });
+      if (!r.ok) { toast.error(r.error || "Couldn't save summary."); return; }
+      setDraft(null);
+      setEditing(false);
+      toast.success(`${meta.title} summary saved`);
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't save summary.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const hasSaved = savedPrimary.length > 0 || savedConcern.length > 0;
+  const draftBtn = (
+    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving || drafting} onClick={() => void runDraft()}>
+      {drafting ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : draft ? <RefreshCw className="mr-1 h-3 w-3" /> : <Sparkles className="mr-1 h-3 w-3" />}
+      {drafting ? "Drafting…" : draft ? "Redraft" : "Draft with V.I.C."}
+    </Button>
+  );
+
+  return <div className="flex flex-col rounded-lg border border-border bg-card/60 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+      <div className="flex items-center gap-2">
+        <h3 className="font-display text-sm font-semibold text-foreground">{meta.title}</h3>
+        <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{badge}</span>
+      </div>
+      {!editing && <div className="flex items-center gap-1">
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving || drafting}
+          onClick={() => openEdit(draft ? draft.primary : savedPrimary, draft ? draft.concerning : savedConcern)}>
+          <Pencil className="mr-1 h-3 w-3" />Edit
+        </Button>
+        {draftBtn}
+      </div>}
+    </div>
+
+    {editing ? (
+      <div className="mt-3 space-y-3">
+        <div>
+          <label className={cn("mb-1 block text-[11px] font-semibold uppercase tracking-wide", meta.primaryTone)} htmlFor={`${kind}-primary`}>
+            {meta.primaryLabel}
+          </label>
+          <Textarea id={`${kind}-primary`} value={primaryText} onChange={(e) => setPrimaryText(e.target.value)}
+            rows={4} className="text-xs" placeholder={meta.primaryPlaceholder} />
+        </div>
+        <div>
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-hot-foreground" htmlFor={`${kind}-concern`}>
+            Concerning
+          </label>
+          <Textarea id={`${kind}-concern`} value={concernText} onChange={(e) => setConcernText(e.target.value)}
+            rows={3} className="text-xs" placeholder={meta.concernPlaceholder} />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="sm" className="h-7 px-2.5 text-xs" disabled={saving}
+            onClick={() => void saveBullets(parseAsks(primaryText), parseAsks(concernText))}>
+            {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save
+          </Button>
+          {draftBtn}
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+        </div>
+      </div>
+    ) : draft ? (
+      <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
+        <div className="space-y-3">
+          <BulletGroup label={meta.primaryLabel} tone={meta.primaryTone} items={draft.primary} empty="None suggested." muted />
+          <BulletGroup label="Concerning" tone="text-hot-foreground" items={draft.concerning} empty="None suggested." muted />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-border pt-2.5">
+          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+            <Sparkles className="h-3 w-3" />V.I.C. draft — not saved
+          </span>
+          <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" disabled={saving}
+            onClick={() => void saveBullets(draft.primary, draft.concerning)}>
+            {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving}
+            onClick={() => openEdit(draft.primary, draft.concerning)}>
+            <Pencil className="mr-1 h-3 w-3" />Edit
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving} onClick={() => setDraft(null)}>
+            <X className="mr-1 h-3 w-3" />Discard
+          </Button>
+        </div>
+      </div>
+    ) : (
+      <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
+        <div className="space-y-3">
+          <BulletGroup label={meta.primaryLabel} tone={meta.primaryTone} items={savedPrimary} empty={`No ${meta.primaryLabel.toLowerCase()} noted yet.`} />
+          <BulletGroup label="Concerning" tone="text-hot-foreground" items={savedConcern} empty="Nothing flagged yet." />
+        </div>
+        {hasSaved && saved.updatedBy && (
+          <p className="text-[11px] text-muted-foreground">Updated by {saved.updatedBy}{saved.updatedAt ? ` · ${saved.updatedAt.slice(0, 10)}` : ""}</p>
+        )}
+      </div>
+    )}
+  </div>;
+}
+
+export function DellQuarterSummary() {
+  const { email, ready } = useAuth();
+  const qc = useQueryClient();
+  const current = useMemo(() => quarterOf(), []);
+  const [quarter, setQuarter] = useState(current);
+
+  const q = useQuery<DellQuarterSummaryData>({
+    queryKey: ["dell-quarter-summary", quarter],
+    queryFn: () => fetchDellQuarterSummaryFn({ data: { quarter } }),
+    enabled: ready && !!email,
+    staleTime: 60_000,
+  });
+
+  const quarterOptions = useMemo(() => {
+    const set = new Set<string>([...recentQuarters(current, 5, 1), ...(q.data?.savedQuarters ?? [])]);
+    return [...set].sort().reverse();
+  }, [current, q.data?.savedQuarters]);
+
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["dell-quarter-summary", quarter] });
+  const empty: QuarterBoxData = { positive: [], watch: [], concerning: [], updatedBy: "", updatedAt: "" };
+
+  return <Card className="border-border"><CardContent className="p-5">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div>
+        <h2 className="font-display text-base font-semibold text-foreground">Quarterly summary</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          Major changes last quarter and what to watch next quarter — Dell-safe, saved only when you click Save.
+        </p>
+      </div>
+      <Select value={quarter} onValueChange={setQuarter}>
+        <SelectTrigger className="h-8 w-52 text-xs" aria-label="Review quarter">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {quarterOptions.map((qk) => (
+            <SelectItem key={qk} value={qk}>
+              {formatQuarter(qk)} → {formatQuarter(nextQuarter(qk))}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+    {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
+    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <QuarterBox quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
+      <QuarterBox quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
+    </div>
+  </CardContent></Card>;
+}
