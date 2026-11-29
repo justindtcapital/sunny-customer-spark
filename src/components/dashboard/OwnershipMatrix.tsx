@@ -70,6 +70,8 @@ export function OwnershipMatrix({
   const stripDy = layout.lowOwnership.length ? stripOffsets(layout.lowOwnership, cxOf) : new Map<string, number>();
   const y = (v: number) => plotBottom - INSET - ya.unit(v) * (PH - lowH - 2 * INSET);
   const logNote = scale === "log" ? " · log scale" : "";
+  // Compact tiles render the chart small, so tick labels scale up to stay readable.
+  const tickFs = compact ? 26 : 12;
   return (
     <div>
       {!compact && (
@@ -116,21 +118,17 @@ export function OwnershipMatrix({
         {ya.ticks.map((t) => (
           <g key={`y${t}`}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeDasharray="3 4" />
-            {!compact && (
-              <text x={PAD.left - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground" fontSize={12}>
-                {formatOwnership(t)}
-              </text>
-            )}
+            <text x={PAD.left - 10} y={y(t)} dy="0.35em" textAnchor="end" className="fill-muted-foreground" fontSize={tickFs}>
+              {formatOwnership(t)}
+            </text>
           </g>
         ))}
         {xa.ticks.map((t) => (
           <g key={`x${t}`}>
             <line y1={PAD.top} y2={plotBottom} x1={x(t)} x2={x(t)} stroke="var(--border)" strokeDasharray="3 4" />
-            {!compact && (
-              <text x={x(t)} y={PAD.top + PH + 20} textAnchor="middle" className="fill-muted-foreground" fontSize={12}>
-                {formatInvestment(t)}
-              </text>
-            )}
+            <text x={x(t)} y={PAD.top + PH + (compact ? 30 : 20)} textAnchor="middle" className="fill-muted-foreground" fontSize={tickFs}>
+              {formatInvestment(t)}
+            </text>
           </g>
         ))}
         {!compact && (
@@ -160,6 +158,9 @@ export function OwnershipMatrix({
           />
         ))}
       </svg>
+      {compact && (
+        <p className="mt-1 text-center text-[11px] text-muted-foreground">DTC invested ($M) vs. DTC ownership{logNote}</p>
+      )}
       {!compact && layout.notPlotted.length > 0 && (
         <p className="text-xs text-muted-foreground mt-2">
           <span className="font-medium text-foreground">Not plotted</span> (no investment or ownership in Asana):{" "}

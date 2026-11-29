@@ -91,8 +91,8 @@ function DashboardsHub() {
         <h1 className="font-display text-2xl font-semibold text-foreground tracking-tight">Dashboards</h1>
         <p className="text-sm text-muted-foreground mt-1">Pick a dashboard to open it.</p>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <Tile to="/dashboards/portco" title="PortCo Dashboard" sub="Ownership and investment" className="lg:col-span-2 lg:row-span-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+        <Tile to="/dashboards/portco" title="PortCo Dashboard" sub="Ownership and investment" className="">
           {points.length ? (
             <div className="w-full"><OwnershipMatrix points={points.filter((p) => p.investment != null && p.ownership != null)} selectedKey={null} onSelect={() => {}} compact /></div>
           ) : <Unavailable text={asanaLoading ? "Loading…" : "PortCo data unavailable"} />}
