@@ -151,9 +151,10 @@ export function vicReadTools(opts: { teamEmail: string }) {
         company: z.string().default(""),
         missingStakeholders: z.boolean().default(false),
         includeCompleted: z.boolean().default(true),
+        includeNoSuccess: z.boolean().default(true),
         movementDays: z.number().int().min(1).max(365).default(30),
       }),
-      execute: async ({ motion, bu, stage, domain, company, missingStakeholders, includeCompleted, movementDays }) => {
+      execute: async ({ motion, bu, stage, domain, company, missingStakeholders, includeCompleted, includeNoSuccess, movementDays }) => {
         const { readWorkstreams, CHANGE_LOG_TAB } = await import("./portco-store.server");
         const { buildContacts, buildPortfolioCompanies, fetchSheetTabIfExists } = await import("./sheets.server");
         const { statusChangesFromLog } = await import("@/lib/dell-leverage");
@@ -177,6 +178,7 @@ export function vicReadTools(opts: { teamEmail: string }) {
             company: company.trim() || null,
             missingStakeholders,
             includeCompleted,
+            includeNoSuccess,
           },
           days: movementDays,
         });

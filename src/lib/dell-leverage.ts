@@ -65,6 +65,8 @@ export interface DellRow {
   /** Dell-facing asks (DELL_ASKS_FIELD), one per item. */
   asks: string[];
   completed: boolean;
+  /** The DTC "No Success" classification: closed because the work didn't work out. */
+  noSuccess: boolean;
   updatedAt: string;
 }
 
@@ -80,6 +82,8 @@ export interface DellWorkstreamInput {
   dellStakeholders: string;
   fields: Record<string, string>;
   completed: boolean;
+  /** The DTC "No Success" classification. */
+  noSuccess?: boolean;
   lastActivity: string;
 }
 
@@ -148,6 +152,7 @@ export function dellRowsFrom(
         engagementNotes: (w.fields?.[DELL_NOTES_FIELD] || "").trim(),
         asks: parseAsks(w.fields?.[DELL_ASKS_FIELD] || ""),
         completed: !!w.completed,
+        noSuccess: !!w.noSuccess,
         updatedAt: clean(w.lastActivity).slice(0, 10),
       });
     }
@@ -166,8 +171,24 @@ export interface DellFilter {
   company: string | null;
   missingStakeholders: boolean;
   includeCompleted: boolean;
+  includeNoSuccess: boolean;
 }
-export const DEFAULT_DELL_FILTER: DellFilter = { motion: "Both", bu: null, domain: null, stage: null, company: null, missingStakeholders: false, includeCompleted: false };
+export const DEFAULT_DELL_FILTER: DellFilter = { motion: "Both", bu: null, domain: null, stage: null, company: null, missingStakeholders: false, includeCompleted: false, includeNoSuccess: false };
+
+/** The two closed classifications the board can hide; both are off until a person picks them. */
+export const DELL_CLOSED = ["Completed", "No Success"] as const;
+export type DellClosed = (typeof DELL_CLOSED)[number];
+
+/** Workstreams carrying each closed classification (finished work and work that didn't work out). */
+export function closedCounts(rows: DellRow[]): Record<DellClosed, number> {
+  const byWs = new Map<string, DellRow>();
+  for (const r of rows) byWs.set(r.workstreamId, r);
+  const ws = [...byWs.values()];
+  return {
+    Completed: ws.filter((r) => r.completed).length,
+    "No Success": ws.filter((r) => !r.completed && r.noSuccess).length,
+  };
+}
 
 export const hasLinkedStakeholder = (r: DellRow) => r.stakeholders.some((s) => s.status === "linked");
 
@@ -180,7 +201,8 @@ export function filterDellRows(rows: DellRow[], f: DellFilter, skip: Array<keyof
     && (!on("stage") || !f.stage || r.stage === f.stage)
     && (!on("company") || !f.company || r.company === f.company)
     && (!on("missingStakeholders") || !f.missingStakeholders || !hasLinkedStakeholder(r))
-    && (!on("includeCompleted") || f.includeCompleted || !r.completed));
+    && (!on("includeCompleted") || f.includeCompleted || !r.completed)
+    && (!on("includeNoSuccess") || f.includeNoSuccess || !r.noSuccess));
 }
 
 // ─── Summaries ──────────────────────────────────────────────────────
@@ -211,7 +233,7 @@ function coverageOf(rows: DellRow[]): Coverage {
 
 export function summarizeDell(rows: DellRow[]): DellSummary {
   const ids = new Set(rows.map((r) => r.workstreamId));
-  const activeIds = new Set(rows.filter((r) => !r.completed).map((r) => r.workstreamId));
+  const activeIds = new Set(rows.filter((r) => !r.completed && !r.noSuccess).map((r) => r.workstreamId));
   const motionIds = (m: DellMotion) => new Set(rows.filter((r) => r.motion === m).map((r) => r.workstreamId)).size;
   const count = (s: DellStage) => rows.filter((r) => r.stage === s).length;
   const progressing = count("Engaged / Progressing");
@@ -391,6 +413,7 @@ export interface DellWorkstream {
   engagementNotes: string;
   asks: string[];
   completed: boolean;
+  noSuccess: boolean;
   updatedAt: string;
 }
 
@@ -400,7 +423,7 @@ export function workstreamsOf(rows: DellRow[]): DellWorkstream[] {
   for (const r of rows) {
     const w = by.get(r.workstreamId) ?? {
       workstreamId: r.workstreamId, company: r.company, name: r.name, bu: r.bu, motions: [], stakeholders: r.stakeholders,
-      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, completed: r.completed, updatedAt: r.updatedAt,
+      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, completed: r.completed, noSuccess: r.noSuccess, updatedAt: r.updatedAt,
     };
     if (!w.motions.some((m) => m.motion === r.motion)) w.motions.push({ motion: r.motion, statuses: r.statuses, stage: r.stage });
     by.set(r.workstreamId, w);

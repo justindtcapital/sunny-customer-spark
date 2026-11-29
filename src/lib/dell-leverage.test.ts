@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_DELL_FILTER, composeDellNote, formatAsks, parseAsks, sanitizeDellAsks, engagementList, trackIndex, DELL_NOTES_FIELD, EXCLUDED_FIELDS, buHeatmap, companiesAtStage, companyRelationships, sanitizeDellNote, workstreamsOf, companyStageBoard, dellRowsFrom, existingOutcomes, filterDellRows, movementInWindow,
+  DEFAULT_DELL_FILTER, composeDellNote, formatAsks, parseAsks, sanitizeDellAsks, engagementList, trackIndex, DELL_NOTES_FIELD, EXCLUDED_FIELDS, buHeatmap, closedCounts, companiesAtStage, companyRelationships, sanitizeDellNote, workstreamsOf, companyStageBoard, dellRowsFrom, existingOutcomes, filterDellRows, movementInWindow,
   primaryStage, productCounts, workstreamsMissingDellText, stakeholderMap, statusChangesFromLog, summarizeDell, type DellWorkstreamInput,
 } from "./dell-leverage";
 import type { Contact } from "./types";
@@ -32,7 +32,7 @@ describe("dell leverage rows", () => {
     const text = JSON.stringify(leaked);
     for (const f of EXCLUDED_FIELDS) expect(text).not.toContain(JSON.stringify(f));
     for (const v of ["Needle Mover", "High - Must Do", "High ROI", "Immediate - Active"]) expect(text).not.toContain(v);
-    expect(Object.keys(leaked[0]!).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "engagementNotes", "id", "motion", "name", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
+    expect(Object.keys(leaked[0]!).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "engagementNotes", "id", "motion", "name", "noSuccess", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
   });
 
   it("Existing beats any pipeline stage; Dell Leverage category without a status is Not set", () => {
@@ -76,6 +76,22 @@ describe("dell leverage summary", () => {
     expect(DEFAULT_DELL_FILTER.includeCompleted).toBe(false);
     expect(filterDellRows(rows, DEFAULT_DELL_FILTER).some((r) => r.completed)).toBe(false);
     expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, includeCompleted: true }).map((r) => r.id)).toContain("d:Sell-In");
+  });
+
+  it("hides Completed and No Success workstreams until one or both are picked", () => {
+    const closed = dellRowsFrom([
+      ws({ gid: "k", company: "Kestrel", sellInStatus: "Interested", completed: true }),
+      ws({ gid: "m", company: "Mira", sellInStatus: "Working to Engage", noSuccess: true }),
+      ws({ gid: "n", company: "Novu", sellInStatus: "Engaged / Progressing" }),
+    ]);
+    expect(closed.map((r) => r.id)).toEqual(["k:Sell-In", "m:Sell-In", "n:Sell-In"]);
+    expect(DEFAULT_DELL_FILTER.includeNoSuccess).toBe(false);
+    expect(filterDellRows(closed, DEFAULT_DELL_FILTER).map((r) => r.id)).toEqual(["n:Sell-In"]);
+    expect(filterDellRows(closed, { ...DEFAULT_DELL_FILTER, includeCompleted: true }).map((r) => r.id)).toEqual(["k:Sell-In", "n:Sell-In"]);
+    expect(filterDellRows(closed, { ...DEFAULT_DELL_FILTER, includeNoSuccess: true }).map((r) => r.id)).toEqual(["m:Sell-In", "n:Sell-In"]);
+    expect(filterDellRows(closed, { ...DEFAULT_DELL_FILTER, includeCompleted: true, includeNoSuccess: true }).map((r) => r.id)).toEqual(["k:Sell-In", "m:Sell-In", "n:Sell-In"]);
+    expect(closedCounts(closed)).toEqual({ Completed: 1, "No Success": 1 });
+    expect(summarizeDell(closed).active).toBe(1);
   });
 
   it("filters to one company picked on the board", () => {
@@ -175,7 +191,7 @@ describe("dell status and company pop-ups", () => {
 });
 
 describe("engagement list", () => {
-  const base = { domain: "AI", outcomes: [], bu: "Dell IT", stakeholders: [], products: [], engagementNotes: "", asks: [] as string[], completed: false, updatedAt: "" };
+  const base = { domain: "AI", outcomes: [], bu: "Dell IT", stakeholders: [], products: [], engagementNotes: "", asks: [] as string[], completed: false, noSuccess: false, updatedAt: "" };
   const row = (company: string, gid: string, motion: "Sell-In" | "Sell-With", stage: import("./dell-leverage").DellStage, name = gid) =>
     ({ ...base, id: `${gid}:${motion}`, workstreamId: gid, company, name, motion, statuses: [stage], stage });
 

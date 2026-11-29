@@ -104,6 +104,8 @@ export interface Workstream {
   editable?: Partial<Record<keyof Workstream, WorkstreamFieldMeta>>;
   owner: string;
   completed: boolean;
+  /** The DTC "No Success" classification: closed, but not because the work finished. */
+  noSuccess?: boolean;
   lastActivity: string;
   createdAt?: string;
   completedAt?: string;

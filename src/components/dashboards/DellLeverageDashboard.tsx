@@ -10,7 +10,7 @@ import { draftDellNotesFn, fetchDellLeverageFn, type DellLeverageData } from "@/
 import { updateWorkstreamFn } from "@/utils/asana.functions";
 import { useAuth } from "@/lib/auth-context";
 import {
-  ALL_STAGES, DEFAULT_DELL_FILTER, DELL_MOTIONS, DELL_ASKS_FIELD, DELL_NOTES_FIELD, NO_BU, PIPELINE_STAGES, companyStageBoard, engagementList, formatAsks, parseAsks,
+  ALL_STAGES, DEFAULT_DELL_FILTER, DELL_CLOSED, DELL_MOTIONS, DELL_ASKS_FIELD, DELL_NOTES_FIELD, NO_BU, PIPELINE_STAGES, closedCounts, companyStageBoard, engagementList, formatAsks, parseAsks,
   existingOutcomes, filterDellRows, movementInWindow, peopleOf, productCounts, stageCounts, stakeholderMap, summarizeDell, trackIndex, workstreamsMissingDellText,
   type DellFilter, type DellMotion, type DellRow, type DellStage, type DellWorkstream, type Movement, type MovementKind, type StakeholderPerson,
 } from "@/lib/dell-leverage";
@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Checkbox } from "@/components/ui/checkbox";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { cn } from "@/lib/utils";
 
 export const MOTION_COLOR: Record<DellMotion, string> = { "Sell-In": "var(--motion-sell-in)", "Sell-With": "var(--motion-sell-with)" };
@@ -317,7 +317,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
               <button type="button" onClick={() => onOpen(w.workstreamId)} className="group inline-flex max-w-full items-start gap-1 text-left text-sm font-medium text-foreground hover:underline">
                 <span className="min-w-0 break-words">{w.name}</span><ExternalLink className="mt-1 h-3 w-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
               </button>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{w.bu}{w.products.length ? ` · ${w.products.map((p) => p.replace(/^Dell /, "")).join(", ")}` : ""}{w.completed ? " · completed" : ""}</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">{w.bu}{w.products.length ? ` · ${w.products.map((p) => p.replace(/^Dell /, "")).join(", ")}` : ""}{w.completed ? " · completed" : w.noSuccess ? " · no success" : ""}</p>
             </td>
             <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
             <td className="py-3"><People people={peopleOf(rows.filter((r) => r.workstreamId === w.workstreamId))} empty="None named yet" /></td>
@@ -346,6 +346,10 @@ export function DellLeverageDashboard() {
   const refresh = () => void qc.invalidateQueries({ queryKey: ["dell-leverage"] });
 
   const all = useMemo(() => q.data?.rows ?? [], [q.data]);
+  // Which closed classifications to show: neither by default, one or both from the dropdown.
+  const closed = useMemo(() => closedCounts(all), [all]);
+  const closedShown = useMemo(() => DELL_CLOSED.filter((c) => (c === "Completed" ? filter.includeCompleted : filter.includeNoSuccess)), [filter]);
+  const showClosed = (v: string[]) => set({ includeCompleted: v.includes("Completed"), includeNoSuccess: v.includes("No Success") });
   const rows = useMemo(() => filterDellRows(all, filter), [all, filter]);
   const boardRows = useMemo(() => filterDellRows(all, filter, ["stage", "company"]), [all, filter]);
   const motionRows = useMemo(() => filterDellRows(all, filter, ["motion", "stage", "company"]), [all, filter]);
@@ -414,10 +418,16 @@ export function DellLeverageDashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {filtered && <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setFilter(DEFAULT_DELL_FILTER); setMoveKind(null); }}><X className="mr-1 h-3.5 w-3.5" />Clear filters</Button>}
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-foreground">
-            <Checkbox checked={filter.includeCompleted} onCheckedChange={(v) => set({ includeCompleted: v === true })} aria-label="Show completed workstreams" />
-            Show completed
-          </label>
+          <MultiSelect
+            options={[...DELL_CLOSED]}
+            value={closedShown}
+            onChange={showClosed}
+            searchable={false}
+            counts={closed}
+            placeholder="Closed work hidden"
+            formatLabel={(v) => `Show: ${v.join(" + ")}`}
+            className="w-48"
+          />
           <Select value={filter.bu ?? ALL} onValueChange={(v) => set({ bu: v === ALL ? null : v })}>
             <SelectTrigger className="h-8 w-48 text-xs" aria-label="Dell business unit"><SelectValue placeholder="Dell BU" /></SelectTrigger>
             <SelectContent><SelectItem value={ALL}>All Dell BUs</SelectItem>{buOptions.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
@@ -433,7 +443,7 @@ export function DellLeverageDashboard() {
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">
       <Section title={`Workstreams · ${listWorkstreams.length}`}
-        sub="Click a status, a company or Sell-In / Sell-With above to narrow the list. Completed workstreams are hidden unless you tick Show completed. Notes and asks are Dell-facing: V.I.C. drafts them only when you ask, and nothing is saved until you click Save."
+        sub="Click a status, a company or Sell-In / Sell-With above to narrow the list. Completed and No Success workstreams are hidden unless you pick them in the Show dropdown. Notes and asks are Dell-facing: V.I.C. drafts them only when you ask, and nothing is saved until you click Save."
         right={<div className="flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (
             <button key={c.label} type="button" onClick={c.clear} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 text-xs text-primary-foreground"><span className="max-w-[14rem] truncate">{c.label}</span><X className="h-3 w-3 shrink-0" /></button>

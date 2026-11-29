@@ -279,6 +279,7 @@ function toWorkstream(x: SheetRow): Workstream {
     editable,
     owner: c["Owner"] || "",
     completed: /^true$/i.test(c["Completed"] || "") || /^(complete|completed)$/i.test(status),
+    noSuccess: /^no success$/i.test(status),
     createdAt: c["Created At"] || "",
     completedAt: c["Completed At"] || "",
     lastActivity: (c["Updated At"] || c["Created At"] || "").slice(0, 10),
