@@ -66,10 +66,16 @@ describe("dell leverage summary", () => {
 
   it("filters by motion, BU, stage, missing stakeholders and completed", () => {
     expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, motion: "Sell-With" }).length).toBe(3);
-    expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, bu: "Dell - IT" }).map((r) => r.id)).toEqual(["a:Sell-In", "d:Sell-In"]);
-    expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, missingStakeholders: true }).map((r) => r.workstreamId).sort()).toEqual(["b", "d", "e", "g"]);
+    expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, includeCompleted: true, bu: "Dell - IT" }).map((r) => r.id)).toEqual(["a:Sell-In", "d:Sell-In"]);
+    expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, includeCompleted: true, missingStakeholders: true }).map((r) => r.workstreamId).sort()).toEqual(["b", "d", "e", "g"]);
     expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, includeCompleted: false }).some((r) => r.completed)).toBe(false);
     expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, stage: "Existing" }).map((r) => r.id).sort()).toEqual(["b:Sell-With", "g:Sell-In"]);
+  });
+
+  it("hides completed workstreams by default and shows them only when asked", () => {
+    expect(DEFAULT_DELL_FILTER.includeCompleted).toBe(false);
+    expect(filterDellRows(rows, DEFAULT_DELL_FILTER).some((r) => r.completed)).toBe(false);
+    expect(filterDellRows(rows, { ...DEFAULT_DELL_FILTER, includeCompleted: true }).map((r) => r.id)).toContain("d:Sell-In");
   });
 
   it("filters to one company picked on the board", () => {

@@ -167,7 +167,7 @@ export interface DellFilter {
   missingStakeholders: boolean;
   includeCompleted: boolean;
 }
-export const DEFAULT_DELL_FILTER: DellFilter = { motion: "Both", bu: null, domain: null, stage: null, company: null, missingStakeholders: false, includeCompleted: true };
+export const DEFAULT_DELL_FILTER: DellFilter = { motion: "Both", bu: null, domain: null, stage: null, company: null, missingStakeholders: false, includeCompleted: false };
 
 export const hasLinkedStakeholder = (r: DellRow) => r.stakeholders.some((s) => s.status === "linked");
 

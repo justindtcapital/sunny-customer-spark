@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 
 export const MOTION_COLOR: Record<DellMotion, string> = { "Sell-In": "var(--motion-sell-in)", "Sell-With": "var(--motion-sell-with)" };
@@ -413,6 +414,10 @@ export function DellLeverageDashboard() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {filtered && <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setFilter(DEFAULT_DELL_FILTER); setMoveKind(null); }}><X className="mr-1 h-3.5 w-3.5" />Clear filters</Button>}
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-foreground">
+            <Checkbox checked={filter.includeCompleted} onCheckedChange={(v) => set({ includeCompleted: v === true })} aria-label="Show completed workstreams" />
+            Show completed
+          </label>
           <Select value={filter.bu ?? ALL} onValueChange={(v) => set({ bu: v === ALL ? null : v })}>
             <SelectTrigger className="h-8 w-48 text-xs" aria-label="Dell business unit"><SelectValue placeholder="Dell BU" /></SelectTrigger>
             <SelectContent><SelectItem value={ALL}>All Dell BUs</SelectItem>{buOptions.map((b) => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent>
@@ -428,7 +433,7 @@ export function DellLeverageDashboard() {
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">
       <Section title={`Workstreams · ${listWorkstreams.length}`}
-        sub="Click a status, a company or Sell-In / Sell-With above to narrow the list. Notes and asks are Dell-facing: V.I.C. drafts them only when you ask, and nothing is saved until you click Save."
+        sub="Click a status, a company or Sell-In / Sell-With above to narrow the list. Completed workstreams are hidden unless you tick Show completed. Notes and asks are Dell-facing: V.I.C. drafts them only when you ask, and nothing is saved until you click Save."
         right={<div className="flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (
             <button key={c.label} type="button" onClick={c.clear} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 text-xs text-primary-foreground"><span className="max-w-[14rem] truncate">{c.label}</span><X className="h-3 w-3 shrink-0" /></button>
