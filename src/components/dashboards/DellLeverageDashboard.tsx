@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ExternalLink, Loader2, Pencil, RefreshCw, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
 import { DellQuarterSummary } from "./DellQuarterSummary";
 import { draftDellNotesFn, fetchDellLeverageFn, type DellLeverageData } from "@/utils/dell-leverage.functions";
@@ -12,7 +12,7 @@ import { updateWorkstreamFn } from "@/utils/asana.functions";
 import { useAuth } from "@/lib/auth-context";
 import {
   DEFAULT_DELL_FILTER, DELL_CLOSED, DELL_MOTIONS, DELL_ASKS_FIELD, DELL_NOTES_FIELD, NO_BU, PIPELINE_STAGES, closedCounts, companyStageBoard, engagementList, formatAsks, noteBullets, parseAsks,
-  filterDellRows, peopleOf, shortPersonName, stageCounts, summarizeDell, trackIndex, workstreamsMissingDellText,
+  filterDellRows, peopleOf, shortPersonName, stageCounts, summarizeDell, trackIndex,
   type DellFilter, type DellMotion, type DellRow, type DellStage, type DellWorkstream, type StakeholderPerson,
 } from "@/lib/dell-leverage";
 import { useWorkstreams } from "@/lib/use-workstreams";
@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export const MOTION_COLOR: Record<DellMotion, string> = { "Sell-In": "var(--motion-sell-in)", "Sell-With": "var(--motion-sell-with)" };
@@ -135,42 +136,35 @@ function CompanyBoard({ rows, websites, stage, company, onStage, onCompany }: {
 type Drafts = {
   get: (gid: string) => string | undefined; asks: (gid: string) => string[] | undefined;
   loading: (gid: string) => boolean; redraft: (gid: string) => void; error: string;
-  /** Listed workstreams still missing saved notes or asks and not drafted this visit. */
-  missing: string[]; drafting: boolean; draftMissing: () => void;
+  clear: (gid: string) => void;
 };
 
 /**
- * V.I.C. drafts (notes + suggested asks) only when a person asks: one workstream at a time, or the
- * "Draft missing" batch (ten per request). Opening or filtering the page never calls V.I.C.; drafts are never saved here.
+ * V.I.C. drafts only for the workstream explicitly selected in the column editor; never on page load.
  */
-function useNoteDrafts(workstreams: DellWorkstream[]): Drafts {
+function useNoteDrafts(): Drafts {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [asks, setAsks] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<Set<string>>(new Set());
-  const [drafted, setDrafted] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
   const run = useCallback((ids: string[]) => {
     setBusy((b) => { const n = new Set(b); ids.forEach((i) => n.add(i)); return n; });
     return draftDellNotesFn({ data: { gids: ids } })
       .then((r) => {
         setDrafts((d) => ({ ...d, ...r.drafts })); setAsks((d) => ({ ...d, ...r.asks }));
-        setDrafted((d) => { const n = new Set(d); ids.forEach((i) => n.add(i)); return n; });
         setError(r.error || ""); return r;
       })
       .catch(() => { setError("V.I.C. couldn't draft notes right now."); return null; })
       .finally(() => setBusy((b) => { const n = new Set(b); ids.forEach((i) => n.delete(i)); return n; }));
   }, []);
-  const missing = useMemo(() => workstreamsMissingDellText(workstreams, drafted), [workstreams, drafted]);
   return {
     get: (gid) => drafts[gid],
     asks: (gid) => asks[gid],
     loading: (gid) => busy.has(gid),
     error,
-    missing,
-    drafting: missing.some((id) => busy.has(id)),
-    draftMissing: () => {
-      const ids = missing.filter((id) => !busy.has(id));
-      for (let i = 0; i < ids.length; i += 10) void run(ids.slice(i, i + 10));
+    clear: (gid) => {
+      setDrafts((d) => { const next = { ...d }; delete next[gid]; return next; });
+      setAsks((d) => { const next = { ...d }; delete next[gid]; return next; });
     },
     redraft: (gid) => { void run([gid]).then((r) => { if (r && !r.drafts[gid] && !r.asks[gid]) toast.error(r.error || "V.I.C. had nothing to suggest for this workstream."); }); },
   };
@@ -221,7 +215,7 @@ function NotePreview({ text, muted }: { text: string; muted?: boolean }) {
   </div>;
 }
 
-/** One Dell-facing text field on a workstream (notes or asks): shows the saved value, else V.I.C.'s draft; saves only on click. */
+/** The selected workstream editor; drafts remain editable and save only on an explicit click. */
 function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: BoxKind; drafts: Drafts; onSaved: () => void }) {
   const cfg = BOX[kind];
   const stored = kind === "notes" ? ws.engagementNotes : formatAsks(ws.asks);
@@ -229,16 +223,11 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
   const suggested = kind === "notes" ? drafts.get(ws.workstreamId) : drafts.asks(ws.workstreamId);
   const draft = Array.isArray(suggested) ? formatAsks(suggested) : suggested;
   const loading = drafts.loading(ws.workstreamId);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(kind === "asks" ? parseAsks(stored).join("\n") : stored);
   const [saving, setSaving] = useState(false);
   useEffect(() => setSaved(stored), [stored]);
-  // A redraft while editing replaces the text in the edit box.
-  useEffect(() => { if (draft && editing) setText(draft); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toEdit = (v: string) => kind === "asks" ? parseAsks(v).join("\n") : v;
+  useEffect(() => { if (draft) setText(kind === "asks" ? parseAsks(draft).join("\n") : draft); }, [draft, kind]);
   const fromEdit = (v: string) => kind === "asks" ? formatAsks(v.split("\n")) : v.trim();
-  const show = (v: string, muted?: boolean) => kind === "asks" ? <AskList items={parseAsks(v)} muted={muted} />
-    : <NotePreview text={v} muted={muted} />;
 
   const save = async (raw: string) => {
     const value = fromEdit(raw);
@@ -246,42 +235,19 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
     try {
       const r = await updateWorkstreamFn({ data: { gid: ws.workstreamId, changes: [{ gid: cfg.field, type: "text", original: saved, value }] } });
       if (!r.ok) { toast.error(r.error); return; }
-      setSaved(value); setEditing(false); toast.success(value ? cfg.saved : cfg.cleared); onSaved();
+      setSaved(value); toast.success(value ? cfg.saved : cfg.cleared); onSaved();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } finally { setSaving(false); }
   };
-  const redraftBtn = <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={saving || loading} onClick={() => drafts.redraft(ws.workstreamId)}>
-    {loading ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RefreshCw className="mr-1 h-3 w-3" />}{draft || saved ? (kind === "asks" ? "Suggest again" : "Redraft") : (kind === "asks" ? "Suggest with V.I.C." : "Draft with V.I.C.")}</Button>;
-
-  if (editing) return <div className="space-y-1.5">
+  return <div className="space-y-3">
+    <div className="flex items-center justify-end">
+      <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Draft ${cfg.noun} with V.I.C.`} disabled={saving || loading} onClick={() => drafts.redraft(ws.workstreamId)}>
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+      </Button></TooltipTrigger><TooltipContent>Draft with V.I.C.</TooltipContent></Tooltip>
+    </div>
     <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className="text-xs" placeholder={cfg.placeholder} aria-label={`${cfg.noun} for ${ws.name}`} />
+    {draft && <p className="text-xs text-muted-foreground">{cfg.draftLabel}</p>}
     <div className="flex flex-wrap items-center gap-1">
-      <Button size="sm" className="h-6 px-2 text-[11px]" disabled={saving || (!text.trim() && !saved)} onClick={() => void save(text)}>{saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save</Button>
-      {redraftBtn}
-      <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
-    </div>
-  </div>;
-
-  if (saved) return <div>
-    {show(saved)}
-    <button type="button" onClick={() => { setText(toEdit(saved)); setEditing(true); }} className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"><Pencil className="h-3 w-3" />Edit</button>
-  </div>;
-
-  if (draft) return <div>
-    {show(draft, true)}
-    <div className="mt-1 flex flex-wrap items-center gap-1">
-      <span className="mr-1 inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground"><Sparkles className="h-3 w-3" />{cfg.draftLabel}</span>
-      <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" disabled={saving} onClick={() => void save(draft)}>{saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save</Button>
-      <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={saving} onClick={() => { setText(toEdit(draft)); setEditing(true); }}><Pencil className="mr-1 h-3 w-3" />Edit</Button>
-      {redraftBtn}
-    </div>
-  </div>;
-
-  if (loading) return <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{cfg.drafting}</p>;
-  return <div className="space-y-1">
-    <p className="text-[11px] text-muted-foreground">{cfg.empty}</p>
-    <div className="flex flex-wrap items-center gap-1">
-    <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => { setText(""); setEditing(true); }}><Pencil className="mr-1 h-3 w-3" />Write</Button>
-    {redraftBtn}
+      <Button size="sm" disabled={saving || loading || (!text.trim() && !saved)} onClick={() => void save(text)}>{saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save</Button>
     </div>
   </div>;
 }
@@ -330,6 +296,20 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
   onCompany: (c: string) => void; onOpen: (gid: string) => void; onSaved: () => void;
 }) {
   const groups = useMemo(() => engagementList(rows), [rows]);
+  const workstreams = useMemo(() => groups.flatMap((g) => g.workstreams), [groups]);
+  const [editor, setEditor] = useState<{ kind: BoxKind; mode: "edit" | "draft" } | null>(null);
+  const [selectedId, setSelectedId] = useState("");
+  const selected = workstreams.find((w) => w.workstreamId === selectedId);
+  const columnTools = (kind: BoxKind, label: string) => <div className="flex flex-col gap-1">
+    <span>{label}</span>
+    <div className="flex justify-end gap-0.5">
+      {(["edit", "draft"] as const).map((mode) => <Tooltip key={mode}><TooltipTrigger asChild>
+        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`${mode === "edit" ? "Edit" : "Draft with V.I.C."} ${label}`} onClick={() => { setSelectedId(""); setEditor({ kind, mode }); }}>
+          {mode === "edit" ? <Pencil className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+        </Button>
+      </TooltipTrigger><TooltipContent>{mode === "edit" ? "Edit" : "Draft with V.I.C."} {label}</TooltipContent></Tooltip>)}
+    </div>
+  </div>;
   if (!groups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
@@ -342,8 +322,8 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
           <span className="mt-0.5 flex justify-between text-[9px] normal-case tracking-normal">{TRACK_LABELS.map((l) => <span key={l}>{l}</span>)}</span>
         </th>
         <th className="py-2 font-medium">Key Dell stakeholders</th>
-        <th className="py-2 font-medium">Current state &amp; next steps</th>
-        <th className="py-2 font-medium">Asks of Dell</th>
+        <th className="py-2 font-medium">{columnTools("notes", "Current state & next steps")}</th>
+        <th className="py-2 font-medium">{columnTools("asks", "Asks of Dell")}</th>
       </tr></thead>
       <tbody>
         {groups.flatMap((g) => g.workstreams.map((w, i) => (
@@ -367,12 +347,27 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
             </td>
             <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
             <td className="py-3"><People people={peopleOf(rows.filter((r) => r.workstreamId === w.workstreamId))} empty="None named yet" /></td>
-            <td className="py-3"><DellTextBox ws={w} kind="notes" drafts={drafts} onSaved={onSaved} /></td>
-            <td className="py-3"><DellTextBox ws={w} kind="asks" drafts={drafts} onSaved={onSaved} /></td>
+            <td className="py-3">{w.engagementNotes && <NotePreview text={w.engagementNotes} />}</td>
+            <td className="py-3">{w.asks.length > 0 && <AskList items={w.asks} />}</td>
           </tr>
         )))}
       </tbody>
     </table>
+    <Sheet open={editor !== null} onOpenChange={(open) => { if (!open) setEditor(null); }}>
+      <SheetContent className="overflow-y-auto">
+        <SheetHeader><SheetTitle>{editor?.kind === "asks" ? "Asks of Dell" : "Current state & next steps"}</SheetTitle>
+          <SheetDescription>{editor?.mode === "draft" ? "V.I.C. draft" : "Edit workstream"}</SheetDescription>
+        </SheetHeader>
+        <div className="mt-5 space-y-4">
+          <Select value={selectedId} onValueChange={(id) => { drafts.clear(id); setSelectedId(id); if (editor?.mode === "draft") drafts.redraft(id); }}>
+            <SelectTrigger aria-label="Select workstream"><SelectValue placeholder="Select workstream" /></SelectTrigger>
+            <SelectContent>{workstreams.map((w) => <SelectItem key={w.workstreamId} value={w.workstreamId}>{w.company} — {w.name}</SelectItem>)}</SelectContent>
+          </Select>
+          {selected && editor && <DellTextBox key={`${selected.workstreamId}:${editor.kind}`} ws={selected} kind={editor.kind} drafts={drafts} onSaved={() => { onSaved(); setEditor(null); }} />}
+          {drafts.error && <p className="text-xs text-destructive">{drafts.error}</p>}
+        </div>
+      </SheetContent>
+    </Sheet>
   </div>;
 }
 
@@ -398,7 +393,7 @@ export function DellLeverageDashboard() {
   const motionRows = useMemo(() => filterDellRows(all, filter, ["motion", "stage", "company"]), [all, filter]);
   const listRows = rows;
   const listWorkstreams = useMemo(() => engagementList(listRows).flatMap((g) => g.workstreams), [listRows]);
-  const drafts = useNoteDrafts(listWorkstreams);
+  const drafts = useNoteDrafts();
   const buOptions = useMemo(() => [...new Set(all.map((r) => r.bu))].sort((a, b) => (a === NO_BU ? 1 : b === NO_BU ? -1 : a.localeCompare(b))), [all]);
   const filtered = JSON.stringify(filter) !== JSON.stringify(DEFAULT_DELL_FILTER);
   const listKey = `${filter.motion}|${filter.stage}|${filter.company}`;
@@ -479,15 +474,10 @@ export function DellLeverageDashboard() {
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">
       <Section title={`Workstreams · ${listWorkstreams.length}`}
-        sub="Click a status, a company or Sell-In / Sell-With above to narrow the list. Completed and No Success workstreams are hidden unless you pick them in the Show dropdown. Notes and asks are Dell-facing: V.I.C. drafts them only when you ask, and nothing is saved until you click Save."
         right={<div className="flex flex-wrap items-center gap-1.5">
           {chips.map((c) => (
             <button key={c.label} type="button" onClick={c.clear} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 text-xs text-primary-foreground"><span className="max-w-[14rem] truncate">{c.label}</span><X className="h-3 w-3 shrink-0" /></button>
           ))}
-          {(drafts.missing.length > 0 || drafts.drafting) && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={drafts.drafting} onClick={drafts.draftMissing}>
-            {drafts.drafting ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1 h-3.5 w-3.5" />}
-            {drafts.drafting ? "V.I.C. is drafting…" : `Draft missing with V.I.C. · ${drafts.missing.length}`}
-          </Button>}
         </div>}>
         {drafts.error && <p className="mb-2 text-xs text-muted-foreground">{drafts.error}</p>}
         <EngagementList rows={listRows} websites={websites} drafts={drafts} company={filter.company} onCompany={pickCompany} onOpen={setOpenId} onSaved={refresh} />
