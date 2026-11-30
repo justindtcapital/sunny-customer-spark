@@ -303,7 +303,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
   const toggleDtc = (st: string) => setHiddenDtc((h) => h.includes(st) ? h.filter((x) => x !== st) : [...h, st]);
   const dtcControl = <Popover>
     <PopoverTrigger asChild>
-      <button type="button" className="ml-2 inline-flex items-center gap-1 align-middle text-[9px] font-normal normal-case tracking-normal text-muted-foreground/70 hover:text-muted-foreground">
+      <button type="button" className="inline-flex items-center gap-1 text-[9px] font-normal normal-case tracking-normal text-muted-foreground/70 hover:text-muted-foreground">
         <span className={cn("inline-flex h-2.5 w-2.5 items-center justify-center rounded-[2px] border border-muted-foreground/50", showDtc && "bg-muted-foreground/50")} />
         Show DTC status{hiddenDtc.length ? ` (${dtcOptions.length - hiddenDtc.filter((h) => dtcOptions.includes(h)).length}/${dtcOptions.length})` : ""}
       </button>
@@ -328,7 +328,10 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
       <colgroup><col className="w-[13%]" /><col className="w-[17%]" /><col className="w-[20%]" /><col className="w-[14%]" /><col className="w-[20%]" /><col className="w-[16%]" /></colgroup>
       <thead><tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
         <th className="py-2 font-medium">Company</th>
-        <th className="py-2 font-medium">Engagement{dtcControl}</th>
+        <th className="py-2 font-medium">
+          Engagement
+          <span className="mt-0.5 flex justify-end">{dtcControl}</span>
+        </th>
         <th className="py-2 font-medium">
           Where it stands
           <span className="mt-0.5 flex justify-between text-[9px] normal-case tracking-normal">{TRACK_LABELS.map((l) => <span key={l}>{l}</span>)}</span>
