@@ -39,6 +39,7 @@
 - [x] Dell dashboard: lower boxes confirmed (outcomes, products, stakeholders by BU all stay)
 
 ## Layout
+- [x] Slightly larger quarterly bullet markers; board Sell-In/Sell-With selection filters Last quarter, Next quarter, and Dollar trending without changing saved data
 - [x] Reintroduce third quarterly summary box as side-by-side Sell-In / Sell-With "Dollar trending" (Company, 25, 26 YTD, green up / red down arrow; no comment column)
 - [x] Quarterly update credit beside footer pencil; V.I.C. only beside Save/Cancel during quarterly and workstream editing
 - [x] Hide Financial review without deleting its code/data; color quarterly bullet markers by Sell-In / Sell-With

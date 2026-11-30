@@ -10,14 +10,15 @@ import {
   formatCompactRevenue, formatEditableRevenue, formatExactRevenue, parseRevenue, revenueYears,
   type FinancialCompany, type RevenueTrend,
 } from "@/lib/dell-financial";
-import { DELL_MOTIONS, type DellMotion } from "@/lib/dell-leverage";
+import { DELL_MOTIONS, type DellFilter } from "@/lib/dell-leverage";
+import { matchesQuarterMotion } from "@/lib/quarter-bullet-motion";
 import { cn } from "@/lib/utils";
 import { fetchDellRevenuesFn, saveDellRevenuesFn } from "@/utils/dell-leverage.functions";
 
 const cellKey = (companyKey: string, year: number, motion: string) => `${companyKey}:${year}:${motion}`;
 const rowKey = (companyKey: string, motion: string) => `${companyKey}:${motion}`;
 
-export function DellFinancialReview({ companies }: { companies: FinancialCompany[] }) {
+export function DellFinancialReview({ companies, motion = "Both" }: { companies: FinancialCompany[]; motion?: DellFilter["motion"] }) {
   const years = useMemo(() => revenueYears(), []);
   const orderedYears = useMemo(() => [years.previous, years.current] as const, [years]);
   const fetchFn = useServerFn(fetchDellRevenuesFn);
@@ -80,9 +81,9 @@ export function DellFinancialReview({ companies }: { companies: FinancialCompany
     finally { setSaving(false); }
   };
 
-  const byMotion = useMemo(() => DELL_MOTIONS.map((motion) => ({
+  const byMotion = useMemo(() => DELL_MOTIONS.filter((m) => matchesQuarterMotion(m, motion)).map((motion) => ({
     motion, list: companies.filter((c) => c.motion === motion),
-  })), [companies]);
+  })), [companies, motion]);
   const prevLabel = String(years.previous).slice(-2);
   const currLabel = `${String(years.current).slice(-2)} YTD`;
 
@@ -93,7 +94,7 @@ export function DellFinancialReview({ companies }: { companies: FinancialCompany
     {q.isPending ? <p className="mt-3 text-xs text-muted-foreground">Loading…</p>
       : q.isError || q.data?.error ? <p className="mt-3 text-xs text-muted-foreground">Dollar trending is unavailable.</p>
       : !companies.length ? <p className="mt-3 text-xs text-muted-foreground">No companies in Existing.</p>
-      : <div className="mt-2.5 grid grid-cols-1 gap-4 @[480px]:grid-cols-2">
+      : <div className={cn("mt-2.5 grid grid-cols-1 gap-4", byMotion.length > 1 && "@[480px]:grid-cols-2")}>
         {byMotion.map(({ motion, list }, groupIdx) => (
           <div key={motion} className={cn("min-w-0", groupIdx === 1 && "@[480px]:border-l @[480px]:border-border/70 @[480px]:pl-4")}>
             <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">

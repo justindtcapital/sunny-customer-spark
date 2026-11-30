@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
-  formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, type QuarterKind, type DellRow,
+  formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, type QuarterKind, type DellRow, type DellFilter,
 } from "@/lib/dell-leverage";
 import {
   draftDellQuarterSummaryFn, fetchDellQuarterSummaryFn, saveDellQuarterSummaryFn,
@@ -20,7 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { quarterBulletMotion } from "@/lib/quarter-bullet-motion";
+import { matchesQuarterMotion, quarterBulletMotion } from "@/lib/quarter-bullet-motion";
 import type { FinancialCompany } from "@/lib/dell-financial";
 import { DellFinancialReview } from "./DellFinancialReview";
 
@@ -49,29 +49,30 @@ const META: Record<QuarterKind, BoxMeta> = {
   },
 };
 
-function BulletGroup({ label, tone, items, empty, muted, rows }: {
-  label: string; tone: string; items: string[]; empty: string; muted?: boolean; rows: DellRow[];
+function BulletGroup({ label, tone, items, empty, muted, rows, motion }: {
+  label: string; tone: string; items: string[]; empty: string; muted?: boolean; rows: DellRow[]; motion: DellFilter["motion"];
 }) {
+  const visible = items.filter((item) => matchesQuarterMotion(quarterBulletMotion(item, rows), motion));
   return <div>
     <p className={cn("text-[11px] font-semibold uppercase tracking-wide", tone)}>{label}</p>
-    {items.length ? (
+    {visible.length ? (
       <ul className={cn("mt-1 list-disc space-y-1 pl-4 text-xs leading-snug", muted ? "text-muted-foreground" : "text-foreground")}>
-        {items.map((item) => {
+        {visible.map((item) => {
           const motion = quarterBulletMotion(item, rows);
-          return <li key={item} title={motion ?? undefined} className={cn(
+          return <li key={item} title={motion ?? undefined} className={cn("marker:text-base",
             motion === "Sell-In" && "marker:text-[var(--motion-sell-in)]",
             motion === "Sell-With" && "marker:text-[var(--motion-sell-with)]",
           )}>{item}</li>;
         })}
       </ul>
     ) : (
-      <p className="mt-1 text-xs text-muted-foreground">{empty}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{items.length ? "No bullets for this selection." : empty}</p>
     )}
   </div>;
 }
 
-function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
-  quarter: string; kind: QuarterKind; saved: QuarterBoxData; onSaved: () => void; rows: DellRow[];
+function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
+  quarter: string; kind: QuarterKind; saved: QuarterBoxData; onSaved: () => void; rows: DellRow[]; motion: DellFilter["motion"];
 }) {
   const meta = META[kind];
   const badge = kind === "past" ? formatQuarter(quarter) : formatQuarter(nextQuarter(quarter));
@@ -190,8 +191,8 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
     ) : draft ? (
       <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
         <div className="space-y-3">
-          <BulletGroup rows={rows} label={meta.primaryLabel} tone={meta.primaryTone} items={draft.primary} empty="None suggested." muted />
-          <BulletGroup rows={rows} label="Concerns/asks" tone="text-hot-foreground" items={draft.concerning} empty="None suggested." muted />
+          <BulletGroup rows={rows} motion={motion} label={meta.primaryLabel} tone={meta.primaryTone} items={draft.primary} empty="None suggested." muted />
+          <BulletGroup rows={rows} motion={motion} label="Concerns/asks" tone="text-hot-foreground" items={draft.concerning} empty="None suggested." muted />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-border pt-2.5">
           <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
@@ -209,8 +210,8 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
     ) : (
       <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
         <div className="space-y-3">
-          <BulletGroup rows={rows} label={meta.primaryLabel} tone={meta.primaryTone} items={savedPrimary} empty={`No ${meta.primaryLabel.toLowerCase()} noted yet.`} />
-          <BulletGroup rows={rows} label="Concerns/asks" tone="text-hot-foreground" items={savedConcern} empty="No requests noted yet." />
+          <BulletGroup rows={rows} motion={motion} label={meta.primaryLabel} tone={meta.primaryTone} items={savedPrimary} empty={`No ${meta.primaryLabel.toLowerCase()} noted yet.`} />
+          <BulletGroup rows={rows} motion={motion} label="Concerns/asks" tone="text-hot-foreground" items={savedConcern} empty="No requests noted yet." />
         </div>
       </div>
     )}
@@ -224,7 +225,7 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
   </div>;
 }
 
-export function DellQuarterSummary({ rows, financialCompanies }: { rows: DellRow[]; financialCompanies: FinancialCompany[] }) {
+export function DellQuarterSummary({ rows, financialCompanies, motion }: { rows: DellRow[]; financialCompanies: FinancialCompany[]; motion: DellFilter["motion"] }) {
   const { email, ready } = useAuth();
   const qc = useQueryClient();
   const current = useMemo(() => quarterOf(), []);
@@ -273,9 +274,9 @@ export function DellQuarterSummary({ rows, financialCompanies }: { rows: DellRow
     <div id="dell-quarter-summary-content" hidden={!expanded}>
     {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
     <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.55fr)]">
-      <QuarterBox rows={rows} quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
-      <QuarterBox rows={rows} quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
-      <DellFinancialReview companies={financialCompanies} />
+      <QuarterBox rows={rows} motion={motion} quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
+      <QuarterBox rows={rows} motion={motion} quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
+      <DellFinancialReview companies={financialCompanies} motion={motion} />
     </div>
     </div>
   </CardContent></Card>;

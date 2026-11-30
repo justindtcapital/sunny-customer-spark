@@ -469,7 +469,7 @@ export function DellLeverageDashboard() {
     </CardContent></Card>
 
     {/* Quarterly summary: Last quarter, Next quarter, and Dollar trending */}
-    <DellQuarterSummary rows={all} financialCompanies={q.data.financialCompanies} />
+    <DellQuarterSummary rows={all} financialCompanies={q.data.financialCompanies} motion={filter.motion} />
 
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quarterBulletMotion } from "./quarter-bullet-motion";
+import { matchesQuarterMotion, quarterBulletMotion } from "./quarter-bullet-motion";
 
 const rows = [
   { company: "Skan", motion: "Sell-In" as const, name: "Process mining", bu: "Dell - IT" },
@@ -9,6 +9,20 @@ const rows = [
 ];
 
 describe("quarterly bullet motion", () => {
+  it("shows only Sell-In bullets and financial groups when Sell-In is selected", () => {
+    expect(rows.filter((r) => matchesQuarterMotion(r.motion, "Sell-In")).map((r) => r.name)).toEqual(["Process mining", "Deployment"]);
+    expect(matchesQuarterMotion(quarterBulletMotion("Cymulate — managed security update", rows), "Sell-In")).toBe(false);
+  });
+  it("shows only Sell-With bullets and financial groups when Sell-With is selected", () => {
+    expect(rows.filter((r) => matchesQuarterMotion(r.motion, "Sell-With")).map((r) => r.name)).toEqual(["Joint solution", "Managed security"]);
+    expect(matchesQuarterMotion(quarterBulletMotion("G2RL — expansion", rows), "Sell-With")).toBe(false);
+  });
+  it("restores both motions and neutral bullets when Both is selected", () => {
+    expect(rows.filter((r) => matchesQuarterMotion(r.motion, "Both"))).toEqual(rows);
+    expect(matchesQuarterMotion(null, "Both")).toBe(true);
+    expect(matchesQuarterMotion(null, "Sell-In")).toBe(false);
+    expect(matchesQuarterMotion(null, "Sell-With")).toBe(false);
+  });
   it("classifies Sell-In and Sell-To as Sell-In for purple markers", () => {
     expect(quarterBulletMotion("Skan — Sell-In expansion", rows)).toBe("Sell-In");
     expect(quarterBulletMotion("Skan — Sell-To growth", rows)).toBe("Sell-In");

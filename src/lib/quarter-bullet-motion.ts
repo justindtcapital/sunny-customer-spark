@@ -1,4 +1,9 @@
-import type { DellMotion, DellRow } from "./dell-leverage";
+import type { DellFilter, DellMotion, DellRow } from "./dell-leverage";
+
+/** Unclassified items remain visible in Both, never guessed into a single motion. */
+export function matchesQuarterMotion(motion: DellMotion | null, selected: DellFilter["motion"]): boolean {
+  return selected === "Both" || motion === selected;
+}
 
 type MotionRow = Pick<DellRow, "company" | "motion" | "name" | "bu">;
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
