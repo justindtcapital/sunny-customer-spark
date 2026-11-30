@@ -33,7 +33,19 @@ describe("dell leverage rows", () => {
     const text = JSON.stringify(leaked);
     for (const f of EXCLUDED_FIELDS) expect(text).not.toContain(JSON.stringify(f));
     for (const v of ["Needle Mover", "High - Must Do", "High ROI", "Immediate - Active"]) expect(text).not.toContain(v);
-    expect(Object.keys(leaked[0]!).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "dtcStatus", "engagementNotes", "id", "motion", "name", "noSuccess", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
+    const first = leaked[0];
+    if (!first) throw new Error("Expected a Dell row");
+    expect(Object.keys(first).sort()).toEqual(["asks", "bu", "company", "completed", "domain", "dtcStatus", "engagementNotes", "id", "motion", "name", "noSuccess", "octoStatuses", "outcomes", "products", "stage", "stakeholders", "statuses", "updatedAt", "workstreamId"]);
+  });
+
+  it("carries company OCTO status across both motions and into engagements", () => {
+    const statuses = ["Internal use - AI-4", "ISV ecosystem"];
+    const result = dellRowsFrom([ws({ gid: "octo", company: "MavenAGI", sellInStatus: "Interested", maturity: "Working to Engage" })], {
+      octoOf: (company) => company === "MavenAGI" ? statuses : [],
+    });
+    expect(result).toHaveLength(2);
+    expect(result.map((r) => r.octoStatuses)).toEqual([statuses, statuses]);
+    expect(workstreamsOf(result).map((r) => r.octoStatuses)).toEqual([statuses]);
   });
 
   it("carries the DTC workstream status onto each row and normalizes completed", () => {

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
 import { DellQuarterSummary } from "./DellQuarterSummary";
 import { draftDellNotesFn, fetchDellLeverageFn, type DellLeverageData } from "@/utils/dell-leverage.functions";
@@ -288,6 +288,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
 }) {
   const allGroups = useMemo(() => engagementList(rows), [rows]);
   const [showDtc, setShowDtc] = useState(true);
+  const [showOcto, setShowOcto] = useState(false);
   const [hiddenDtc, setHiddenDtc] = useState<string[]>([]);
   const dtcCounts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -300,16 +301,15 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
     .map((g) => ({ ...g, workstreams: g.workstreams.filter((w) => !w.dtcStatus || !hiddenDtc.includes(w.dtcStatus)) }))
     .filter((g) => g.workstreams.length), [allGroups, hiddenDtc]);
   const toggleDtc = (st: string) => setHiddenDtc((h) => h.includes(st) ? h.filter((x) => x !== st) : [...h, st]);
-  const dtcControl = <Popover>
+  const dtcControl = <><label className="inline-flex cursor-pointer items-center gap-1 text-[9px] font-normal normal-case tracking-normal text-muted-foreground">
+    <Checkbox className="h-3 w-3" checked={showDtc} onCheckedChange={(v) => setShowDtc(v === true)} aria-label="DTC status" />DTC status
+  </label><Popover>
     <PopoverTrigger asChild>
-      <button type="button" className="inline-flex items-center gap-1 text-[9px] font-normal normal-case tracking-normal text-muted-foreground/70 hover:text-muted-foreground">
-        <span className={cn("inline-flex h-2.5 w-2.5 items-center justify-center rounded-[2px] border border-muted-foreground/50", showDtc && "bg-muted-foreground/50")} />
-        Show DTC status{hiddenDtc.length ? ` (${dtcOptions.length - hiddenDtc.filter((h) => dtcOptions.includes(h)).length}/${dtcOptions.length})` : ""}
-      </button>
+      <Button type="button" variant="ghost" size="icon" aria-label="Filter DTC statuses" title="Filter DTC statuses" className="h-4 w-4 text-muted-foreground"><ChevronDown className="h-2.5 w-2.5" /></Button>
     </PopoverTrigger>
     <PopoverContent align="start" className="w-60 p-2 text-xs">
       <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 font-medium hover:bg-muted">
-        <Checkbox checked={showDtc} onCheckedChange={(v) => setShowDtc(v === true)} /> Show DTC status pills
+        <Checkbox checked={showDtc} onCheckedChange={(v) => setShowDtc(v === true)} /> DTC status pills
       </label>
       <div className="my-1 border-t" />
       <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted">
@@ -320,7 +320,9 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
         <span className="flex-1">{st}</span><span className="text-muted-foreground">{dtcCounts[st]}</span>
       </label>)}
     </PopoverContent>
-  </Popover>;
+  </Popover><label className="inline-flex cursor-pointer items-center gap-1 text-[9px] font-normal normal-case tracking-normal text-muted-foreground">
+    <Checkbox className="h-3 w-3" checked={showOcto} onCheckedChange={(v) => setShowOcto(v === true)} aria-label="OCTO status" />OCTO status
+  </label></>;
   if (!allGroups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
@@ -329,7 +331,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
         <th className="py-2 font-medium">Company</th>
         <th className="py-2 font-medium">
           Engagement
-          <span className="mt-0.5 flex justify-end">{dtcControl}</span>
+          <span className="mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 gap-y-1">{dtcControl}</span>
         </th>
         <th className="py-2 font-medium">
           Where it stands
@@ -359,6 +361,9 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
                   DTC: {w.dtcStatus}
                 </span>
               )}
+              {showOcto && !!w.octoStatuses?.length && <div className="mt-1 flex flex-wrap gap-1">
+                {w.octoStatuses.map((status) => <span key={status} className="inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium leading-tight text-foreground">OCTO: {status}</span>)}
+              </div>}
             </td>
             <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
             <td className="py-3"><People people={peopleOf(rows.filter((r) => r.workstreamId === w.workstreamId))} empty="None named yet" /></td>

@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Dell OCTO: add company field and dashboard checkboxes; seed all assignments including confirmed Distyl, Skan, Singulr and Treeverse matches
 - [x] Signals: exclude exited PortCos from searches and display; verify actual company identity before showing news; test Savant Wealth Management mismatch
 - [x] Asana PortCo import rules + tests; read-only preview
 - [x] Owner approval of preview (unmatched names, stakeholder links)

@@ -144,7 +144,8 @@ async function profileRowFor(input: { urid?: string; company: string }): Promise
   const { buildPortfolioCompanies } = await import("./sheets.server");
   const co = (await buildPortfolioCompanies(true)).find((c) => (input.urid && c.urid === input.urid) || c.name.trim().toLowerCase() === key);
   if (!co) throw new Error(`"${input.company}" isn't a PortCo in Venture Pulse.`);
-  await appendSheetRows(PROFILES_TAB, [PROFILE_HEADERS.map((h) => (h === "PortCo URID" ? co.urid || "" : h === "Company" ? co.name : ""))], true);
+  // Existing tabs append new fields at the end; never shift cells to the latest schema order.
+  await appendSheetRows(PROFILES_TAB, [(headers.length ? headers : PROFILE_HEADERS).map((h) => (h === "PortCo URID" ? co.urid || "" : h === "Company" ? co.name : ""))], true);
   const again = await profileRows(true);
   const created = again.items.find((x) => (x.cells["Company"] || "").toLowerCase() === co.name.trim().toLowerCase());
   if (!created) throw new Error("Couldn't create the profile row — try again.");

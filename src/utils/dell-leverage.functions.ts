@@ -27,21 +27,25 @@ export interface DellLeverageData {
 export const fetchDellLeverageFn = createServerFn({ method: "GET" })
   .middleware([requireTeamAuth])
   .handler(async (): Promise<DellLeverageData> => {
-    const { readWorkstreams, CHANGE_LOG_TAB } = await import("./portco-store.server");
+    const { readWorkstreams, readProfiles, CHANGE_LOG_TAB } = await import("./portco-store.server");
     const { buildContacts, buildPortfolioCompanies, fetchSheetTabIfExists } = await import("./sheets.server");
     const { dellRowsFrom, statusChangesFromLog } = await import("@/lib/dell-leverage");
     const { domainCategory } = await import("@/lib/types");
     const { portCoKey } = await import("@/lib/portco-canonical");
     const { financialCompanies } = await import("@/lib/dell-financial");
+    const { OCTO_FIELD, octoStatuses } = await import("@/lib/dell-octo");
     try {
-      const [workstreams, contacts, companies, log] = await Promise.all([
+      const [workstreams, contacts, companies, log, profiles] = await Promise.all([
         readWorkstreams(),
         buildContacts().catch((e) => { console.error("[dell-leverage] contacts read failed", e); return null; }),
         buildPortfolioCompanies().catch(() => []),
         fetchSheetTabIfExists(CHANGE_LOG_TAB).catch((e) => { console.error("[dell-leverage] change log read failed", e); return null; }),
+        readProfiles(),
       ]);
       const domains = new Map(companies.map((c) => [portCoKey(c.name || ""), domainCategory(c.domain)]));
-      const rows = dellRowsFrom(workstreams, { contacts, domainOf: (company) => domains.get(portCoKey(company)) || "Other" });
+      const nameById = new Map(companies.filter((c) => c.urid).map((c) => [c.urid, c.name]));
+      const octo = new Map(profiles.map((p) => [portCoKey(nameById.get(p.urid) || p.company), octoStatuses(p.fields[OCTO_FIELD] || "")]));
+      const rows = dellRowsFrom(workstreams, { contacts, domainOf: (company) => domains.get(portCoKey(company)) || "Other", octoOf: (company) => octo.get(portCoKey(company)) ?? [] });
       const sites = new Map(companies.map((c) => [portCoKey(c.name || ""), c.website || ""]));
       const websites: Record<string, string> = {};
       for (const r of rows) { const w = sites.get(portCoKey(r.company)); if (w) websites[r.company] = w; }

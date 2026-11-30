@@ -66,6 +66,7 @@ export interface DellRow {
   asks: string[];
   /** DTC workstream status (e.g. "Working to Complete", "Stalled", "Early Conversations", "Completed"). */
   dtcStatus: string;
+  octoStatuses?: string[];
   completed: boolean;
   /** The DTC "No Success" classification: closed because the work didn't work out. */
   noSuccess: boolean;
@@ -122,7 +123,7 @@ export function primaryStage(statuses: string[]): DellStage {
 /** Workstreams → one row per Dell motion. Workstreams without any Dell motion are left out. */
 export function dellRowsFrom(
   workstreams: DellWorkstreamInput[],
-  opts: { contacts?: Contact[] | null; domainOf?: (company: string) => string } = {},
+  opts: { contacts?: Contact[] | null; domainOf?: (company: string) => string; octoOf?: (company: string) => string[] } = {},
 ): DellRow[] {
   const out: DellRow[] = [];
   for (const w of workstreams) {
@@ -160,6 +161,7 @@ export function dellRowsFrom(
         engagementNotes: (w.fields?.[DELL_NOTES_FIELD] || "").trim(),
         asks: parseAsks(w.fields?.[DELL_ASKS_FIELD] || ""),
         dtcStatus,
+        octoStatuses: opts.octoOf?.(w.company) ?? [],
         completed: !!w.completed,
         noSuccess: !!w.noSuccess,
         updatedAt: clean(w.lastActivity).slice(0, 10),
@@ -422,6 +424,7 @@ export interface DellWorkstream {
   engagementNotes: string;
   asks: string[];
   dtcStatus: string;
+  octoStatuses?: string[];
   completed: boolean;
   noSuccess: boolean;
   updatedAt: string;
@@ -433,7 +436,7 @@ export function workstreamsOf(rows: DellRow[]): DellWorkstream[] {
   for (const r of rows) {
     const w = by.get(r.workstreamId) ?? {
       workstreamId: r.workstreamId, company: r.company, name: r.name, bu: r.bu, motions: [], stakeholders: r.stakeholders,
-      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, dtcStatus: r.dtcStatus, completed: r.completed, noSuccess: r.noSuccess, updatedAt: r.updatedAt,
+      products: r.products, engagementNotes: r.engagementNotes, asks: r.asks, dtcStatus: r.dtcStatus, octoStatuses: r.octoStatuses ?? [], completed: r.completed, noSuccess: r.noSuccess, updatedAt: r.updatedAt,
     };
     if (!w.motions.some((m) => m.motion === r.motion)) w.motions.push({ motion: r.motion, statuses: r.statuses, stage: r.stage });
     by.set(r.workstreamId, w);
