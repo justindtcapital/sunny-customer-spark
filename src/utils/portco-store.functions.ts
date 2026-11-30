@@ -38,6 +38,11 @@ export const saveProfileCellFn = createServerFn({ method: "POST" })
       const { teamMemberFor } = await import("@/lib/user-ownership");
       const by = teamMemberFor(context.teamEmail)?.displayName || context.teamEmail;
       const { row: _row, ...profile } = await saveProfileFields({ urid: data.urid, company: data.company, changes: [{ field: data.field, original: data.original, value: data.value }] }, by);
+      const { isLandscapesRelevantProfileField } = await import("@/lib/landscapes-payload");
+      if (isLandscapesRelevantProfileField(data.field)) {
+        const { notifyLandscapesInBackground } = await import("./landscapes-sync.server");
+        await notifyLandscapesInBackground(`profile:${data.company}:${data.field}`, by);
+      }
       return { ok: true, profile };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

@@ -26,6 +26,7 @@ import { PortcoTableView } from "@/components/portfolio/PortcoTableView";
 import { WorkstreamsTableView } from "@/components/portfolio/WorkstreamsTableView";
 import { compareCompanyNames } from "@/lib/portco-fields";
 import { AddPortfolioCompanyDialog } from "@/components/portfolio/AddPortfolioCompanyDialog";
+import { LandscapesSyncDialog } from "@/components/portfolio/LandscapesSyncDialog";
 import { ContactDetail } from "@/components/crm/ContactDetail";
 import { ContactAvatar } from "@/components/crm/ContactAvatar";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Building2, Users, Plus, Trash2, Pencil, ArrowLeft, Loader2, X, Search } from "lucide-react";
+import { Building2, Users, Plus, Trash2, Pencil, ArrowLeft, Loader2, X, Search, Globe } from "lucide-react";
 import { usePortfolioFilters } from "@/lib/portfolio-filter-context";
 import { useFilterOptions } from "@/lib/filter-options-context";
 import { companyDomainMap, isSharedEmailDomain, normalizeDomain, suggestDomainMatches } from "@/lib/company-domains";
@@ -287,6 +288,7 @@ function PortfolioPage() {
   // email domain matches a company in that sector) under each sector.
   const [showContactsBySector, setShowContactsBySector] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [landscapesOpen, setLandscapesOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -647,7 +649,11 @@ function PortfolioPage() {
             Track activity and introductions across your portfolio
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setLandscapesOpen(true)}>
+            <Globe className="h-3.5 w-3.5 mr-1.5" />
+            Landscapes sync
+          </Button>
           {view === "list" ? (
             <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setView("table")}>
               <Pencil className="h-3.5 w-3.5 mr-1.5" />
@@ -920,6 +926,8 @@ function PortfolioPage() {
           setDetailOpen(true);
         }}
       />
+
+      <LandscapesSyncDialog open={landscapesOpen} onOpenChange={setLandscapesOpen} />
 
       <ContactDetail
         contact={activeContact}

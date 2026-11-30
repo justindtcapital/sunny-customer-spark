@@ -117,9 +117,9 @@ export const addPortfolioCompany = createServerFn({ method: "POST" })
       linkedinUrl?: string;
     }) => data,
   )
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     if (!data.name?.trim()) throw new Error("Company name is required");
-    return await addPortfolioCompanyServer({
+    const res = await addPortfolioCompanyServer({
       linkedinUrl: data.linkedinUrl,
       name: data.name,
       website: data.website,
@@ -127,6 +127,9 @@ export const addPortfolioCompany = createServerFn({ method: "POST" })
       location: data.location,
       description: data.description,
     });
+    const { notifyLandscapesInBackground } = await import("./landscapes-sync.server");
+    await notifyLandscapesInBackground(`add:${data.name}`, context.teamEmail);
+    return res;
   });
 
 // Update an existing portfolio company row (URID preferred, name fallback).
@@ -180,6 +183,10 @@ export const updatePortfolioCompany = createServerFn({ method: "POST" })
         summary: `Email domains for ${data.name}: ${data.domainAliases.join(", ") || "none"}`,
         details: { by: who, rejected: res.rejectedDomains?.map((r) => `${r.domain} (${r.reason})`).join("; ") || "" },
       });
+    }
+    if (res.updated) {
+      const { notifyLandscapesInBackground } = await import("./landscapes-sync.server");
+      await notifyLandscapesInBackground(`update:${data.name}`, context.teamEmail);
     }
     return res;
   });
