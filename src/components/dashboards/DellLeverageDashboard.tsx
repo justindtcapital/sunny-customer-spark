@@ -176,19 +176,11 @@ const BOX: Record<BoxKind, { field: string; noun: string; empty: string; draftin
   asks: { field: DELL_ASKS_FIELD, noun: "Asks", empty: "No asks yet.", drafting: "V.I.C. is suggesting asks…", saved: "Asks saved", cleared: "Asks cleared", placeholder: "One ask per line, e.g. Introduction to the ISG storage lead", draftLabel: "V.I.C. suggestions — not saved" },
 };
 
-/** Uniform saved bullets, clamped to two items with an optional expansion. */
+/** Show every saved bullet in full. */
 function AskList({ items }: { items: string[] }) {
-  const [expanded, setExpanded] = useState(false);
-  const needsClamp = items.length > 2 || items.some((a) => a.length > 55);
-  const visible = expanded ? items : items.slice(0, 2);
-  return <div>
-    <ul className="list-disc space-y-0.5 pl-3.5 text-xs leading-snug text-foreground">
-      {visible.map((a, i) => <li key={`${i}:${a}`}><span className={cn(!expanded && "line-clamp-2")}>{a}</span></li>)}
-    </ul>
-    {needsClamp && <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((v) => !v)} className="mt-0.5 h-auto px-0 py-0 text-[11px] text-foreground">
-      {expanded ? "Less" : items.length > 2 ? `More (+${items.length - 2})` : "More"}
-    </Button>}
-  </div>;
+  return <ul className="list-disc space-y-0.5 break-words pl-3.5 text-xs leading-snug text-foreground">
+    {items.map((a, i) => <li key={`${i}:${a}`}>{a}</li>)}
+  </ul>;
 }
 
 function NotePreview({ text }: { text: string }) {
