@@ -140,7 +140,7 @@ type Drafts = {
 };
 
 /**
- * V.I.C. drafts only for the workstream explicitly selected in the column editor; never on page load.
+ * V.I.C. drafts only for the workstream explicitly selected inline; never on page load.
  */
 function useNoteDrafts(): Drafts {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -176,43 +176,24 @@ const BOX: Record<BoxKind, { field: string; noun: string; empty: string; draftin
   asks: { field: DELL_ASKS_FIELD, noun: "Asks", empty: "No asks yet.", drafting: "V.I.C. is suggesting asks…", saved: "Asks saved", cleared: "Asks cleared", placeholder: "One ask per line, e.g. Introduction to the ISG storage lead", draftLabel: "V.I.C. suggestions — not saved" },
 };
 
-/** Compact bullet list of asks, clamped to 2 items with a More/Less toggle when longer. */
-function AskList({ items, muted }: { items: string[]; muted?: boolean }) {
+/** Uniform saved bullets, clamped to two items with an optional expansion. */
+function AskList({ items }: { items: string[] }) {
   const [expanded, setExpanded] = useState(false);
   const needsClamp = items.length > 2 || items.some((a) => a.length > 55);
   const visible = expanded ? items : items.slice(0, 2);
   return <div>
-    <ul className={cn("list-disc space-y-0.5 pl-3.5 text-xs leading-snug", muted ? "text-muted-foreground" : "text-foreground")}>
-      {visible.map((a) => <li key={a}><span className={cn(!expanded && "line-clamp-2")}>{a}</span></li>)}
+    <ul className="list-disc space-y-0.5 pl-3.5 text-xs leading-snug text-foreground">
+      {visible.map((a, i) => <li key={`${i}:${a}`}><span className={cn(!expanded && "line-clamp-2")}>{a}</span></li>)}
     </ul>
-    {needsClamp && (
-      <button type="button" onClick={() => setExpanded((v) => !v)} className="mt-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground">
-        {expanded ? "Less" : items.length > 2 ? `More (+${items.length - 2})` : "More"}
-      </button>
-    )}
+    {needsClamp && <Button type="button" variant="ghost" size="sm" onClick={() => setExpanded((v) => !v)} className="mt-0.5 h-auto px-0 py-0 text-[11px] text-foreground">
+      {expanded ? "Less" : items.length > 2 ? `More (+${items.length - 2})` : "More"}
+    </Button>}
   </div>;
 }
 
-/** Compact Dell engagement notes: bold headline line + muted bullets, clamped with More/Less. */
-function NotePreview({ text, muted }: { text: string; muted?: boolean }) {
-  const [expanded, setExpanded] = useState(false);
+function NotePreview({ text }: { text: string }) {
   const { headline, items } = useMemo(() => noteBullets(text), [text]);
-  const totalLen = headline.length + items.reduce((n, x) => n + x.length, 0);
-  const needsClamp = items.length > 1 || headline.length > 65 || totalLen > 95;
-  const visibleItems = expanded ? items : items.slice(0, 1);
-  return <div className="space-y-0.5 text-xs leading-snug">
-    {headline && <p className={cn("font-medium", muted ? "text-muted-foreground" : "text-foreground", !expanded && "line-clamp-2")}>{headline}</p>}
-    {visibleItems.length > 0 && (
-      <ul className="list-disc space-y-0.5 pl-3.5 text-muted-foreground">
-        {visibleItems.map((line) => <li key={line}><span className={cn(!expanded && "line-clamp-2")}>{line}</span></li>)}
-      </ul>
-    )}
-    {needsClamp && (
-      <button type="button" onClick={() => setExpanded((v) => !v)} className="text-[11px] font-medium text-muted-foreground hover:text-foreground">
-        {expanded ? "Less" : "More"}
-      </button>
-    )}
-  </div>;
+  return <AskList items={[headline, ...items].filter(Boolean)} />;
 }
 
 /** The selected workstream editor; drafts remain editable and save only on an explicit click. */
@@ -225,8 +206,10 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
   const loading = drafts.loading(ws.workstreamId);
   const [text, setText] = useState(kind === "asks" ? parseAsks(stored).join("\n") : stored);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [requestedDraft, setRequestedDraft] = useState(false);
   useEffect(() => setSaved(stored), [stored]);
-  useEffect(() => { if (draft) setText(kind === "asks" ? parseAsks(draft).join("\n") : draft); }, [draft, kind]);
+  useEffect(() => { if (requestedDraft && draft) setText(kind === "asks" ? parseAsks(draft).join("\n") : draft); }, [draft, kind, requestedDraft]);
   const fromEdit = (v: string) => kind === "asks" ? formatAsks(v.split("\n")) : v.trim();
 
   const save = async (raw: string) => {
@@ -235,19 +218,34 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
     try {
       const r = await updateWorkstreamFn({ data: { gid: ws.workstreamId, changes: [{ gid: cfg.field, type: "text", original: saved, value }] } });
       if (!r.ok) { toast.error(r.error); return; }
-      setSaved(value); toast.success(value ? cfg.saved : cfg.cleared); onSaved();
+      setSaved(value); setEditing(false); setRequestedDraft(false); toast.success(value ? cfg.saved : cfg.cleared); onSaved();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save."); } finally { setSaving(false); }
   };
-  return <div className="space-y-3">
-    <div className="flex items-center justify-end">
-      <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Draft ${cfg.noun} with V.I.C.`} disabled={saving || loading} onClick={() => drafts.redraft(ws.workstreamId)}>
-        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+  const beginEdit = () => {
+    setText(kind === "asks" ? parseAsks(saved).join("\n") : saved);
+    setRequestedDraft(false);
+    setEditing(true);
+  };
+  const beginDraft = () => {
+    beginEdit();
+    drafts.clear(ws.workstreamId);
+    setRequestedDraft(true);
+    drafts.redraft(ws.workstreamId);
+  };
+  return <div className="relative min-h-10 pb-5" data-dell-text-box={kind}>
+    {editing ? <div className="space-y-1.5">
+      <Textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} rows={4} className="text-xs text-foreground" placeholder={cfg.placeholder} aria-label={`${cfg.noun} for ${ws.name}`} disabled={saving} />
+      {requestedDraft && draft && <p className="text-[10px] text-muted-foreground">{cfg.draftLabel}</p>}
+      <div className="flex flex-wrap items-center gap-1">
+        <Button size="sm" className="h-6 px-2 text-[11px]" disabled={saving || loading || (!text.trim() && !saved)} onClick={() => void save(text)}>{saving && <Loader2 className="h-3 w-3 animate-spin" />}Save</Button>
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-muted-foreground" disabled={saving || loading} onClick={() => { setEditing(false); setRequestedDraft(false); }}>Cancel</Button>
+      </div>
+    </div> : kind === "notes" ? (saved && <NotePreview text={saved} />) : (saved && <AskList items={parseAsks(saved)} />)}
+    <div className="absolute bottom-0 right-0 flex gap-0.5">
+      <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-4 w-4 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-2.5" aria-label={`Edit ${cfg.noun} for ${ws.name}`} disabled={saving || loading} onClick={beginEdit}><Pencil /></Button></TooltipTrigger><TooltipContent>Edit {cfg.noun}</TooltipContent></Tooltip>
+      <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-4 w-4 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-2.5" aria-label={`Draft ${cfg.noun} for ${ws.name} with V.I.C.`} disabled={saving || loading} onClick={beginDraft}>
+        {loading ? <Loader2 className="animate-spin" /> : <Sparkles />}
       </Button></TooltipTrigger><TooltipContent>Draft with V.I.C.</TooltipContent></Tooltip>
-    </div>
-    <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} className="text-xs" placeholder={cfg.placeholder} aria-label={`${cfg.noun} for ${ws.name}`} />
-    {draft && <p className="text-xs text-muted-foreground">{cfg.draftLabel}</p>}
-    <div className="flex flex-wrap items-center gap-1">
-      <Button size="sm" disabled={saving || loading || (!text.trim() && !saved)} onClick={() => void save(text)}>{saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save</Button>
     </div>
   </div>;
 }
@@ -296,20 +294,6 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
   onCompany: (c: string) => void; onOpen: (gid: string) => void; onSaved: () => void;
 }) {
   const groups = useMemo(() => engagementList(rows), [rows]);
-  const workstreams = useMemo(() => groups.flatMap((g) => g.workstreams), [groups]);
-  const [editor, setEditor] = useState<{ kind: BoxKind; mode: "edit" | "draft" } | null>(null);
-  const [selectedId, setSelectedId] = useState("");
-  const selected = workstreams.find((w) => w.workstreamId === selectedId);
-  const columnTools = (kind: BoxKind, label: string) => <div className="flex flex-col gap-1">
-    <span>{label}</span>
-    <div className="flex justify-end gap-0.5">
-      {(["edit", "draft"] as const).map((mode) => <Tooltip key={mode}><TooltipTrigger asChild>
-        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`${mode === "edit" ? "Edit" : "Draft with V.I.C."} ${label}`} onClick={() => { setSelectedId(""); setEditor({ kind, mode }); }}>
-          {mode === "edit" ? <Pencil className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-        </Button>
-      </TooltipTrigger><TooltipContent>{mode === "edit" ? "Edit" : "Draft with V.I.C."} {label}</TooltipContent></Tooltip>)}
-    </div>
-  </div>;
   if (!groups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
@@ -322,8 +306,8 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
           <span className="mt-0.5 flex justify-between text-[9px] normal-case tracking-normal">{TRACK_LABELS.map((l) => <span key={l}>{l}</span>)}</span>
         </th>
         <th className="py-2 font-medium">Key Dell stakeholders</th>
-        <th className="py-2 font-medium">{columnTools("notes", "Current state & next steps")}</th>
-        <th className="py-2 font-medium">{columnTools("asks", "Asks of Dell")}</th>
+        <th className="py-2 font-medium">Current state & next steps</th>
+        <th className="py-2 font-medium">Asks of Dell</th>
       </tr></thead>
       <tbody>
         {groups.flatMap((g) => g.workstreams.map((w, i) => (
@@ -347,27 +331,12 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
             </td>
             <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
             <td className="py-3"><People people={peopleOf(rows.filter((r) => r.workstreamId === w.workstreamId))} empty="None named yet" /></td>
-            <td className="py-3">{w.engagementNotes && <NotePreview text={w.engagementNotes} />}</td>
-            <td className="py-3">{w.asks.length > 0 && <AskList items={w.asks} />}</td>
+            <td className="py-3"><DellTextBox ws={w} kind="notes" drafts={drafts} onSaved={onSaved} /></td>
+            <td className="py-3"><DellTextBox ws={w} kind="asks" drafts={drafts} onSaved={onSaved} /></td>
           </tr>
         )))}
       </tbody>
     </table>
-    <Sheet open={editor !== null} onOpenChange={(open) => { if (!open) setEditor(null); }}>
-      <SheetContent className="overflow-y-auto">
-        <SheetHeader><SheetTitle>{editor?.kind === "asks" ? "Asks of Dell" : "Current state & next steps"}</SheetTitle>
-          <SheetDescription>{editor?.mode === "draft" ? "V.I.C. draft" : "Edit workstream"}</SheetDescription>
-        </SheetHeader>
-        <div className="mt-5 space-y-4">
-          <Select value={selectedId} onValueChange={(id) => { drafts.clear(id); setSelectedId(id); if (editor?.mode === "draft") drafts.redraft(id); }}>
-            <SelectTrigger aria-label="Select workstream"><SelectValue placeholder="Select workstream" /></SelectTrigger>
-            <SelectContent>{workstreams.map((w) => <SelectItem key={w.workstreamId} value={w.workstreamId}>{w.company} — {w.name}</SelectItem>)}</SelectContent>
-          </Select>
-          {selected && editor && <DellTextBox key={`${selected.workstreamId}:${editor.kind}`} ws={selected} kind={editor.kind} drafts={drafts} onSaved={() => { onSaved(); setEditor(null); }} />}
-          {drafts.error && <p className="text-xs text-destructive">{drafts.error}</p>}
-        </div>
-      </SheetContent>
-    </Sheet>
   </div>;
 }
 
