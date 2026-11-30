@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus } from "lucide-react";
+import { ExternalLink, Globe, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { saveCampaignFn } from "@/utils/campaigns.functions";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 import type { CampaignRecord } from "@/lib/campaigns";
+import type { LandscapeStatusEntry } from "@/lib/event-landscape";
 import { CAMPAIGN_TYPES, CAMPAIGN_TYPE_LABEL, TYPE_DEFAULT_PURPOSE, campaignTypeOf, isClosedStatus, ownerInitials, type CampaignType } from "@/lib/campaign-results";
 
 /** Semantic chart tokens per type (stripe + badge). */
@@ -36,6 +37,8 @@ export function CampaignList({
   loading,
   userEmail,
   selectedKey,
+  landscapes,
+  onOpenLandscapeWizard,
   onSelect,
   onSelectLegacy,
   onNew,
@@ -45,6 +48,8 @@ export function CampaignList({
   loading: boolean;
   userEmail: string;
   selectedKey: string;
+  landscapes?: Record<string, LandscapeStatusEntry>;
+  onOpenLandscapeWizard?: (c: CampaignRecord) => void;
   onSelect: (c: CampaignRecord) => void;
   onSelectLegacy: (name: string) => void;
   onNew: () => void;
@@ -151,33 +156,65 @@ export function CampaignList({
         {visible.map((c) => {
           const t = campaignTypeOf(c.purpose);
           const owner = canonicalOwnerName(c.owner || c.createdBy);
+          const landscapeUrl = landscapes?.[c.id]?.url || c.landscapeUrl || "";
           return (
-            <button
+            <div
               key={c.id}
-              type="button"
-              onClick={() => onSelect(c)}
               className={`w-full text-left rounded-md border border-l-4 px-2.5 py-2 text-xs hover:bg-muted/50 ${TYPE_STYLE[t].stripe} ${
                 selectedKey === c.id ? "border-primary bg-primary/5" : "border-border"
               }`}
             >
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-foreground truncate flex-1">{c.name}</span>
-                {owner && (
-                  <span
-                    title={owner}
-                    aria-label={`Owner ${owner}`}
-                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[9px] font-semibold text-secondary-foreground"
-                  >
-                    {ownerInitials(owner)}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 text-muted-foreground mt-1">
-                <CampaignTypeBadge purpose={c.purpose} />
-                <span>{c.memberCount ?? 0} people</span>
-                <Badge variant="outline" className="ml-auto text-[9px] capitalize">{statusLabel(c.status)}</Badge>
-              </div>
-            </button>
+              <button type="button" onClick={() => onSelect(c)} className="w-full text-left">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-foreground truncate flex-1">{c.name}</span>
+                  {owner && (
+                    <span
+                      title={owner}
+                      aria-label={`Owner ${owner}`}
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary text-[9px] font-semibold text-secondary-foreground"
+                    >
+                      {ownerInitials(owner)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 text-muted-foreground mt-1">
+                  <CampaignTypeBadge purpose={c.purpose} />
+                  <span>{c.memberCount ?? 0} people</span>
+                  <Badge variant="outline" className="ml-auto text-[9px] capitalize">{statusLabel(c.status)}</Badge>
+                </div>
+              </button>
+              {onOpenLandscapeWizard && (
+                <div className="mt-1.5 pt-1.5 border-t border-border/60 flex items-center justify-between gap-2">
+                  {landscapeUrl ? (
+                    <>
+                      <a
+                        href={landscapeUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" /> Open landscape
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLandscapeWizard(c)}
+                        className="text-[10px] text-muted-foreground hover:text-foreground underline"
+                      >
+                        Update
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLandscapeWizard(c)}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-primary"
+                    >
+                      <Globe className="h-3 w-3" /> Create landscape
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           );
         })}
         {showLegacy &&

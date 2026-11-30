@@ -35,6 +35,7 @@ import { Route as ApiCronActivitySyncRouteImport } from './routes/api/cron/activ
 import { Route as ApiCronIntelScanRouteImport } from './routes/api/cron/intel-scan'
 import { Route as ApiPublicInngestRouteImport } from './routes/api/public/inngest'
 import { Route as ApiPublicLandscapesPortfolioRouteImport } from './routes/api/public/landscapes-portfolio'
+import { Route as ApiPublicNetworkCheckRouteImport } from './routes/api/public/network-check'
 import { Route as ApiPublicTwilioWhatsappRouteImport } from './routes/api/public/twilio-whatsapp'
 import { Route as ApiPublicCronKnowledgeHarvestRouteImport } from './routes/api/public/cron/knowledge-harvest'
 import { Route as ApiPublicCronMorningBriefRouteImport } from './routes/api/public/cron/morning-brief'
@@ -173,6 +174,11 @@ const ApiPublicLandscapesPortfolioRoute =
     path: '/api/public/landscapes-portfolio',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicNetworkCheckRoute = ApiPublicNetworkCheckRouteImport.update({
+  id: '/api/public/network-check',
+  path: '/api/public/network-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTwilioWhatsappRoute = ApiPublicTwilioWhatsappRouteImport.update({
   id: '/api/public/twilio-whatsapp',
   path: '/api/public/twilio-whatsapp',
@@ -236,6 +242,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
+  '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
   '/api/public/cron/knowledge-harvest': typeof ApiPublicCronKnowledgeHarvestRoute
   '/api/public/cron/morning-brief': typeof ApiPublicCronMorningBriefRoute
@@ -269,6 +276,7 @@ export interface FileRoutesByTo {
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
+  '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
   '/api/public/cron/knowledge-harvest': typeof ApiPublicCronKnowledgeHarvestRoute
   '/api/public/cron/morning-brief': typeof ApiPublicCronMorningBriefRoute
@@ -304,6 +312,7 @@ export interface FileRoutesById {
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
+  '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
   '/api/public/cron/knowledge-harvest': typeof ApiPublicCronKnowledgeHarvestRoute
   '/api/public/cron/morning-brief': typeof ApiPublicCronMorningBriefRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
     | '/api/public/landscapes-portfolio'
+    | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
     | '/api/public/cron/knowledge-harvest'
     | '/api/public/cron/morning-brief'
@@ -373,6 +383,7 @@ export interface FileRouteTypes {
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
     | '/api/public/landscapes-portfolio'
+    | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
     | '/api/public/cron/knowledge-harvest'
     | '/api/public/cron/morning-brief'
@@ -407,6 +418,7 @@ export interface FileRouteTypes {
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
     | '/api/public/landscapes-portfolio'
+    | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
     | '/api/public/cron/knowledge-harvest'
     | '/api/public/cron/morning-brief'
@@ -440,6 +452,7 @@ export interface RootRouteChildren {
   ApiCronIntelScanRoute: typeof ApiCronIntelScanRoute
   ApiPublicInngestRoute: typeof ApiPublicInngestRoute
   ApiPublicLandscapesPortfolioRoute: typeof ApiPublicLandscapesPortfolioRoute
+  ApiPublicNetworkCheckRoute: typeof ApiPublicNetworkCheckRoute
   ApiPublicTwilioWhatsappRoute: typeof ApiPublicTwilioWhatsappRoute
   ApiPublicCronKnowledgeHarvestRoute: typeof ApiPublicCronKnowledgeHarvestRoute
   ApiPublicCronMorningBriefRoute: typeof ApiPublicCronMorningBriefRoute
@@ -632,6 +645,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicLandscapesPortfolioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/network-check': {
+      id: '/api/public/network-check'
+      path: '/api/public/network-check'
+      fullPath: '/api/public/network-check'
+      preLoaderRoute: typeof ApiPublicNetworkCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/twilio-whatsapp': {
       id: '/api/public/twilio-whatsapp'
       path: '/api/public/twilio-whatsapp'
@@ -714,6 +734,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronIntelScanRoute: ApiCronIntelScanRoute,
   ApiPublicInngestRoute: ApiPublicInngestRoute,
   ApiPublicLandscapesPortfolioRoute: ApiPublicLandscapesPortfolioRoute,
+  ApiPublicNetworkCheckRoute: ApiPublicNetworkCheckRoute,
   ApiPublicTwilioWhatsappRoute: ApiPublicTwilioWhatsappRoute,
   ApiPublicCronKnowledgeHarvestRoute: ApiPublicCronKnowledgeHarvestRoute,
   ApiPublicCronMorningBriefRoute: ApiPublicCronMorningBriefRoute,

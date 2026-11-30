@@ -1,0 +1,250 @@
+export type LandscapeSource = "event" | "campaign";
+
+export interface LandscapeStatusEntry {
+  id: string;
+  slug: string;
+  status: string;
+  url: string;
+  luma_url?: string | null;
+}
+
+export interface LandscapePurposeDraft {
+  purpose: string;
+  approach: string;
+  intention: string;
+}
+
+export interface LandscapeCategoryDraft {
+  name: string;
+  description: string;
+  row: number;
+  column: number;
+  span: number;
+  companies: string[];
+}
+
+export interface LumaEventInput {
+  name: string;
+  start_at: string;
+  end_at: string;
+  timezone: string;
+  locationType: "venue" | "online";
+  location: string;
+  description: string;
+  visibility: "public" | "private";
+  cover_url?: string;
+}
+
+export interface EventLandscapePayload {
+  source: LandscapeSource;
+  id: string;
+  name: string;
+  purpose: string;
+  approach: string;
+  intention: string;
+  start?: string;
+  end?: string;
+  location?: string;
+  luma_url?: string;
+  sectors: string[];
+  portcos: string[];
+  attendee_emails: string[];
+  categories?: LandscapeCategoryDraft[];
+}
+
+export const COMMON_TIMEZONES = [
+  "America/Chicago",
+  "America/New_York",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Phoenix",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Tel_Aviv",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "UTC",
+] as const;
+
+/** Split an ID list into chunks of at most `max` (200 for DTC Landscapes query limit). */
+export function chunkIds(ids: ReadonlyArray<string>, max = 200): string[][] {
+  const clean = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  const size = Math.max(1, Math.trunc(max));
+  const out: string[][] = [];
+  for (let i = 0; i < clean.length; i += size) out.push(clean.slice(i, i + size));
+  return out;
+}
+
+/** Extract trimmed, lowercased, unique valid email addresses from raw cell strings. */
+export function normalizeEmailList(rawValues: ReadonlyArray<string | undefined | null>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of rawValues) {
+    if (!raw) continue;
+    for (const part of raw.split(/[,;\s]+/)) {
+      const email = part.trim().toLowerCase();
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen.has(email)) continue;
+      seen.add(email);
+      out.push(email);
+    }
+  }
+  return out;
+}
+
+/** Case-insensitive network/attendee access check for POST /api/public/network-check. */
+export function isEmailAllowedForNetworkCheck(
+  email: string,
+  pools: ReadonlyArray<ReadonlyArray<string | undefined | null>>,
+): boolean {
+  const needle = email.trim().toLowerCase();
+  if (!needle || !needle.includes("@")) return false;
+  for (const pool of pools) {
+    for (const raw of pool) {
+      if (!raw) continue;
+      for (const part of raw.split(/[,;\s]+/)) {
+        if (part.trim().toLowerCase() === needle) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Build a Markdown Luma description from purpose, intention, and approach. */
+export function buildLumaDescription(draft: LandscapePurposeDraft): string {
+  const sections: string[] = [];
+  if (draft.purpose.trim()) sections.push(draft.purpose.trim());
+  if (draft.intention.trim()) sections.push(`### Goal\n${draft.intention.trim()}`);
+  if (draft.approach.trim()) sections.push(`### Approach\n${draft.approach.trim()}`);
+  return sections.join("\n\n");
+}
+
+/** Detect whether a location string looks like an online meeting URL. */
+export function isOnlineMeetingUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value.trim());
+}
+
+/** Build the request body for POST https://public-api.luma.com/v1/event/create. */
+export function buildLumaCreateBody(input: LumaEventInput): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    name: input.name.trim(),
+    start_at: input.start_at.trim(),
+    timezone: input.timezone.trim() || "America/Chicago",
+    visibility: input.visibility,
+  };
+  if (input.end_at.trim()) body["end_at"] = input.end_at.trim();
+  if (input.description.trim()) body["description_md"] = input.description.trim();
+  if (input.cover_url?.trim()) body["cover_url"] = input.cover_url.trim();
+
+  const loc = input.location.trim();
+  if (loc) {
+    if (input.locationType === "online" || isOnlineMeetingUrl(loc)) {
+      body["meeting_url"] = loc;
+    } else {
+      body["geo_address_json"] = { type: "manual", address: loc };
+    }
+  }
+  return body;
+}
+
+/** Convert YYYY-MM-DD (or ISO) dates into default datetime-local values (YYYY-MM-DDTHH:MM). */
+export function defaultLocalDateRange(startDate?: string, endDate?: string): { startLocal: string; endLocal: string } {
+  const today = new Date();
+  const fallbackDate = today.toISOString().slice(0, 10);
+  const parseDay = (v?: string) => {
+    const s = (v || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    return "";
+  };
+  const s = parseDay(startDate);
+  const e = parseDay(endDate);
+  if (s.includes("T")) {
+    return { startLocal: s, endLocal: e.includes("T") ? e : `${s.slice(0, 10)}T20:00` };
+  }
+  const startDay = s || fallbackDate;
+  const endDay = e && !e.includes("T") && e >= startDay ? e : startDay;
+  return {
+    startLocal: `${startDay}T17:00`,
+    endLocal: `${endDay}T20:00`,
+  };
+}
+
+/** Convert a datetime-local string ("YYYY-MM-DDTHH:MM") in an IANA timezone to UTC ISO-8601. */
+export function localDateTimeToIso(localValue: string, timezone: string): string {
+  const trimmed = localValue.trim();
+  if (!trimmed) return "";
+  if (/(Z|[+-]\d{2}:\d{2})$/i.test(trimmed)) {
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!m) return "";
+  const [, y, mo, da, h, mi, se = "00"] = m;
+  const wallUtc = Date.UTC(Number(y), Number(mo) - 1, Number(da), Number(h), Number(mi), Number(se));
+  try {
+    // Compute the offset of `timezone` at `wallUtc` via Intl.DateTimeFormat.
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone || "America/Chicago",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(wallUtc));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const tzWallUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+    const offsetMs = tzWallUtc - wallUtc;
+    return new Date(wallUtc - offsetMs).toISOString();
+  } catch {
+    return new Date(wallUtc).toISOString();
+  }
+}
+
+/** Build the POST JSON body for DTC Landscapes /api/public/event-landscape. */
+export function buildEventLandscapePayload(input: {
+  source: LandscapeSource;
+  id: string;
+  name: string;
+  purpose: string;
+  approach: string;
+  intention: string;
+  start?: string;
+  end?: string;
+  location?: string;
+  luma_url?: string;
+  sectors: ReadonlyArray<string>;
+  portcos: ReadonlyArray<string>;
+  attendee_emails: ReadonlyArray<string>;
+  categories?: ReadonlyArray<LandscapeCategoryDraft>;
+}): EventLandscapePayload {
+  const payload: EventLandscapePayload = {
+    source: input.source,
+    id: input.id.trim(),
+    name: input.name.trim(),
+    purpose: input.purpose.trim(),
+    approach: input.approach.trim(),
+    intention: input.intention.trim(),
+    sectors: [...new Set(input.sectors.map((s) => s.trim()).filter(Boolean))],
+    portcos: [...new Set(input.portcos.map((p) => p.trim()).filter(Boolean))],
+    attendee_emails: normalizeEmailList(input.attendee_emails),
+  };
+  if (input.start?.trim()) payload.start = input.start.trim();
+  if (input.end?.trim()) payload.end = input.end.trim();
+  if (input.location?.trim()) payload.location = input.location.trim();
+  if (input.luma_url?.trim()) payload.luma_url = input.luma_url.trim();
+  const cats = (input.categories ?? [])
+    .map((c) => ({
+      name: c.name.trim(),
+      description: c.description.trim(),
+      row: Math.max(1, Math.trunc(c.row || 1)),
+      column: Math.max(1, Math.trunc(c.column || 1)),
+      span: Math.max(1, Math.trunc(c.span || 1)),
+      companies: [...new Set(c.companies.map((co) => co.trim()).filter(Boolean))],
+    }))
+    .filter((c) => c.name && c.companies.length > 0);
+  if (cats.length > 0) payload.categories = cats;
+  return payload;
+}

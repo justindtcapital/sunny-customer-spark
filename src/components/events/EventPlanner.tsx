@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  ChevronLeft, ChevronRight, Plus, Upload, Link2, RefreshCw, ExternalLink, CheckCircle2, Search, Check, Trash2, History, X, SlidersHorizontal,
+  ChevronLeft, ChevronRight, Plus, Upload, Link2, RefreshCw, ExternalLink, CheckCircle2, Search, Check, Trash2, History, X, SlidersHorizontal, Globe,
 } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -53,6 +53,9 @@ import { EventHistoryDialog, EventHistorySection } from "./EventHistory";
 import { AttendanceReconcileDialog } from "./AttendanceReconcileDialog";
 import type { HistoryLink } from "@/lib/event-history";
 import { changedFields, draftProblem, inList } from "@/lib/event-draft";
+import { fetchEventLandscapesFn } from "@/utils/event-landscape.functions";
+import type { LandscapeStatusEntry } from "@/lib/event-landscape";
+import { EventLandscapeWizard, type EventLandscapeWizardTarget } from "@/components/landscapes/EventLandscapeWizard";
 
 const SUBCATS = PLANNER_CATEGORIES.flatMap((c) => c.subcategories.map((s) => s.name));
 const today = () => new Date().toISOString().slice(0, 10);
@@ -128,6 +131,20 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
   const [linkOpen, setLinkOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [attendOpen, setAttendOpen] = useState(false);
+  const [landscapeTarget, setLandscapeTarget] = useState<EventLandscapeWizardTarget | null>(null);
+
+  const fetchLandscapes = useServerFn(fetchEventLandscapesFn);
+  const confirmedEventIds = useMemo(
+    () => events.filter((e) => e.status === "Confirmed" && !e.urid.startsWith("asana:")).map((e) => e.urid),
+    [events],
+  );
+  const landscapesQ = useQuery({
+    queryKey: ["event-landscapes", confirmedEventIds.join(",")],
+    queryFn: () => fetchLandscapes({ data: { source: "event", ids: confirmedEventIds } }),
+    enabled: confirmedEventIds.length > 0,
+    staleTime: 60_000,
+  });
+  const eventLandscapes = landscapesQ.data?.landscapes ?? {};
 
   useEffect(() => {
     if (!openEventName) return;
@@ -420,11 +437,40 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
         contacts={contacts}
         officialPortcos={data?.officialPortcos ?? []}
         options={options}
+        landscape={selected ? eventLandscapes[selected.urid] ?? null : null}
+        onOpenLandscapeWizard={(ev) =>
+          setLandscapeTarget({
+            source: "event",
+            id: ev.urid,
+            name: ev.name,
+            sectors: ev.sectors,
+            portcos: ev.portcos,
+            notes: ev.notes,
+            location: ev.location,
+            start: ev.start,
+            end: ev.end,
+            lumaUrl: ev.lumaUrl,
+            format: ev.format,
+            existing: eventLandscapes[ev.urid] ?? null,
+          })
+        }
         onClose={() => setSelected(null)}
         onSaved={(e) => { setSelected(applySaved(e)); refresh(); }}
         onDraft={onDraft}
         onCategoriesChanged={refresh}
         onDeleted={() => { setSelected(null); refresh(); }}
+      />
+      <EventLandscapeWizard
+        open={!!landscapeTarget}
+        onOpenChange={(o) => { if (!o) setLandscapeTarget(null); }}
+        target={landscapeTarget}
+        onCompleted={(res) => {
+          if (selected && landscapeTarget?.id === selected.urid) {
+            setSelected(applySaved({ ...selected, landscapeUrl: res.url, ...(res.lumaUrl ? { lumaUrl: res.lumaUrl } : {}) }));
+          }
+          void qc.invalidateQueries({ queryKey: ["event-landscapes"] });
+          void refresh();
+        }}
       />
       <EventForm
         initial={editing}
@@ -552,7 +598,7 @@ function Tile({ e, zoom, clipStart, clipEnd, onClick }: {
 
 // ── Detail pane ────────────────────────────────────────────────
 function EventDetail({
-  event, all, attendees, contacts, onClose, onSaved, onDeleted, historyLinks, onOpen, onHistoryChanged, officialPortcos, options, onDraft, onCategoriesChanged,
+  event, all, attendees, contacts, onClose, onSaved, onDeleted, historyLinks, onOpen, onHistoryChanged, officialPortcos, options, onDraft, onCategoriesChanged, landscape, onOpenLandscapeWizard,
 }: {
   onDraft: (urid: string, patch: Partial<PlannerEvent>) => void;
   onCategoriesChanged: () => Promise<unknown>;
@@ -566,6 +612,8 @@ function EventDetail({
   all: PlannerEvent[];
   attendees: PlannerAttendee[];
   contacts: Contact[];
+  landscape: LandscapeStatusEntry | null;
+  onOpenLandscapeWizard: (e: PlannerEvent) => void;
   onClose: () => void;
   onSaved: (e: PlannerEvent) => void;
 }) {
@@ -707,6 +755,35 @@ function EventDetail({
                 {e.asanaGid && <LinkOut href={`https://app.asana.com/0/0/${e.asanaGid}`} label="Asana" />}
                 {/^https?:/.test(e.sourceRef) && e.sourceRef !== e.website && e.sourceRef !== e.lumaUrl && <LinkOut href={e.sourceRef} label="Source page" />}
               </div>
+              {!asanaOnly && e.status === "Confirmed" && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/25 px-3 py-2">
+                  <Globe className="h-4 w-4 text-primary shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-foreground">DTC Landscape</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {landscape?.url || e.landscapeUrl
+                        ? `Status: ${landscape?.status || "Draft"}`
+                        : "Create a customer-facing landscape & Luma page"}
+                    </p>
+                  </div>
+                  {landscape?.url || e.landscapeUrl ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button size="sm" className="h-7 text-xs" asChild>
+                        <a href={landscape?.url || e.landscapeUrl} target="_blank" rel="noreferrer">
+                          <ExternalLink className="h-3.5 w-3.5 mr-1" /> Open landscape
+                        </a>
+                      </Button>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenLandscapeWizard(e)}>
+                        Update
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button size="sm" className="h-7 text-xs shrink-0" onClick={() => onOpenLandscapeWizard(e)}>
+                      <Globe className="h-3.5 w-3.5 mr-1" /> Create landscape
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <section className="space-y-2">
                 <h3 className="text-xs font-semibold">Attendees & invites ({people.length})</h3>

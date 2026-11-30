@@ -42,7 +42,7 @@ export const EVENT_HEADERS = [
   "URID", "Name", "Start", "End", "Location", "Category", "Subcategory", "Status",
   "Sectors", "PortCos", "Partners", "Owner", "Format", "Website", "Luma URL",
   "Source", "Source Ref", "Asana GID", "Network Count", "Notes", "Actions Needed",
-  "Event Contact", "Created By", "Created", "Updated", "DTC Status",
+  "Event Contact", "Created By", "Created", "Updated", "DTC Status", "Landscape URL",
 ];
 export const ATTENDEE_HEADERS = ["Event URID", "Name", "Email", "Kind", "Status", "Date"];
 
@@ -133,7 +133,7 @@ function toRow(e: PlannerEvent, created: string, official: string[]): string[] {
     e.urid, e.name, e.start, e.end, e.location, e.category, e.subcategory, e.status,
     e.sectors.join("; "), canonicalEventPortcos(e.portcos, official).portcos.join("; "), e.partners.join("; "), e.owner, e.format,
     e.website, e.lumaUrl, e.source, e.sourceRef, e.asanaGid, String(e.networkCount || ""),
-    e.notes, e.actionsNeeded, e.eventContact, e.createdBy, created, e.updated, e.dtcStatus || "",
+    e.notes, e.actionsNeeded, e.eventContact, e.createdBy, created, e.updated, e.dtcStatus || "", e.landscapeUrl || "",
   ];
 }
 
@@ -147,6 +147,7 @@ function fromRow(r: string[], idx: Record<string, number>): PlannerEvent {
     status: (["Confirmed", "Potential", "Declined"] as const).includes(status) ? status : "Potential",
     sectors: splitList(g("Sectors")), portcos: splitList(g("PortCos")), partners: splitList(g("Partners")),
     owner: canonicalOwnerName(g("Owner")), format: g("Format"), website: g("Website"), lumaUrl: g("Luma URL"),
+    landscapeUrl: g("Landscape URL"),
     source: g("Source"), sourceRef: g("Source Ref"), asanaGid: g("Asana GID"),
     networkCount: Number(g("Network Count")) || 0, notes: g("Notes"), actionsNeeded: g("Actions Needed"),
     eventContact: g("Event Contact"), createdBy: g("Created By"), updated: g("Updated"), dtcStatus: canonicalDtcStatus(g("DTC Status")) || g("DTC Status"),
@@ -190,7 +191,7 @@ export function blankEvent(): PlannerEvent {
   return {
     urid: crypto.randomUUID(), name: "", start: "", end: "", location: "", category: "Unassigned",
     subcategory: "Unassigned", status: "Potential", sectors: [], portcos: [], partners: [], owner: "",
-    format: "", website: "", lumaUrl: "", source: "Manual", sourceRef: "", asanaGid: "", networkCount: 0,
+    format: "", website: "", lumaUrl: "", landscapeUrl: "", source: "Manual", sourceRef: "", asanaGid: "", networkCount: 0,
     notes: "", actionsNeeded: "", eventContact: "", createdBy: "", updated: "", dtcStatus: "",
   };
 }
@@ -254,6 +255,10 @@ export async function updatePlannerEvent(
   expectedUpdated: string,
 ): Promise<PlannerEvent> {
   const rows = await readTab(EVENTS_TAB, true);
+  if ((rows[0] || []).length < EVENT_HEADERS.length) {
+    await writeRange(EVENTS_TAB, 1, 0, [EVENT_HEADERS]);
+    rows[0] = EVENT_HEADERS;
+  }
   const idx = headerIndex(rows);
   const i = rows.findIndex((r, n) => n > 0 && (r[idx["URID"]] || "").trim() === urid);
   if (i < 1) throw new Error("That event no longer exists.");

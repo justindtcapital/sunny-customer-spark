@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Globe,
   Linkedin,
   Loader2,
   Mail,
@@ -48,6 +49,8 @@ import { PortfolioDetail } from "@/components/portfolio/PortfolioDetail";
 import { useAuth } from "@/lib/auth-context";
 import { CampaignList, CampaignTypeBadge } from "@/components/campaigns/CampaignList";
 import { CampaignResults } from "@/components/campaigns/CampaignResults";
+import { EventLandscapeWizard, type EventLandscapeWizardTarget } from "@/components/landscapes/EventLandscapeWizard";
+import { fetchEventLandscapesFn } from "@/utils/event-landscape.functions";
 import { PeopleTable } from "@/components/campaigns/PeopleTable";
 import { PortcoAudience } from "@/components/campaigns/PortcoAudience";
 import { NetworkAudience } from "@/components/campaigns/NetworkAudience";
@@ -170,6 +173,29 @@ function CampaignBuilderPage() {
   const contactsQ = useQuery({ queryKey: ["campaign-contacts"], queryFn: () => fetchContacts(), staleTime: 60_000 });
   const targetsQ = useQuery({ queryKey: ["campaign-targets"], queryFn: () => fetchTargets(), staleTime: 60_000 });
   const allCampaigns = campaignsQ.data?.campaigns || [];
+  const fetchLandscapes = useServerFn(fetchEventLandscapesFn);
+  const campaignIds = useMemo(() => allCampaigns.map((c) => c.id), [allCampaigns]);
+  const campaignLandscapesQ = useQuery({
+    queryKey: ["campaign-landscapes", campaignIds.join(",")],
+    queryFn: () => fetchLandscapes({ data: { source: "campaign", ids: campaignIds } }),
+    enabled: campaignIds.length > 0,
+    staleTime: 60_000,
+  });
+  const campaignLandscapes = campaignLandscapesQ.data?.landscapes ?? {};
+  const [landscapeTarget, setLandscapeTarget] = useState<EventLandscapeWizardTarget | null>(null);
+  const openCampaignLandscapeWizard = (c: CampaignRecord) => {
+    setLandscapeTarget({
+      source: "campaign",
+      id: c.id,
+      name: c.name,
+      sectors: [],
+      portcos: c.portcos,
+      notes: [c.templateSubject, c.templateBody, c.events.length ? `Events: ${c.events.join(", ")}` : ""].filter(Boolean).join("\n\n"),
+      campaignPurpose: c.purpose,
+      lumaUrl: c.lumaUrl || campaignLandscapes[c.id]?.luma_url || "",
+      existing: campaignLandscapes[c.id] ?? null,
+    });
+  };
   const legacyLabels = useMemo(() => {
     const builderNames = new Set(allCampaigns.map((c) => c.name.trim().toLowerCase()));
     const counts = new Map<string, number>();
@@ -185,6 +211,10 @@ function CampaignBuilderPage() {
 
   const [selection, setSelection] = useState<Selection>({ n: 0 });
   const selectedKey = selection.legacy ? `legacy:${selection.legacy}` : campaign?.id || selection.id || "";
+  const activeCampaign = campaign ?? (selection.id ? allCampaigns.find((c) => c.id === selection.id) ?? null : null);
+  const activeLandscapeUrl = activeCampaign
+    ? campaignLandscapes[activeCampaign.id]?.url || activeCampaign.landscapeUrl || ""
+    : "";
   const me = canonicalOwnerName(userEmail || "");
   const ownsCampaign = (c: CampaignRecord) =>
     (!!c.owner && canonicalOwnerName(c.owner) === me) || (!!c.createdBy && canonicalOwnerName(c.createdBy) === me);
@@ -224,18 +254,38 @@ function CampaignBuilderPage() {
 
   return (
     <div className="w-full min-w-0 p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h1 className="flex items-center gap-2 text-lg font-bold text-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <h1 className="flex flex-wrap items-center gap-2 text-lg font-bold text-foreground">
           <Megaphone className="h-5 w-5 text-primary" />
           Campaign Manager
-          {campaign && <span className="text-muted-foreground font-normal">· {campaign.name}</span>}
-          {campaign && <CampaignTypeBadge purpose={campaign.purpose} />}
+          {activeCampaign && <span className="text-muted-foreground font-normal">· {activeCampaign.name}</span>}
+          {activeCampaign && <CampaignTypeBadge purpose={activeCampaign.purpose} />}
         </h1>
-        {campaign && (
-          <Button variant="ghost" size="sm" onClick={resetToNew}>
-            Start over
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeCampaign && (
+            activeLandscapeUrl ? (
+              <>
+                <Button size="sm" asChild>
+                  <a href={activeLandscapeUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink className="h-3.5 w-3.5 mr-1.5" /> Open landscape
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => openCampaignLandscapeWizard(activeCampaign)}>
+                  Update landscape
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => openCampaignLandscapeWizard(activeCampaign)}>
+                <Globe className="h-3.5 w-3.5 mr-1.5" /> Create landscape
+              </Button>
+            )
+          )}
+          {campaign && (
+            <Button variant="ghost" size="sm" onClick={resetToNew}>
+              Start over
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-5 md:grid-cols-[300px_minmax(0,1fr)] items-start">
@@ -245,6 +295,8 @@ function CampaignBuilderPage() {
           loading={campaignsQ.isLoading}
           userEmail={userEmail || ""}
           selectedKey={selectedKey}
+          landscapes={campaignLandscapes}
+          onOpenLandscapeWizard={openCampaignLandscapeWizard}
           onSelect={selectCampaign}
           onSelectLegacy={(name) => {
             setCampaign(null);
@@ -376,6 +428,18 @@ function CampaignBuilderPage() {
       )}
         </div>
       </div>
+      <EventLandscapeWizard
+        open={!!landscapeTarget}
+        onOpenChange={(o) => { if (!o) setLandscapeTarget(null); }}
+        target={landscapeTarget}
+        onCompleted={(res) => {
+          if (campaign && landscapeTarget?.id === campaign.id) {
+            setCampaign((c) => (c ? { ...c, landscapeUrl: res.url, ...(res.lumaUrl ? { lumaUrl: res.lumaUrl } : {}) } : c));
+          }
+          void qc.invalidateQueries({ queryKey: ["campaign-landscapes"] });
+          void qc.invalidateQueries({ queryKey: ["campaigns"] });
+        }}
+      />
     </div>
   );
 }

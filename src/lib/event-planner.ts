@@ -21,6 +21,7 @@ export interface PlannerEvent {
   format: string;
   website: string;
   lumaUrl: string;
+  landscapeUrl?: string;
   /** Where the record came from: Tracker, Asana, CSV, Link, Manual. */
   source: string;
   sourceRef: string;

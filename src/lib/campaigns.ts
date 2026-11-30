@@ -31,6 +31,8 @@ export interface CampaignRecord {
   updated: string;
   createdBy: string;
   memberCount?: number;
+  landscapeUrl?: string;
+  lumaUrl?: string;
 }
 
 export interface CampaignMember {

@@ -32,6 +32,8 @@ const CAMPAIGN_HEADERS = [
   "Created",
   "Updated",
   "Created By",
+  "Landscape URL",
+  "Luma URL",
 ];
 
 const MEMBER_HEADERS = [
@@ -67,6 +69,8 @@ const CAMPAIGN_FIELDS: Record<string, keyof CampaignRecord> = {
   created: "created",
   updated: "updated",
   "created by": "createdBy",
+  "landscape url": "landscapeUrl",
+  "luma url": "lumaUrl",
 };
 const MEMBER_FIELDS: Record<string, keyof CampaignMember> = {
   "campaign id": "campaignId",
@@ -122,6 +126,8 @@ function rowToCampaign(headers: string[], r: string[]): CampaignRecord {
     created: o.created || "",
     updated: o.updated || "",
     createdBy: o.createdBy || "",
+    landscapeUrl: o.landscapeUrl || "",
+    lumaUrl: o.lumaUrl || "",
   };
 }
 
@@ -192,6 +198,8 @@ function campaignValues(c: CampaignRecord): Record<string, string> {
     created: c.created,
     updated: c.updated,
     "created by": c.createdBy,
+    "landscape url": c.landscapeUrl || "",
+    "luma url": c.lumaUrl || "",
   };
 }
 
@@ -201,6 +209,8 @@ export async function saveCampaign(
   by: string,
 ): Promise<{ ok: true; campaign: CampaignRecord } | { ok: false; error: string }> {
   await ensureTabs();
+  if (input.landscapeUrl !== undefined) await ensureColumn(CAMPAIGNS_TAB, "Landscape URL");
+  if (input.lumaUrl !== undefined) await ensureColumn(CAMPAIGNS_TAB, "Luma URL");
   const now = new Date().toISOString();
   const { headers, rows } = await readTab(CAMPAIGNS_TAB);
   const all = rows.map((r) => rowToCampaign(headers, r));
