@@ -2,7 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireTeamAuth } from "./team-auth";
 import type { DellRow, StatusChange } from "@/lib/dell-leverage";
-import { RevenueEntrySchema, type CompanyRevenue, type FinancialCompany } from "@/lib/dell-financial";
+import {
+  RevenueEntrySchema, RevenueNoteSchema,
+  type CompanyRevenue, type CompanyTrendNote, type FinancialCompany, type RevenueTrend,
+} from "@/lib/dell-financial";
 
 export interface DellLeverageData {
   rows: DellRow[];
@@ -71,38 +74,80 @@ export const draftDellNotesFn = createServerFn({ method: "POST" })
 const QuarterKeySchema = z.string().regex(/^\d{4}-Q[1-4]$/);
 const QuarterKindSchema = z.enum(["past", "next"]);
 
+const parseTrend = (value: string | null): RevenueTrend => (value === "up" || value === "down" ? value : null);
+
 export const fetchDellRevenuesFn = createServerFn({ method: "GET" })
   .middleware([requireTeamAuth])
   .inputValidator((data) => z.object({ year: z.number().int().min(2001).max(2100) }).parse(data))
-  .handler(async ({ data, context }): Promise<{ entries: CompanyRevenue[]; error: string }> => {
+  .handler(async ({ data, context }): Promise<{ entries: CompanyRevenue[]; notes: CompanyTrendNote[]; updatedBy: string; updatedAt: string; error: string }> => {
     const result = await context.supabase.from("dell_company_revenues")
-      .select("company_key, calendar_year, revenue, sell_with_revenue").in("calendar_year", [data.year - 1, data.year])
+      .select("company_key, calendar_year, revenue, sell_with_revenue, sell_in_trend, sell_in_comment, sell_with_trend, sell_with_comment, updated_by, updated_at")
+      .in("calendar_year", [data.year - 1, data.year])
       .order("company_key").limit(1000);
-    if (result.error) return { entries: [], error: "Financial review couldn't be loaded." };
-    return { entries: (result.data || []).flatMap((r): CompanyRevenue[] => [
-      { companyKey: r.company_key, motion: "Sell-In", year: r.calendar_year, revenue: r.revenue },
-      { companyKey: r.company_key, motion: "Sell-With", year: r.calendar_year, revenue: r.sell_with_revenue },
-    ]), error: "" };
+    if (result.error) return { entries: [], notes: [], updatedBy: "", updatedAt: "", error: "Dollar trending couldn't be loaded." };
+    const rows = result.data || [];
+    let updatedBy = "";
+    let updatedAt = "";
+    for (const r of rows) {
+      const hasValue = r.revenue !== null || r.sell_with_revenue !== null || !!r.sell_in_trend || !!r.sell_in_comment || !!r.sell_with_trend || !!r.sell_with_comment;
+      if (hasValue && r.updated_at && r.updated_at > updatedAt) {
+        updatedAt = r.updated_at;
+        updatedBy = r.updated_by || "";
+      }
+    }
+    return {
+      entries: rows.flatMap((r): CompanyRevenue[] => [
+        { companyKey: r.company_key, motion: "Sell-In", year: r.calendar_year, revenue: r.revenue },
+        { companyKey: r.company_key, motion: "Sell-With", year: r.calendar_year, revenue: r.sell_with_revenue },
+      ]),
+      notes: rows.filter((r) => r.calendar_year === data.year).flatMap((r): CompanyTrendNote[] => [
+        { companyKey: r.company_key, motion: "Sell-In", year: r.calendar_year, trend: parseTrend(r.sell_in_trend), comment: r.sell_in_comment || "" },
+        { companyKey: r.company_key, motion: "Sell-With", year: r.calendar_year, trend: parseTrend(r.sell_with_trend), comment: r.sell_with_comment || "" },
+      ]),
+      updatedBy,
+      updatedAt,
+      error: "",
+    };
   });
 
 export const saveDellRevenuesFn = createServerFn({ method: "POST" })
   .middleware([requireTeamAuth])
-  .inputValidator((data) => z.object({ entries: z.array(RevenueEntrySchema).min(1).max(500) }).parse(data))
+  .inputValidator((data) => z.object({
+    entries: z.array(RevenueEntrySchema).max(500).optional(),
+    notes: z.array(RevenueNoteSchema).max(500).optional(),
+  }).refine((d) => (d.entries?.length || 0) + (d.notes?.length || 0) > 0, "Nothing to save.").parse(data))
   .handler(async ({ data, context }): Promise<{ ok: boolean; error: string }> => {
     const { canonicalOwnerName } = await import("@/lib/user-ownership");
     const updatedBy = canonicalOwnerName(context.teamEmail) || context.teamEmail;
-    // Only update the edited motion column, so saving Sell-In cannot erase Sell-With (or vice versa).
-    const results = await Promise.all((["Sell-In", "Sell-With"] as const).map(async (motion) => {
-      const entries = data.entries.filter((r) => r.motion === motion);
-      if (!entries.length) return null;
-      return context.supabase.from("dell_company_revenues").upsert(entries.map((r) => ({
-        company_key: r.companyKey, calendar_year: r.year,
-        ...(motion === "Sell-In" ? { revenue: r.revenue } : { sell_with_revenue: r.revenue }),
-        updated_by: updatedBy, updated_at: new Date().toISOString(),
-      })), { onConflict: "company_key,calendar_year" });
-    }));
-    const result = results.find((r) => r?.error);
-    if (result?.error) return { ok: false, error: "Revenue couldn't be saved. Please try again." };
+    const now = new Date().toISOString();
+    const allEntries = data.entries || [];
+    const allNotes = data.notes || [];
+    // Separate fixed-key batches per motion & field group so untouched columns are never nulled out.
+    const tasks: Array<PromiseLike<{ error: unknown } | null>> = [
+      ...(["Sell-In", "Sell-With"] as const).map(async (motion) => {
+        const batch = allEntries.filter((r) => r.motion === motion);
+        if (!batch.length) return null;
+        return context.supabase.from("dell_company_revenues").upsert(batch.map((r) => ({
+          company_key: r.companyKey, calendar_year: r.year,
+          ...(motion === "Sell-In" ? { revenue: r.revenue } : { sell_with_revenue: r.revenue }),
+          updated_by: updatedBy, updated_at: now,
+        })), { onConflict: "company_key,calendar_year" });
+      }),
+      ...(["Sell-In", "Sell-With"] as const).map(async (motion) => {
+        const batch = allNotes.filter((r) => r.motion === motion);
+        if (!batch.length) return null;
+        return context.supabase.from("dell_company_revenues").upsert(batch.map((r) => ({
+          company_key: r.companyKey, calendar_year: r.year,
+          ...(motion === "Sell-In"
+            ? { sell_in_trend: r.trend, sell_in_comment: r.comment || null }
+            : { sell_with_trend: r.trend, sell_with_comment: r.comment || null }),
+          updated_by: updatedBy, updated_at: now,
+        })), { onConflict: "company_key,calendar_year" });
+      }),
+    ];
+    const results = await Promise.all(tasks);
+    const failed = results.find((r) => r?.error);
+    if (failed?.error) return { ok: false, error: "Dollar trending couldn't be saved. Please try again." };
     return { ok: true, error: "" };
   });
 

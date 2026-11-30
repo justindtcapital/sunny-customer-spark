@@ -1,6 +1,6 @@
-// Quarterly summary for the Dell Leverage Dashboard: two side-by-side boxes above the workstream
-// list — Last quarter (Positive / Concerns/asks) and Next quarter (Things to watch / Concerns/asks).
-// Teammates edit bullets directly or ask V.I.C. to draft on demand; nothing saves until Save.
+// Quarterly summary for the Dell Leverage Dashboard: three boxes above the workstream list —
+// Last quarter (Positive / Concerns/asks), Next quarter (Things to watch / Concerns/asks),
+// and Dollar trending (Sell-In / Sell-With 2026 & 2025 amounts, trend arrows, comments).
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -21,6 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { quarterBulletMotion } from "@/lib/quarter-bullet-motion";
+import type { FinancialCompany } from "@/lib/dell-financial";
+import { DellFinancialReview } from "./DellFinancialReview";
 
 type BoxMeta = {
   title: string;
@@ -222,7 +224,7 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
   </div>;
 }
 
-export function DellQuarterSummary({ rows }: { rows: DellRow[] }) {
+export function DellQuarterSummary({ rows, financialCompanies }: { rows: DellRow[]; financialCompanies: FinancialCompany[] }) {
   const { email, ready } = useAuth();
   const qc = useQueryClient();
   const current = useMemo(() => quarterOf(), []);
@@ -270,9 +272,10 @@ export function DellQuarterSummary({ rows }: { rows: DellRow[] }) {
     </div>
     <div id="dell-quarter-summary-content" hidden={!expanded}>
     {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
-    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)]">
       <QuarterBox rows={rows} quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
       <QuarterBox rows={rows} quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
+      <DellFinancialReview companies={financialCompanies} />
     </div>
     </div>
   </CardContent></Card>;

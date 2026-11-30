@@ -468,8 +468,8 @@ export function DellLeverageDashboard() {
       {!q.data.stakeholdersLinked && <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><AlertTriangle className="h-3.5 w-3.5" />Network people couldn't be read, so stakeholder names aren't linked.</p>}
     </CardContent></Card>
 
-    {/* Quarterly summary: Last quarter (Positive / Concerning) and Next quarter (Things to watch / Concerning) */}
-    <DellQuarterSummary rows={all} />
+    {/* Quarterly summary: Last quarter, Next quarter, and Dollar trending */}
+    <DellQuarterSummary rows={all} financialCompanies={q.data.financialCompanies} />
 
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">

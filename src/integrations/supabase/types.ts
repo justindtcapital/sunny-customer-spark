@@ -175,7 +175,11 @@ export type Database = {
           calendar_year: number
           company_key: string
           revenue: number | null
+          sell_in_comment: string | null
+          sell_in_trend: string | null
+          sell_with_comment: string | null
           sell_with_revenue: number | null
+          sell_with_trend: string | null
           updated_at: string
           updated_by: string
         }
@@ -183,7 +187,11 @@ export type Database = {
           calendar_year: number
           company_key: string
           revenue?: number | null
+          sell_in_comment?: string | null
+          sell_in_trend?: string | null
+          sell_with_comment?: string | null
           sell_with_revenue?: number | null
+          sell_with_trend?: string | null
           updated_at?: string
           updated_by?: string
         }
@@ -191,7 +199,11 @@ export type Database = {
           calendar_year?: number
           company_key?: string
           revenue?: number | null
+          sell_in_comment?: string | null
+          sell_in_trend?: string | null
+          sell_with_comment?: string | null
           sell_with_revenue?: number | null
+          sell_with_trend?: string | null
           updated_at?: string
           updated_by?: string
         }
