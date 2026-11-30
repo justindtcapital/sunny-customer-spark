@@ -136,11 +136,12 @@ export const saveDellRevenuesFn = createServerFn({ method: "POST" })
       ...(["Sell-In", "Sell-With"] as const).map(async (motion) => {
         const batch = allNotes.filter((r) => r.motion === motion);
         if (!batch.length) return null;
+        const hasComment = batch.some((r) => r.comment !== undefined);
         return context.supabase.from("dell_company_revenues").upsert(batch.map((r) => ({
           company_key: r.companyKey, calendar_year: r.year,
           ...(motion === "Sell-In"
-            ? { sell_in_trend: r.trend, sell_in_comment: r.comment || null }
-            : { sell_with_trend: r.trend, sell_with_comment: r.comment || null }),
+            ? { sell_in_trend: r.trend, ...(hasComment ? { sell_in_comment: r.comment || null } : {}) }
+            : { sell_with_trend: r.trend, ...(hasComment ? { sell_with_comment: r.comment || null } : {}) }),
           updated_by: updatedBy, updated_at: now,
         })), { onConflict: "company_key,calendar_year" });
       }),

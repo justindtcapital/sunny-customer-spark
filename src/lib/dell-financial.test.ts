@@ -54,8 +54,8 @@ describe("Dell financial review", () => {
   });
   it("validates up/down/null trend directions and short comments", () => {
     expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-In", year: 2026, trend: "up", comment: "Expanding BU" }).success).toBe(true);
-    expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-With", year: 2026, trend: "down", comment: "" }).success).toBe(true);
-    expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-With", year: 2026, trend: null, comment: "Flat" }).success).toBe(true);
+    expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-With", year: 2026, trend: "down" }).success).toBe(true);
+    expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-With", year: 2026, trend: null }).success).toBe(true);
     expect(RevenueNoteSchema.safeParse({ companyKey: "acme", motion: "Sell-In", year: 2026, trend: "flat", comment: "" }).success).toBe(false);
   });
 });

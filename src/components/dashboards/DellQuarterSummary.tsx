@@ -1,6 +1,6 @@
 // Quarterly summary for the Dell Leverage Dashboard: three boxes above the workstream list —
 // Last quarter (Positive / Concerns/asks), Next quarter (Things to watch / Concerns/asks),
-// and Dollar trending (Sell-In / Sell-With 2026 & 2025 amounts, trend arrows, comments).
+// and Dollar trending (side-by-side Sell-In and Sell-With tables: 25, 26 YTD, trend arrow).
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -272,7 +272,7 @@ export function DellQuarterSummary({ rows, financialCompanies }: { rows: DellRow
     </div>
     <div id="dell-quarter-summary-content" hidden={!expanded}>
     {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
-    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)]">
+    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.55fr)]">
       <QuarterBox rows={rows} quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
       <QuarterBox rows={rows} quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
       <DellFinancialReview companies={financialCompanies} />

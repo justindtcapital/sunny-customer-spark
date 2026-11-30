@@ -44,7 +44,7 @@ export const RevenueNoteSchema = z.object({
   motion: z.enum(["Sell-In", "Sell-With"]),
   year: z.number().int().min(2000).max(2100),
   trend: z.enum(["up", "down"]).nullable(),
-  comment: z.string().trim().max(300),
+  comment: z.string().trim().max(300).optional(),
 });
 
 const SUFFIX_MULTIPLIER: Record<string, number> = { k: 1_000, m: 1_000_000, b: 1_000_000_000 };
