@@ -177,11 +177,12 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
             rows={3} className="text-xs" placeholder={meta.concernPlaceholder} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" className="h-7 px-2.5 text-xs" disabled={saving}
+          <Button size="sm" className="h-7 px-2.5 text-xs" disabled={saving || drafting}
             onClick={() => void saveBullets(parseAsks(primaryText), parseAsks(concernText))}>
             {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save
           </Button>
-          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving || drafting} onClick={() => setEditing(false)}>Cancel</Button>
+          {draftBtn}
         </div>
       </div>
     ) : draft ? (
@@ -209,17 +210,14 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows }: {
           <BulletGroup rows={rows} label={meta.primaryLabel} tone={meta.primaryTone} items={savedPrimary} empty={`No ${meta.primaryLabel.toLowerCase()} noted yet.`} />
           <BulletGroup rows={rows} label="Concerns/asks" tone="text-hot-foreground" items={savedConcern} empty="No requests noted yet." />
         </div>
-        {hasSaved && saved.updatedBy && (
-          <p className="text-[11px] text-muted-foreground">Updated by {saved.updatedBy}{saved.updatedAt ? ` · ${saved.updatedAt.slice(0, 10)}` : ""}</p>
-        )}
       </div>
     )}
-    <div className="mt-auto flex justify-end gap-0.5 pt-3">
+    <div className="mt-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 pt-3">
+      {hasSaved && saved.updatedBy && <p className="text-right text-[11px] text-muted-foreground">Updated by {saved.updatedBy}{saved.updatedAt ? ` · ${saved.updatedAt.slice(0, 10)}` : ""}</p>}
       {!editing && <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label={`Edit ${meta.title} summary`} disabled={saving || drafting}
         onClick={() => openEdit(draft ? draft.primary : savedPrimary, draft ? draft.concerning : savedConcern)}>
         <Pencil className="h-3 w-3" />
       </Button></TooltipTrigger><TooltipContent>Edit {meta.title} summary</TooltipContent></Tooltip>}
-      {draftBtn}
     </div>
   </div>;
 }

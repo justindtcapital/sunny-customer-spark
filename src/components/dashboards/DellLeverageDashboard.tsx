@@ -221,7 +221,6 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
     setEditing(true);
   };
   const beginDraft = () => {
-    beginEdit();
     drafts.clear(ws.workstreamId);
     setRequestedDraft(true);
     drafts.redraft(ws.workstreamId);
@@ -233,14 +232,14 @@ function DellTextBox({ ws, kind, drafts, onSaved }: { ws: DellWorkstream; kind: 
       <div className="flex flex-wrap items-center gap-1">
         <Button size="sm" className="h-6 px-2 text-[11px]" disabled={saving || loading || (!text.trim() && !saved)} onClick={() => void save(text)}>{saving && <Loader2 className="h-3 w-3 animate-spin" />}Save</Button>
         <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-muted-foreground" disabled={saving || loading} onClick={() => { setEditing(false); setRequestedDraft(false); }}>Cancel</Button>
+        <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-6 w-6 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-3" aria-label={`Draft ${cfg.noun} for ${ws.name} with V.I.C.`} disabled={saving || loading} onClick={beginDraft}>
+          {loading ? <Loader2 className="animate-spin" /> : <Sparkles />}
+        </Button></TooltipTrigger><TooltipContent>Draft with V.I.C.</TooltipContent></Tooltip>
       </div>
     </div> : kind === "notes" ? (saved && <NotePreview text={saved} />) : (saved && <AskList items={parseAsks(saved)} />)}
-    <div className="absolute bottom-0 right-0 flex gap-0.5">
+    {!editing && <div className="absolute bottom-0 right-0 flex gap-0.5">
       <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-4 w-4 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-2.5" aria-label={`Edit ${cfg.noun} for ${ws.name}`} disabled={saving || loading} onClick={beginEdit}><Pencil /></Button></TooltipTrigger><TooltipContent>Edit {cfg.noun}</TooltipContent></Tooltip>
-      <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-4 w-4 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-2.5" aria-label={`Draft ${cfg.noun} for ${ws.name} with V.I.C.`} disabled={saving || loading} onClick={beginDraft}>
-        {loading ? <Loader2 className="animate-spin" /> : <Sparkles />}
-      </Button></TooltipTrigger><TooltipContent>Draft with V.I.C.</TooltipContent></Tooltip>
-    </div>
+    </div>}
   </div>;
 }
 
