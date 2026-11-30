@@ -136,7 +136,7 @@ export async function pushToLandscapes(opts?: {
         },
         body: JSON.stringify(payload),
         redirect: "manual",
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(45_000),
       });
       lastStatus = res.status;
 
