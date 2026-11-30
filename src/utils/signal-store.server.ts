@@ -415,7 +415,10 @@ export async function appendDigestLinkSignals(
   if (toAppend.length > 0) {
     // Stored WITHOUT event clustering — see module header. The nightly
     // reconcile clusters rows that arrive here missing an Event ID.
-    await appendSheetRows(TAB_NAMES.signals, toAppend.map(rowFromStored));
+    const { confirmedCompanySignals, loadSignalPortfolio } = await import("./signal-company.server");
+    const confirmed = await confirmedCompanySignals(toAppend, await loadSignalPortfolio());
+    if (confirmed.length) await appendSheetRows(TAB_NAMES.signals, confirmed.map(rowFromStored));
+    return confirmed.length;
   }
   return toAppend.length;
 }
@@ -452,7 +455,10 @@ export async function appendResearchDigestSignals(
     toAppend.push(stored);
   }
   if (toAppend.length > 0) {
-    await appendSheetRows(TAB_NAMES.signals, toAppend.map(rowFromStored));
+    const { confirmedCompanySignals, loadSignalPortfolio } = await import("./signal-company.server");
+    const confirmed = await confirmedCompanySignals(toAppend, await loadSignalPortfolio());
+    if (confirmed.length) await appendSheetRows(TAB_NAMES.signals, confirmed.map(rowFromStored));
+    return confirmed.length;
   }
   return toAppend.length;
 }

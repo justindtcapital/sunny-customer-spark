@@ -685,6 +685,7 @@ export async function callGeminiJSON<T>(
 
 export interface SignalPortco {
   name: string;
+  website?: string;
   sector?: string;
   stage?: string;
   themes?: string;
@@ -817,6 +818,7 @@ const SIGNAL_SYSTEM_PROMPT = `You are a relationship-intelligence analyst for a 
 
 Method:
 1. SEARCH the web (Google Search) for recent developments (within the configured window) about the listed portfolio companies, their sectors/themes, and the listed network companies. Search liberally; prefer reputable sources (company blogs, news outlets, regulatory filings). Do NOT fabricate news — every signal must be grounded in a real search result with a URL. You may ALSO be given attached internal PDF documents from the firm's shared drive: treat them as trusted first-party context to corroborate, enrich, or originate signals, and cite such a signal via the document link provided in the prompt.
+   - Confirm portfolio company identity against its supplied website and business description. Shared names are NOT proof: Savant Wealth Management is not Savant Labs. Omit uncertain identities entirely, never relabel another company's article as a PortCo story.
 2. CATEGORIZE each real signal into exactly one of: "Funding/M&A", "Product/Milestone", "Executive Movement", "Thought Leadership", "Partnership/Customer Win", "Crisis/Regulatory", "Industry Trend", "Personal Milestone".
 3. ATTRIBUTE each signal to one or more people from the provided network list, with a relevance score 1-10. Set "company" to the company the STORY is about (the news subject), not necessarily the person's employer.
    - CRITICAL for PORTFOLIO COMPANIES: NEVER recommend outreach about a portfolio company's news to anyone who works at ANY portfolio company (people tagged [PORTFOLIO] in the network list) — not the subject company's own employees (they already know), and not employees of sibling portfolio companies. Portfolio news routes to the EXTERNAL network only (investors, customers, advisors, operators at non-portfolio companies).
@@ -860,6 +862,7 @@ function buildSignalPrompt(input: SignalScanInput): string {
   );
   for (const p of input.portcos) {
     const bits = [p.name];
+    if (p.website) bits.push(`verified website: ${p.website}`);
     if (p.sector) bits.push(`sector: ${p.sector}`);
     if (p.stage) bits.push(`stage: ${p.stage}`);
     if (p.themes) bits.push(`themes: ${p.themes}`);

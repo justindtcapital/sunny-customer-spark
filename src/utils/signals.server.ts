@@ -6,6 +6,8 @@ import { signalNewsEmail, type SignalNewsKind } from "@/lib/signals-page";
 import { teamMemberFor } from "@/lib/user-ownership";
 import { lastGoodReader } from "@/lib/last-good";
 import { acceptableHeadline, shortenHeadline } from "@/lib/signal-headline";
+import { activeSignalCompanies } from "@/lib/signal-company";
+import { loadSignalPortfolio } from "./signal-company.server";
 
 /** Newest cards sent to the page; older ones stay on the sheet (and in V.I.C.). */
 const FEED_MAX = 600;
@@ -25,18 +27,21 @@ export const loadSignalsFeed = lastGoodReader(loadSignalsFeedLive, "Signals");
 
 async function loadSignalsFeedLive(): Promise<SignalsFeed> {
   const { fetchStoredSignals } = await import("./signal-store.server");
-  const { buildContacts, buildPortfolioCompanies } = await import("./sheets.server");
+  const { buildContacts } = await import("./sheets.server");
   const { gatedStoredSignals } = await import("./gemini.functions");
   const { markPortCoContacts } = await import("@/lib/contact-kind");
   // Strict: a failed Signals read surfaces as "unavailable", never as an empty feed.
-  const [stored, portfolio, rawContacts] = await Promise.all([
+  const [stored, allPortfolio, rawContacts] = await Promise.all([
     fetchStoredSignals({ strict: true }),
-    buildPortfolioCompanies(),
+    loadSignalPortfolio(),
     buildContacts(),
   ]);
-  const contacts = markPortCoContacts(rawContacts, portfolio.map((p) => p.name));
+  const portfolio = activeSignalCompanies(allPortfolio);
+  const contacts = markPortCoContacts(rawContacts, allPortfolio.map((p) => p.name));
+  const { confirmedCompanySignals } = await import("./signal-company.server");
+  const confirmed = await confirmedCompanySignals(stored, allPortfolio);
   const portcoNames = new Set(portfolio.map((p) => p.name.trim().toLowerCase()));
-  const result = gatedStoredSignals(stored, contacts, portcoNames);
+  const result = gatedStoredSignals(confirmed, contacts, portcoNames);
   const cards = buildFeed({
     recommendations: result.recommendations,
     otherSignals: result.otherSignals,
@@ -48,7 +53,7 @@ async function loadSignalsFeedLive(): Promise<SignalsFeed> {
   return {
     cards: cards.slice(0, FEED_MAX),
     portcos: portfolio.map((p) => p.name).sort((a, b) => a.localeCompare(b)),
-    watch: (await import("@/lib/enterprise-watch")).enterpriseWatchList(contacts, { portcoNames: portfolio.map((p) => p.name) }).map((w) => w.name),
+    watch: (await import("@/lib/enterprise-watch")).enterpriseWatchList(contacts, { portcoNames: allPortfolio.map((p) => p.name) }).map((w) => w.name),
     total: cards.length,
     truncated: cards.length > FEED_MAX,
   };
@@ -123,7 +128,7 @@ export type AddSignalResult =
 
 export async function addManualSignal(input: NewSignal, teamEmail: string): Promise<AddSignalResult> {
   const { fetchStoredSignals, rowFromStored, signalId } = await import("./signal-store.server");
-  const { appendSheetRows, buildPortfolioCompanies, ensureTab, ensureHeaderRow, SIGNAL_HEADERS, TAB_NAMES } = await import("./sheets.server");
+  const { appendSheetRows, ensureTab, ensureHeaderRow, SIGNAL_HEADERS, TAB_NAMES } = await import("./sheets.server");
   const { articleUrlKey } = await import("./news.server");
   const url = (input.url || "").trim();
   const text = (input.text || "").trim();
@@ -133,7 +138,7 @@ export async function addManualSignal(input: NewSignal, teamEmail: string): Prom
   // PortCo signals use the canonical PortCo name; anything else is Industry.
   let company = (input.company || "").trim();
   if (input.kind === "PortCo") {
-    const portcos = await buildPortfolioCompanies();
+    const portcos = activeSignalCompanies(await loadSignalPortfolio());
     const hit = portcos.find((p) => p.name.trim().toLowerCase() === company.toLowerCase());
     if (!hit) return { ok: false, error: "Pick a PortCo from the list." };
     company = hit.name;
@@ -188,6 +193,11 @@ export async function addManualSignal(input: NewSignal, teamEmail: string): Prom
     docUrl: "",
     hasBody: false,
   });
+  if (input.kind === "PortCo") {
+    const { confirmedCompanySignals } = await import("./signal-company.server");
+    const allowed = await confirmedCompanySignals([{ company, sourceUrl: url }], await loadSignalPortfolio());
+    if (!allowed.length) return { ok: false, error: "Couldn't confirm this article is about the selected PortCo. Use its own website or an article linking to its verified website." };
+  }
   await appendSheetRows(TAB_NAMES.signals, [row], true);
 
   if (!input.sendToNews) return { ok: true, id, headline };

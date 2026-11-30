@@ -37,6 +37,8 @@ import {
   type StoredSignal,
 } from "./signal-store.server";
 import { newsSourceType } from "@/lib/signal-feed";
+import { activeSignalCompanies, isExitedSignalCompany, signalCompanyKey } from "@/lib/signal-company";
+import { loadSignalPortfolio } from "./signal-company.server";
 import {
   collectAtsJobs,
   collectGithub,
@@ -370,7 +372,7 @@ export async function seedIntelEntities(): Promise<{ added: number; total: numbe
 
   const candidates: Array<{ name: string; domain: string; tier: string; urid?: string }> = [];
   try {
-    for (const p of await buildPortfolioCompanies()) {
+    for (const p of activeSignalCompanies(await loadSignalPortfolio())) {
       if (p.name)
         candidates.push({ name: p.name, domain: domainOf(p.website), tier: "portco", urid: p.urid });
     }
@@ -599,6 +601,8 @@ export async function runIntelSweep(opts: IntelSweepOptions = {}): Promise<Intel
     } else if (entities.length === 0) {
       entities = await loadIntelEntities();
     }
+    const excluded = new Set((await loadSignalPortfolio()).filter(isExitedSignalCompany).map((p) => signalCompanyKey(p.name)));
+    entities = entities.filter((e) => !excluded.has(signalCompanyKey(e.name)));
     const entitiesTotal = entities.length;
 
     const wanted = (opts.entityName || "").trim().toLowerCase();

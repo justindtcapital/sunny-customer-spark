@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Signals: exclude exited PortCos from searches and display; verify actual company identity before showing news; test Savant Wealth Management mismatch
 - [x] Asana PortCo import rules + tests; read-only preview
 - [x] Owner approval of preview (unmatched names, stakeholder links)
 - [x] Backup + write PortCo Profiles / Workstreams / Asana Archive tabs; new PortCos + Dell contacts

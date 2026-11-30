@@ -16,6 +16,8 @@ import { isDriveConfigured, listDriveDocs, downloadDriveFile } from "./drive.ser
 import { articleUrlKey, uniqueSearchNames, type NewsArticle } from "./news.server";
 import { fetchGoogleNewsRss, fetchGoogleSearchNews } from "./google-news.server";
 import { ENTERPRISE_NEWS_CONTEXT } from "@/lib/google-news";
+import { activeSignalCompanies, isExitedSignalCompany, signalCompanyKey } from "@/lib/signal-company";
+import { confirmedCompanySignals, loadSignalPortfolio } from "./signal-company.server";
 import { isPerplexityConfigured, fetchPerplexityNews } from "./perplexity.server";
 import { gatherNetworkEmails, type GmailSignal } from "./gmail.functions";
 import { downloadGmailAttachment } from "./gmail.server";
@@ -388,14 +390,20 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
   const enterprise = Boolean(data.enterprise) && !scoped && !topic;
 
   try {
-    const [rawContacts, portfolio] = await Promise.all([buildContacts(), buildPortfolioCompanies()]);
+    const [rawContacts, allPortfolio] = await Promise.all([buildContacts(), loadSignalPortfolio()]);
+    const portfolio = activeSignalCompanies(allPortfolio);
+    const allPortfolioNames = new Set(allPortfolio.map((p) => signalCompanyKey(p.name)));
+    if (scoped && allPortfolio.some((p) => signalCompanyKey(p.name) === scoped && isExitedSignalCompany(p))) {
+      return { found: true, recommendations: [], otherSignals: [], compliance: [], newCount: 0 };
+    }
     // PortCo people aren't rated: mark them so an old saved level never ranks or labels them.
-    const contacts = markPortCoContacts(rawContacts, portfolio.map((p) => p.name));
+    const contacts = markPortCoContacts(rawContacts, allPortfolio.map((p) => p.name));
 
     const allPortcos = portfolio.map((p) => ({
       name: p.name,
       sector: p.sector,
       themes: p.description,
+      website: p.website,
     }));
     const portcoNames = new Set(allPortcos.map((p) => p.name.trim().toLowerCase()));
     const portcos = topic
@@ -441,7 +449,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
     let watchKeys = new Set<string>();
     if (enterprise) {
       const batch = todaysWatchBatch(
-        enterpriseWatchList(contacts, { portcoNames: portfolio.map((p) => p.name) }),
+        enterpriseWatchList(contacts, { portcoNames: allPortfolio.map((p) => p.name) }),
         { now: Date.now() },
       );
       companies = batch.map((w) => w.name);
@@ -466,7 +474,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
         const counts = new Map<string, number>();
         for (const c of contacts) {
           const name = (c.company || "").trim();
-          if (!name || portcoNames.has(name.toLowerCase())) continue;
+          if (!name || allPortfolioNames.has(name.toLowerCase())) continue;
           counts.set(name, (counts.get(name) || 0) + 1);
         }
         companies = [...counts.entries()]
@@ -532,7 +540,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
           ? fetchGoogleSearchNews(topicList, windowDays, { mode: "topics", maxBatches: 2, max: 30 })
           : Promise.resolve([]),
         companyTargets.length > 0
-          ? fetchGoogleSearchNews(companyTargets, windowDays, { mode: "companies" })
+          ? fetchGoogleSearchNews(companyTargets, windowDays, { mode: "companies", identities: portfolio })
           : Promise.resolve([]),
         Promise.all([
           fetchGoogleNewsRss(topicList, windowDays),
@@ -589,7 +597,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
         },
       });
       return scopeResult(
-        resultFromStored(gateStoredRecs(existing, contacts, portcoNames), [], 0),
+        resultFromStored(gateStoredRecs(await confirmedCompanySignals(existing, allPortfolio), contacts, portcoNames), [], 0),
         scoped,
       );
     }
@@ -648,10 +656,10 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
     const companyArts = articles.filter((a) => !topicLower.has(a.company.toLowerCase()));
     const ARTICLE_CAP = 36;
     const TOPIC_ART_CAP = 16;
-    const cappedArticles = [
+    const cappedArticles = await confirmedCompanySignals([
       ...topicArts.slice(0, TOPIC_ART_CAP),
       ...companyArts.slice(0, Math.max(0, ARTICLE_CAP - Math.min(topicArts.length, TOPIC_ART_CAP))),
-    ];
+    ].map((article) => ({ ...article, sourceUrl: article.url })), allPortfolio);
     const cappedEmailLinks = emailLinks.slice(0, 20);
     const cappedDocuments = documents.slice(0, 8);
 
@@ -764,7 +772,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
       ),
     ];
     // Enterprise watch keeps only stories about today's companies (or a PortCo).
-    const candidates = enterprise
+    const eligibleCandidates = enterprise
       ? allCandidates.filter((c) =>
           isWatchedStory(
             { company: c.company, text: `${c.signal} ${c.subject}` },
@@ -779,6 +787,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
             portcoNames.has(c.company.trim().toLowerCase()) ||
             storyNamesCompany({ company: c.company, text: `${c.signal} ${c.subject}` }),
         );
+    const candidates = await confirmedCompanySignals(eligibleCandidates, allPortfolio);
 
     // Dedup on content key AND source URL so re-scans / Gemini duplicates
     // don't double-store the same story (even with UTM / trailing-slash variants).
@@ -850,7 +859,7 @@ async function executeSignalScan(data: SignalScanInput = {}): Promise<SignalScan
 
     return scopeResult(
       resultFromStored(
-        gateStoredRecs([...existing, ...toAppend], contacts, portcoNames),
+        gateStoredRecs(await confirmedCompanySignals([...existing, ...toAppend], allPortfolio), contacts, portcoNames),
         fresh.compliance,
         toAppend.length,
       ),
@@ -961,19 +970,11 @@ export const fetchSignals = createServerFn({ method: "GET" }).handler(
   async (): Promise<SignalScanResult> => {
     try {
       const stored = await fetchStoredSignals();
-      // Read-time outreach gate — rows written before the gate existed still
-      // get cleaned up on display. If CRM/portfolio loads fail, gate on what
-      // we have (empty portco set = relevance floor only) rather than skip it.
-      let contacts: Contact[] = [];
-      let portcoNames = new Set<string>();
-      try {
-        const [c, portfolio] = await Promise.all([buildContacts(), buildPortfolioCompanies()]);
-        contacts = c;
-        portcoNames = new Set(portfolio.map((p) => p.name.trim().toLowerCase()));
-      } catch (e) {
-        console.error("[gemini] fetchSignals: contacts/portfolio load failed, floor-only gate:", e);
-      }
-      return resultFromStored(gateStoredRecs(stored, contacts, portcoNames), [], 0);
+      // Read-time identity/outreach gate; unavailable profiles fail closed.
+      const [contacts, portfolio] = await Promise.all([buildContacts(), loadSignalPortfolio()]);
+      const portcoNames = new Set(activeSignalCompanies(portfolio).map((p) => signalCompanyKey(p.name)));
+      const confirmed = await confirmedCompanySignals(stored, portfolio);
+      return resultFromStored(gateStoredRecs(confirmed, contacts, portcoNames), [], 0);
     } catch (err) {
       console.error("[gemini] fetchSignals failed:", err);
       return { found: true, recommendations: [], otherSignals: [], compliance: [], newCount: 0 };

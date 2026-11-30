@@ -6,6 +6,7 @@
 
 import { groundedSearch, isGeminiConfigured } from "./gemini.server";
 import { articleUrlKey, uniqueSearchNames, type NewsArticle } from "./news.server";
+import type { SignalCompany } from "@/lib/signal-company";
 import {
   dailySlice,
   googleNewsRssUrl,
@@ -87,7 +88,7 @@ async function resolveRedirect(uri: string): Promise<string> {
 export async function fetchGoogleSearchNews(
   names: string[],
   windowDays: number,
-  opts?: { mode?: "companies" | "topics"; batchSize?: number; maxBatches?: number; max?: number },
+  opts?: { mode?: "companies" | "topics"; batchSize?: number; maxBatches?: number; max?: number; identities?: SignalCompany[] },
 ): Promise<NewsArticle[]> {
   if (!isGeminiConfigured()) return [];
   const mode = opts?.mode ?? "companies";
@@ -98,7 +99,8 @@ export async function fetchGoogleSearchNews(
   const todays = dailySlice(uniq, size * maxBatches, day);
   const out: NewsArticle[] = [];
   for (const batch of chunked(todays, size)) {
-    const r = await groundedSearch(groundedNewsPrompt(batch, windowDays, mode));
+    const identity = (opts?.identities ?? []).filter((p) => batch.includes(p.name)).map((p) => `${p.name}: ${p.website || "website unknown"}`);
+    const r = await groundedSearch(groundedNewsPrompt(batch, windowDays, mode) + (identity.length ? `\nVerified portfolio identities:\n${identity.join("\n")}\nMatch these exact companies, not namesakes. Search using their website domains to disambiguate. Omit any uncertain company identity; Savant Wealth Management is not Savant Labs.` : ""));
     if (!r.ok) {
       console.error("[google-search-news] batch failed:", r.error);
       if (/quota|per day|expired|not configured/i.test(r.error)) break;
