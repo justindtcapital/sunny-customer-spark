@@ -92,6 +92,20 @@
       "when": 1795959113790,
       "tag": "0012_create_dell_quarter_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796050964754,
+      "tag": "0013_create_dell_company_revenues",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796051074876,
+      "tag": "0014_separate_dell_revenue_motions",
+      "breakpoints": true
     }
   ]
 }

@@ -470,7 +470,7 @@ export function DellLeverageDashboard() {
     </CardContent></Card>
 
     {/* Quarterly summary: Last quarter (Positive / Concerning) and Next quarter (Things to watch / Concerning) */}
-    <DellQuarterSummary />
+    <DellQuarterSummary financialCompanies={q.data.financialCompanies ?? []} />
 
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">

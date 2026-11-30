@@ -1,0 +1,47 @@
+import { z } from "zod";
+import { stageOf, type DellMotion, type DellRow } from "./dell-leverage";
+import { portCoKey } from "./portco-canonical";
+import type { PortfolioCompany } from "./types";
+
+export interface FinancialCompany { key: string; name: string; motion: DellMotion }
+export interface CompanyRevenue { companyKey: string; motion: DellMotion; year: number; revenue: number | null }
+
+/** Existing in either motion qualifies, independently of workstream-display filters. */
+export function financialCompanies(rows: DellRow[], companies: Pick<PortfolioCompany, "name" | "urid" | "asanaFields" | "profileOverrides">[]): FinancialCompany[] {
+  const byName = new Map(companies.map((c) => [portCoKey(c.name), c]));
+  const eligible = new Map<string, FinancialCompany>();
+  const add = (name: string, motion: DellMotion) => {
+    const canonical = byName.get(portCoKey(name));
+    const key = canonical?.urid || portCoKey(name);
+    if (key) eligible.set(`${key}:${motion}`, { key, name: canonical?.name || name.trim(), motion });
+  };
+  for (const row of rows) if (row.stage === "Existing") add(row.company, row.motion);
+  for (const company of companies) {
+    const fields = { ...company.asanaFields, ...company.profileOverrides };
+    const existing = (value: string | undefined) => (value || "").split(",").some((v) => stageOf(v) === "Existing");
+    if (existing(fields["Sell-In Status"])) add(company.name, "Sell-In");
+    if (existing(fields["Sell With Dell Status"] || fields["Sell With Dell - Maturity"])) add(company.name, "Sell-With");
+  }
+  return [...eligible.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function revenueYears(now = new Date()): { previous: number; current: number } {
+  const current = now.getUTCFullYear();
+  return { previous: current - 1, current };
+}
+
+export const RevenueEntrySchema = z.object({
+  companyKey: z.string().trim().min(1).max(200),
+  motion: z.enum(["Sell-In", "Sell-With"]),
+  year: z.number().int().min(2000).max(2100),
+  revenue: z.number().finite().min(0).max(9_999_999_999_999_999).nullable(),
+});
+
+export function parseRevenue(value: string): number | null {
+  if (!value.trim()) return null;
+  const normalized = value.replace(/[$,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) throw new Error("Enter a positive revenue amount with up to two decimal places.");
+  const result = Number(normalized);
+  if (!Number.isFinite(result) || result > 9_999_999_999_999_999) throw new Error("Revenue amount is too large.");
+  return result;
+}

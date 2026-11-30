@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireTeamAuth } from "./team-auth";
 import type { DellRow, StatusChange } from "@/lib/dell-leverage";
+import { RevenueEntrySchema, type CompanyRevenue, type FinancialCompany } from "@/lib/dell-financial";
 
 export interface DellLeverageData {
   rows: DellRow[];
@@ -10,6 +11,7 @@ export interface DellLeverageData {
   stakeholdersLinked: boolean;
   /** Company website per row company name, for logos. */
   websites: Record<string, string>;
+  financialCompanies: FinancialCompany[];
   /** False when the PortCo Change Log couldn't be read. */
   movementAvailable: boolean;
   error: string;
@@ -27,6 +29,7 @@ export const fetchDellLeverageFn = createServerFn({ method: "GET" })
     const { dellRowsFrom, statusChangesFromLog } = await import("@/lib/dell-leverage");
     const { domainCategory } = await import("@/lib/types");
     const { portCoKey } = await import("@/lib/portco-canonical");
+    const { financialCompanies } = await import("@/lib/dell-financial");
     try {
       const [workstreams, contacts, companies, log] = await Promise.all([
         readWorkstreams(),
@@ -39,10 +42,10 @@ export const fetchDellLeverageFn = createServerFn({ method: "GET" })
       const sites = new Map(companies.map((c) => [portCoKey(c.name || ""), c.website || ""]));
       const websites: Record<string, string> = {};
       for (const r of rows) { const w = sites.get(portCoKey(r.company)); if (w) websites[r.company] = w; }
-      return { rows, websites, changes: log ? statusChangesFromLog(log) : [], stakeholdersLinked: !!contacts, movementAvailable: !!log, error: "" };
+      return { rows, websites, financialCompanies: financialCompanies(rows, companies), changes: log ? statusChangesFromLog(log) : [], stakeholdersLinked: !!contacts, movementAvailable: !!log, error: "" };
     } catch (e) {
       console.error("[dell-leverage] read failed", e);
-      return { rows: [], websites: {}, changes: [], stakeholdersLinked: false, movementAvailable: false, error: e instanceof Error ? e.message : String(e) };
+      return { rows: [], websites: {}, financialCompanies: [], changes: [], stakeholdersLinked: false, movementAvailable: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -67,6 +70,41 @@ export const draftDellNotesFn = createServerFn({ method: "POST" })
 
 const QuarterKeySchema = z.string().regex(/^\d{4}-Q[1-4]$/);
 const QuarterKindSchema = z.enum(["past", "next"]);
+
+export const fetchDellRevenuesFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .inputValidator((data) => z.object({ year: z.number().int().min(2001).max(2100) }).parse(data))
+  .handler(async ({ data, context }): Promise<{ entries: CompanyRevenue[]; error: string }> => {
+    const result = await context.supabase.from("dell_company_revenues")
+      .select("company_key, calendar_year, revenue, sell_with_revenue").in("calendar_year", [data.year - 1, data.year])
+      .order("company_key").limit(1000);
+    if (result.error) return { entries: [], error: "Financial review couldn't be loaded." };
+    return { entries: (result.data || []).flatMap((r): CompanyRevenue[] => [
+      { companyKey: r.company_key, motion: "Sell-In", year: r.calendar_year, revenue: r.revenue },
+      { companyKey: r.company_key, motion: "Sell-With", year: r.calendar_year, revenue: r.sell_with_revenue },
+    ]), error: "" };
+  });
+
+export const saveDellRevenuesFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator((data) => z.object({ entries: z.array(RevenueEntrySchema).min(1).max(500) }).parse(data))
+  .handler(async ({ data, context }): Promise<{ ok: boolean; error: string }> => {
+    const { canonicalOwnerName } = await import("@/lib/user-ownership");
+    const updatedBy = canonicalOwnerName(context.teamEmail) || context.teamEmail;
+    // Only update the edited motion column, so saving Sell-In cannot erase Sell-With (or vice versa).
+    const results = await Promise.all((["Sell-In", "Sell-With"] as const).map(async (motion) => {
+      const entries = data.entries.filter((r) => r.motion === motion);
+      if (!entries.length) return null;
+      return context.supabase.from("dell_company_revenues").upsert(entries.map((r) => ({
+        company_key: r.companyKey, calendar_year: r.year,
+        ...(motion === "Sell-In" ? { revenue: r.revenue } : { sell_with_revenue: r.revenue }),
+        updated_by: updatedBy, updated_at: new Date().toISOString(),
+      })), { onConflict: "company_key,calendar_year" });
+    }));
+    const result = results.find((r) => r?.error);
+    if (result?.error) return { ok: false, error: "Revenue couldn't be saved. Please try again." };
+    return { ok: true, error: "" };
+  });
 
 export interface QuarterBoxData {
   positive: string[];

@@ -170,6 +170,33 @@ export type Database = {
         }
         Relationships: []
       }
+      dell_company_revenues: {
+        Row: {
+          calendar_year: number
+          company_key: string
+          revenue: number | null
+          sell_with_revenue: number | null
+          updated_at: string
+          updated_by: string
+        }
+        Insert: {
+          calendar_year: number
+          company_key: string
+          revenue?: number | null
+          sell_with_revenue?: number | null
+          updated_at?: string
+          updated_by?: string
+        }
+        Update: {
+          calendar_year?: number
+          company_key?: string
+          revenue?: number | null
+          sell_with_revenue?: number | null
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: []
+      }
       dell_quarter_summaries: {
         Row: {
           concerning: string[]

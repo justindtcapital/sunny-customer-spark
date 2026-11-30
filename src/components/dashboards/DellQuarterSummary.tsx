@@ -20,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { DellFinancialReview } from "./DellFinancialReview";
+import type { FinancialCompany } from "@/lib/dell-financial";
 
 type BoxMeta = {
   title: string;
@@ -139,24 +141,17 @@ function QuarterBox({ quarter, kind, saved, onSaved }: {
   const draftLabel = `${drafting ? "Drafting with V.I.C." : draft ? "Redraft with V.I.C." : "Draft with V.I.C."} — ${meta.title}`;
   const draftBtn = (
     <Tooltip><TooltipTrigger asChild>
-      <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={draftLabel} disabled={saving || drafting} onClick={() => void runDraft()}>
-        {drafting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+      <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label={draftLabel} disabled={saving || drafting} onClick={() => void runDraft()}>
+        {drafting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
       </Button>
     </TooltipTrigger><TooltipContent>{draftLabel}</TooltipContent></Tooltip>
   );
 
-  return <div className="flex flex-col rounded-lg border border-border bg-card/60 p-4">
+  return <div className="flex min-w-0 flex-col rounded-lg border border-border bg-card/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
       <div className="flex items-center gap-2">
         <h3 className="font-display text-sm font-semibold text-foreground">{meta.title}</h3>
         <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{badge}</span>
-      </div>
-      <div className="ml-auto flex items-center gap-1">
-        {!editing && <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={`Edit ${meta.title} summary`} disabled={saving || drafting}
-          onClick={() => openEdit(draft ? draft.primary : savedPrimary, draft ? draft.concerning : savedConcern)}>
-          <Pencil className="h-4 w-4" />
-        </Button></TooltipTrigger><TooltipContent>Edit {meta.title} summary</TooltipContent></Tooltip>}
-        {draftBtn}
       </div>
     </div>
 
@@ -214,10 +209,17 @@ function QuarterBox({ quarter, kind, saved, onSaved }: {
         )}
       </div>
     )}
+    <div className="mt-auto flex justify-end gap-0.5 pt-3">
+      {!editing && <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label={`Edit ${meta.title} summary`} disabled={saving || drafting}
+        onClick={() => openEdit(draft ? draft.primary : savedPrimary, draft ? draft.concerning : savedConcern)}>
+        <Pencil className="h-3 w-3" />
+      </Button></TooltipTrigger><TooltipContent>Edit {meta.title} summary</TooltipContent></Tooltip>}
+      {draftBtn}
+    </div>
   </div>;
 }
 
-export function DellQuarterSummary() {
+export function DellQuarterSummary({ financialCompanies }: { financialCompanies: FinancialCompany[] }) {
   const { email, ready } = useAuth();
   const qc = useQueryClient();
   const current = useMemo(() => quarterOf(), []);
@@ -243,9 +245,6 @@ export function DellQuarterSummary() {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 className="font-display text-base font-semibold text-foreground">Quarterly summary</h2>
-        {expanded && <p className="mt-0.5 text-xs text-muted-foreground">
-          Major changes last quarter and what to watch next quarter — Dell-safe, saved only when you click Save.
-        </p>}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
       <div hidden={!expanded}><Select value={quarter} onValueChange={setQuarter}>
@@ -268,9 +267,10 @@ export function DellQuarterSummary() {
     </div>
     <div id="dell-quarter-summary-content" hidden={!expanded}>
     {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
-    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
       <QuarterBox quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
       <QuarterBox quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
+      <DellFinancialReview companies={financialCompanies} />
     </div>
     </div>
   </CardContent></Card>;
