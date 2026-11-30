@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { canonicalOwnerName } from "@/lib/user-ownership";
 import { matchesQuarterMotion, quarterBulletMotion } from "@/lib/quarter-bullet-motion";
 import type { FinancialCompany } from "@/lib/dell-financial";
 import { DellFinancialReview } from "./DellFinancialReview";
@@ -186,6 +187,7 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
           </Button>
           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving || drafting} onClick={() => setEditing(false)}>Cancel</Button>
           {draftBtn}
+          {hasSaved && saved.updatedBy && <p className="text-[11px] text-muted-foreground">Last updated by {canonicalOwnerName(saved.updatedBy)}{saved.updatedAt ? ` · ${saved.updatedAt.slice(0, 10)}` : ""}</p>}
         </div>
       </div>
     ) : draft ? (
@@ -216,7 +218,6 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
       </div>
     )}
     <div className="mt-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 pt-3">
-      {hasSaved && saved.updatedBy && <p className="text-right text-[11px] text-muted-foreground">Updated by {saved.updatedBy}{saved.updatedAt ? ` · ${saved.updatedAt.slice(0, 10)}` : ""}</p>}
       {!editing && <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label={`Edit ${meta.title} summary`} disabled={saving || drafting}
         onClick={() => openEdit(draft ? draft.primary : savedPrimary, draft ? draft.concerning : savedConcern)}>
         <Pencil className="h-3 w-3" />
@@ -273,7 +274,7 @@ export function DellQuarterSummary({ rows, financialCompanies, motion }: { rows:
     </div>
     <div id="dell-quarter-summary-content" hidden={!expanded}>
     {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved summaries couldn't be loaded right now.</p>}
-    <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.55fr)]">
+    <div className={cn("mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3", motion === "Both" && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.55fr)]")}>
       <QuarterBox rows={rows} motion={motion} quarter={quarter} kind="past" saved={q.data?.past ?? empty} onSaved={refresh} />
       <QuarterBox rows={rows} motion={motion} quarter={quarter} kind="next" saved={q.data?.next ?? empty} onSaved={refresh} />
       <DellFinancialReview companies={financialCompanies} motion={motion} />

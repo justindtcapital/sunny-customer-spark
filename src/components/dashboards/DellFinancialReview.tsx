@@ -13,6 +13,7 @@ import {
 import { DELL_MOTIONS, type DellFilter } from "@/lib/dell-leverage";
 import { matchesQuarterMotion } from "@/lib/quarter-bullet-motion";
 import { cn } from "@/lib/utils";
+import { canonicalOwnerName } from "@/lib/user-ownership";
 import { fetchDellRevenuesFn, saveDellRevenuesFn } from "@/utils/dell-leverage.functions";
 
 const cellKey = (companyKey: string, year: number, motion: string) => `${companyKey}:${year}:${motion}`;
@@ -158,8 +159,8 @@ export function DellFinancialReview({ companies, motion = "Both" }: { companies:
       {editing ? <>
         <Button size="sm" className="h-7 px-2 text-xs" disabled={saving} onClick={() => void save()}>{saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save</Button>
         <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving} onClick={() => setEditing(false)}>Cancel</Button>
+        {q.data?.updatedBy && <p className="text-right text-[11px] text-muted-foreground">Last updated by {canonicalOwnerName(q.data.updatedBy)}{q.data.updatedAt ? ` · ${q.data.updatedAt.slice(0, 10)}` : ""}</p>}
       </> : <>
-        {q.data?.updatedBy && <p className="text-right text-[11px] text-muted-foreground">Updated by {q.data.updatedBy}{q.data.updatedAt ? ` · ${q.data.updatedAt.slice(0, 10)}` : ""}</p>}
         <Tooltip><TooltipTrigger asChild>
         <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground" aria-label="Edit dollar trending"
           disabled={q.isPending || q.isError || !!q.data?.error || !companies.length} onClick={edit}><Pencil className="h-3 w-3" /></Button>
