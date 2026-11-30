@@ -39,6 +39,7 @@
 - [x] Dell dashboard: lower boxes confirmed (outcomes, products, stakeholders by BU all stay)
 
 ## Layout
+- [x] Dell quarterly summary: collapse/show, icon-only editing/drafting, Concerns/asks headings
 - [x] All pages left-aligned and stretch to the window width
 - [x] Drag-to-reorder selected columns in Edit PortCos and Edit workstreams
 - [x] Balance Dell Leverage workstream column widths and spacing
