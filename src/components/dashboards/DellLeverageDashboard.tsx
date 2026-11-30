@@ -25,6 +25,8 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { MultiSelect } from "@/components/ui/multi-select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export const MOTION_COLOR: Record<DellMotion, string> = { "Sell-In": "var(--motion-sell-in)", "Sell-With": "var(--motion-sell-with)" };
 /** One colour per status, so progress reads left to right: gray → sky blue → amber → green → Dell blue. */
@@ -285,14 +287,48 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
   rows: DellRow[]; websites: Record<string, string>; drafts: Drafts; company: string | null;
   onCompany: (c: string) => void; onOpen: (gid: string) => void; onSaved: () => void;
 }) {
-  const groups = useMemo(() => engagementList(rows), [rows]);
-  if (!groups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
+  const allGroups = useMemo(() => engagementList(rows), [rows]);
+  const [showDtc, setShowDtc] = useState(true);
+  const [hiddenDtc, setHiddenDtc] = useState<string[]>([]);
+  const dtcCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const g of allGroups) for (const w of g.workstreams) if (w.dtcStatus) m[w.dtcStatus] = (m[w.dtcStatus] ?? 0) + 1;
+    return m;
+  }, [allGroups]);
+  const dtcOptions = Object.keys(dtcCounts).sort();
+  // Deselected DTC statuses hide those workstreams; workstreams with no DTC status always stay.
+  const groups = useMemo(() => !hiddenDtc.length ? allGroups : allGroups
+    .map((g) => ({ ...g, workstreams: g.workstreams.filter((w) => !w.dtcStatus || !hiddenDtc.includes(w.dtcStatus)) }))
+    .filter((g) => g.workstreams.length), [allGroups, hiddenDtc]);
+  const toggleDtc = (st: string) => setHiddenDtc((h) => h.includes(st) ? h.filter((x) => x !== st) : [...h, st]);
+  const dtcControl = <Popover>
+    <PopoverTrigger asChild>
+      <button type="button" className="ml-2 inline-flex items-center gap-1 align-middle text-[9px] font-normal normal-case tracking-normal text-muted-foreground/70 hover:text-muted-foreground">
+        <span className={cn("inline-flex h-2.5 w-2.5 items-center justify-center rounded-[2px] border border-muted-foreground/50", showDtc && "bg-muted-foreground/50")} />
+        Show DTC status{hiddenDtc.length ? ` (${dtcOptions.length - hiddenDtc.filter((h) => dtcOptions.includes(h)).length}/${dtcOptions.length})` : ""}
+      </button>
+    </PopoverTrigger>
+    <PopoverContent align="start" className="w-60 p-2 text-xs">
+      <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 font-medium hover:bg-muted">
+        <Checkbox checked={showDtc} onCheckedChange={(v) => setShowDtc(v === true)} /> Show DTC status pills
+      </label>
+      <div className="my-1 border-t" />
+      <label className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted">
+        <Checkbox checked={!hiddenDtc.length} onCheckedChange={() => setHiddenDtc(hiddenDtc.length ? [] : [...dtcOptions])} /> All statuses
+      </label>
+      {dtcOptions.map((st) => <label key={st} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 hover:bg-muted">
+        <Checkbox checked={!hiddenDtc.includes(st)} onCheckedChange={() => toggleDtc(st)} />
+        <span className="flex-1">{st}</span><span className="text-muted-foreground">{dtcCounts[st]}</span>
+      </label>)}
+    </PopoverContent>
+  </Popover>;
+  if (!allGroups.length) return <p className="py-6 text-center text-xs text-muted-foreground">No workstreams match these filters.</p>;
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
       <colgroup><col className="w-[13%]" /><col className="w-[17%]" /><col className="w-[20%]" /><col className="w-[14%]" /><col className="w-[20%]" /><col className="w-[16%]" /></colgroup>
       <thead><tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
         <th className="py-2 font-medium">Company</th>
-        <th className="py-2 font-medium">Engagement</th>
+        <th className="py-2 font-medium">Engagement{dtcControl}</th>
         <th className="py-2 font-medium">
           Where it stands
           <span className="mt-0.5 flex justify-between text-[9px] normal-case tracking-normal">{TRACK_LABELS.map((l) => <span key={l}>{l}</span>)}</span>
@@ -302,6 +338,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
         <th className="py-2 font-medium">Asks of Dell</th>
       </tr></thead>
       <tbody>
+        {!groups.length && <tr><td colSpan={6} className="py-6 text-center text-muted-foreground">No workstreams match these DTC statuses.</td></tr>}
         {groups.flatMap((g) => g.workstreams.map((w, i) => (
           <tr key={w.workstreamId} className={cn("align-top", i === 0 ? "border-t border-border" : "border-t border-dashed border-border/60")}>
             <td className="py-3">
@@ -315,7 +352,7 @@ function EngagementList({ rows, websites, drafts, company, onCompany, onOpen, on
                 <span className="min-w-0 break-words">{w.name}</span><ExternalLink className="mt-1 h-3 w-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
               </button>
               <p className="mt-0.5 text-[11px] text-muted-foreground">{w.bu}{w.products.length ? ` · ${w.products.map((p) => p.replace(/^Dell /, "")).join(", ")}` : ""}</p>
-              {w.dtcStatus && (
+              {showDtc && w.dtcStatus && (
                 <span className={cn("mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium leading-tight", statusTone(w.dtcStatus))}>
                   DTC: {w.dtcStatus}
                 </span>
