@@ -1,11 +1,14 @@
 import { domainCategory, type PortfolioCompany } from "./types";
 import { findPortco, type PortcoListEntry } from "./portco-list";
+import { applyProfileOverrides } from "./portco-list-view";
 import { isExitedSignalCompany, signalCompaniesWithProfiles } from "./signal-company";
 
 /**
- * Strictly whitelisted public PortCo record safe for external DTC Landscapes.
- * Internal CRM fields (ownership, investment, priority, workstreams, notes,
- * stakeholders, contacts) are never included.
+ * Strictly whitelisted PortCo record for DTC Landscapes.
+ * Public fields plus `priority` (raw "DTC Priority", stored editor-only in
+ * DTC Landscapes and never shown publicly). All other internal CRM fields
+ * (ownership, investment, workstreams, notes, stakeholders, contacts) are
+ * excluded.
  */
 export interface LandscapesCompanyPayload {
   crm_urid: string;
@@ -17,6 +20,7 @@ export interface LandscapesCompanyPayload {
   focus_area: string | null;
   domain: string;
   is_active: boolean;
+  priority: string | null;
 }
 
 export type LandscapesSummarySource = "portco_list" | "crm" | "none";
@@ -62,6 +66,15 @@ function cleanText(raw: string | undefined | null): string | null {
   return trimmed ? trimmed : null;
 }
 
+function extractDtcPriority(company: Pick<PortfolioCompany, "asanaFields" | "profileOverrides">): string | null {
+  const fields = applyProfileOverrides(company.asanaFields, company.profileOverrides) ?? {};
+  let raw: string | undefined;
+  for (const [key, value] of Object.entries(fields)) {
+    if (key.trim().toLowerCase() === "dtc priority") raw = value;
+  }
+  return cleanText(raw);
+}
+
 /**
  * Build sanitized preview rows from CRM Portfolio Companies, PortCo Profiles
  * (for authoritative Exited status), and the approved Drive PortCo List.
@@ -99,6 +112,7 @@ export function buildLandscapesPreviewRows(
 
     const website = normalizeWebsiteUrl(company.website) ?? normalizeWebsiteUrl(approved?.website);
     const is_active = !isExitedSignalCompany(company);
+    const priority = extractDtcPriority(company);
 
     rows.push({
       crm_urid: crmUrid,
@@ -110,6 +124,7 @@ export function buildLandscapesPreviewRows(
       focus_area: cleanText(company.sector),
       domain: domainCategory(company.domain),
       is_active,
+      priority,
       summary_source,
     });
   }
@@ -132,6 +147,7 @@ export function buildLandscapesSyncPayload(
     focus_area: row.focus_area,
     domain: row.domain,
     is_active: row.is_active,
+    priority: row.priority,
   }));
 
   const active_count = companies.filter((c) => c.is_active).length;
@@ -143,7 +159,7 @@ export function buildLandscapesSyncPayload(
   };
 }
 
-/** Profile fields whose edits can affect whether a PortCo is active vs. exited. */
+/** Profile fields whose edits affect the Landscapes payload (active/exited status or priority). */
 export function isLandscapesRelevantProfileField(field: string): boolean {
   const key = field.trim().toLowerCase();
   return key === "dtc priority" || key === "company stage";

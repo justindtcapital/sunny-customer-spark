@@ -68,17 +68,20 @@ describe("landscapes-payload", () => {
     expect(vast?.summary_source).toBe("portco_list");
     expect(vast?.website).toBe("https://vastdata.com");
     expect(vast?.is_active).toBe(true);
+    expect(vast?.priority).toBe("1 - Needle Mover");
 
     const netskope = rows.find((r) => r.name === "Netskope");
     expect(netskope?.is_active).toBe(false);
+    expect(netskope?.priority).toBeNull();
 
     const exotec = rows.find((r) => r.name === "Exotec");
     expect(exotec?.domain).toBe("Supply Chain");
     expect(exotec?.summary_source).toBe("crm");
     expect(exotec?.is_active).toBe(true);
+    expect(exotec?.priority).toBeNull();
   });
 
-  it("strips all internal CRM and preview-only fields from the external sync payload", () => {
+  it("allows only priority as an internal value and strips all other internal and preview-only fields", () => {
     const rows = buildLandscapesPreviewRows(
       [
         {
@@ -91,7 +94,7 @@ describe("landscapes-payload", () => {
           sector: "Security",
           domain: "Security" as const,
           asanaFields: {
-            "DTC Priority": "1 - Needle Mover",
+            "DTC Priority": "3 - Back-Burner",
             "DTC Investment ($M)": "15",
             "DTC Ownership": "12%",
             "Lead Investor": "Standard",
@@ -99,7 +102,7 @@ describe("landscapes-payload", () => {
           profileOverrides: { "Sales Momentum": "Confidential internal note" },
         },
       ],
-      [],
+      [{ urid: "urid-sentra", company: "Sentra", fields: { "DTC Priority": "2 - Nurture", "DTC Ownership": "14%" } }],
       [],
     );
 
@@ -116,14 +119,19 @@ describe("landscapes-payload", () => {
       "hq",
       "is_active",
       "name",
+      "priority",
       "slug",
       "summary",
       "website",
     ]);
+    expect(exported.priority).toBe("2 - Nurture");
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain("Confidential internal note");
-    expect(serialized).not.toContain("Needle Mover");
     expect(serialized).not.toContain("12%");
+    expect(serialized).not.toContain("14%");
+    expect(serialized).not.toContain("Standard");
+    expect(serialized).not.toContain("Lead Investor");
+    expect(serialized).not.toContain("DTC Investment");
     expect(serialized).not.toContain("summary_source");
   });
 
