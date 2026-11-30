@@ -39,6 +39,7 @@
 - [x] Dell dashboard: lower boxes confirmed (outcomes, products, stakeholders by BU all stay)
 
 ## Layout
+- [x] Hide Financial review without deleting its code/data; color quarterly bullet markers by Sell-In / Sell-With
 - [x] Dell quarterly summary: three columns with editable Existing-company Dell revenue grouped by Sell-To (Sell-In) / Sell-With, CY 25 + CY 26 YTD, no notice, muted bottom-right controls
 - [x] Dell workstream stack: inline editing with tiny muted pencil/V.I.C. icons per text box; consistent foreground bullets
 - [x] Dell quarterly summary: collapse/show, icon-only editing/drafting, Concerns/asks headings
