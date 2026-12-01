@@ -6,6 +6,7 @@ import {
   buildLumaDescription,
   chunkIds,
   isEmailAllowedForNetworkCheck,
+  isValidLandscapeLumaUrl,
   localDateTimeToIso,
   mergeUniquePortcos,
   normalizeEmailList,
@@ -14,6 +15,33 @@ import {
 } from "./event-landscape";
 
 describe("event-landscape helpers", () => {
+  it("allows an existing Luma link or no registration link", () => {
+    expect(isValidLandscapeLumaUrl(" https://lu.ma/dtc-dinner ")).toBe(true);
+    expect(isValidLandscapeLumaUrl("https://luma.com/dtc-dinner")).toBe(true);
+    expect(isValidLandscapeLumaUrl("")).toBe(true);
+    expect(isValidLandscapeLumaUrl("lu.ma/dtc-dinner")).toBe(false);
+    expect(isValidLandscapeLumaUrl("https://")).toBe(false);
+    expect(isValidLandscapeLumaUrl("javascript:alert(1)")).toBe(false);
+    expect(isValidLandscapeLumaUrl("http://lu.ma/dtc-dinner")).toBe(false);
+  });
+
+  it("passes the pasted Luma link to the landscape unchanged apart from whitespace", () => {
+    const input = {
+      source: "event" as const,
+      id: "evt-1",
+      name: "DTC Dinner",
+      purpose: "Connect founders",
+      approach: "Dinner",
+      intention: "Build relationships",
+      sectors: ["AI"],
+      portcos: ["Maven AGI"],
+      attendee_emails: [],
+    };
+    expect(buildEventLandscapePayload({ ...input, luma_url: " https://lu.ma/dtc-dinner " }).luma_url)
+      .toBe("https://lu.ma/dtc-dinner");
+    expect(buildEventLandscapePayload(input).luma_url).toBeUndefined();
+  });
+
   it("chunks IDs into batches of at most 200 and dedupes blanks", () => {
     const ids = Array.from({ length: 405 }, (_, i) => `id-${i}`);
     const chunks = chunkIds(["", " id-0 ", ...ids], 200);

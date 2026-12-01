@@ -1,5 +1,16 @@
 export type LandscapeSource = "event" | "campaign";
 
+/** An existing registration link is optional, but must be a complete HTTPS URL when supplied. */
+export function isValidLandscapeLumaUrl(value: string): boolean {
+  if (!value.trim()) return true;
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" && !!url.hostname && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 export interface LandscapeStatusEntry {
   id: string;
   slug: string;

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Calendar,
   CheckCircle2,
   ExternalLink,
   Globe,
@@ -17,16 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Switch } from "@/components/ui/switch";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   addPortcoToCategory,
-  buildLumaDescription,
-  COMMON_TIMEZONES,
-  defaultLocalDateRange,
-  isOnlineMeetingUrl,
-  localDateTimeToIso,
   mergeUniquePortcos,
+  isValidLandscapeLumaUrl,
   removePortcoFromCategories,
   type LandscapeCategoryDraft,
   type LandscapePortcoOption,
@@ -36,7 +29,6 @@ import {
 } from "@/lib/event-landscape";
 import {
   createEventLandscapeFn,
-  createLumaEventFn,
   draftLandscapePurposeFn,
   getLandscapeWizardContextFn,
   suggestLandscapeCategoriesFn,
@@ -95,7 +87,6 @@ export function EventLandscapeWizard({
   const draftPurpose = useServerFn(draftLandscapePurposeFn);
   const suggestCategories = useServerFn(suggestLandscapeCategoriesFn);
   const suggestPortcos = useServerFn(suggestLandscapePortcosFn);
-  const createLuma = useServerFn(createLumaEventFn);
   const createLandscape = useServerFn(createEventLandscapeFn);
 
   const [step, setStep] = useState<StepId>("purpose");
@@ -112,26 +103,13 @@ export function EventLandscapeWizard({
   const [suggestingPortcos, setSuggestingPortcos] = useState(false);
   const [focusHint, setFocusHint] = useState("");
   const [attendeeCount, setAttendeeCount] = useState(0);
-  const [lumaConfigured, setLumaConfigured] = useState(true);
   const [secretConfigured, setSecretConfigured] = useState(true);
   const [loadingCtx, setLoadingCtx] = useState(false);
 
   const [categories, setCategories] = useState<LandscapeCategoryDraft[]>([]);
   const [suggestingCats, setSuggestingCats] = useState(false);
 
-  const [skipLuma, setSkipLuma] = useState(false);
-  const [lumaName, setLumaName] = useState("");
-  const [startLocal, setStartLocal] = useState("");
-  const [endLocal, setEndLocal] = useState("");
-  const [timezone, setTimezone] = useState("America/Chicago");
-  const [locationType, setLocationType] = useState<"venue" | "online">("venue");
-  const [lumaLocation, setLumaLocation] = useState("");
-  const [lumaDescription, setLumaDescription] = useState("");
-  const [descriptionTouched, setDescriptionTouched] = useState(false);
-  const [visibility, setVisibility] = useState<"public" | "private">("private");
-  const [coverUrl, setCoverUrl] = useState("");
   const [lumaUrl, setLumaUrl] = useState("");
-  const [creatingLuma, setCreatingLuma] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CreatedResult | null>(null);
@@ -155,20 +133,7 @@ export function EventLandscapeWizard({
     setResult(null);
     setError("");
 
-    const dates = defaultLocalDateRange(target.start, target.end);
     const existingLuma = (target.lumaUrl || target.existing?.luma_url || "").trim();
-    const rawLoc = (target.location || "").trim();
-    setSkipLuma(!existingLuma);
-    setLumaName(target.name);
-    setStartLocal(dates.startLocal);
-    setEndLocal(dates.endLocal);
-    setTimezone("America/Chicago");
-    setLocationType(isOnlineMeetingUrl(rawLoc) ? "online" : "venue");
-    setLumaLocation(rawLoc);
-    setLumaDescription("");
-    setDescriptionTouched(false);
-    setVisibility("private");
-    setCoverUrl("");
     setLumaUrl(existingLuma);
 
     let cancelled = false;
@@ -184,8 +149,6 @@ export function EventLandscapeWizard({
           setSelectedPortcos((prev) => mergeUniquePortcos(canonical, prev));
         }
         setAttendeeCount(ctx.attendeeCount);
-        setLumaConfigured(ctx.lumaConfigured);
-        if (!existingLuma) setSkipLuma(!ctx.lumaConfigured || target.source === "campaign");
         setSecretConfigured(ctx.secretConfigured);
       })
       .catch(() => undefined)
@@ -226,16 +189,6 @@ export function EventLandscapeWizard({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, targetKey]);
-
-  // Keep Luma markdown description synced with Purpose/Intention/Approach until manually edited.
-  useEffect(() => {
-    if (!descriptionTouched) {
-      setLumaDescription(buildLumaDescription({ purpose, intention, approach }));
-    }
-  }, [purpose, intention, approach, descriptionTouched]);
-
-  const startIso = useMemo(() => localDateTimeToIso(startLocal, timezone), [startLocal, timezone]);
-  const endIso = useMemo(() => localDateTimeToIso(endLocal, timezone), [endLocal, timezone]);
 
   if (!target) return null;
 
@@ -365,62 +318,24 @@ export function EventLandscapeWizard({
     }
   }
 
-  async function handleCreateLuma() {
-    setError("");
-    if (!lumaName.trim()) return void setError("Enter an event name for Luma.");
-    if (!startIso) return void setError("Enter a valid start date and time.");
-    if (endIso && endIso < startIso) return void setError("End time must be after start time.");
-    if (locationType === "online" && lumaLocation.trim() && !isOnlineMeetingUrl(lumaLocation)) {
-      return void setError("Online meeting location must start with https://");
-    }
-    setCreatingLuma(true);
-    try {
-      const res = await createLuma({
-        data: {
-          name: lumaName.trim(),
-          start_at: startIso,
-          end_at: endIso || startIso,
-          timezone,
-          locationType,
-          location: lumaLocation.trim(),
-          description: lumaDescription.trim(),
-          visibility,
-          ...(coverUrl.trim() ? { cover_url: coverUrl.trim() } : {}),
-        },
-      });
-      if (!res.ok) {
-        setError(res.error);
-        toast.error(res.error);
-        return;
-      }
-      setLumaUrl(res.url);
-      toast.success("Luma event created");
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Could not create Luma event";
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setCreatingLuma(false);
-    }
-  }
-
   async function handleCreateLandscape() {
     if (!target) return;
     setError("");
+    if (!isValidLandscapeLumaUrl(lumaUrl)) return void setError("Enter a valid Luma link starting with https://, or leave it blank.");
     setSubmitting(true);
     try {
-      const finalLuma = skipLuma ? "" : lumaUrl.trim();
+      const finalLuma = lumaUrl.trim();
       const res = await createLandscape({
         data: {
           source: target.source,
           id: target.id,
-          name: lumaName.trim() || target.name,
+          name: target.name,
           purpose: purpose.trim(),
           approach: approach.trim(),
           intention: intention.trim(),
-          ...(startIso ? { start: startIso } : target.start ? { start: target.start } : {}),
-          ...(endIso ? { end: endIso } : target.end ? { end: target.end } : {}),
-          ...(lumaLocation.trim() ? { location: lumaLocation.trim() } : target.location ? { location: target.location } : {}),
+          ...(target.start ? { start: target.start } : {}),
+          ...(target.end ? { end: target.end } : {}),
+          ...(target.location ? { location: target.location } : {}),
           ...(finalLuma ? { luma_url: finalLuma } : {}),
           sectors: target.sectors,
           portcos: selectedPortcos,
@@ -456,14 +371,8 @@ export function EventLandscapeWizard({
       return;
     }
     if (step === "luma") {
-      const needsLuma = !skipLuma;
-      if (needsLuma && !lumaUrl.trim()) {
-        return void setError(
-          "Create a Luma event, paste a Luma URL, or toggle Skip Luma for now.",
-        );
-      }
-      if (lumaUrl.trim() && !/^https?:\/\//i.test(lumaUrl.trim())) {
-        return void setError("Luma URL must start with https://");
+      if (!isValidLandscapeLumaUrl(lumaUrl)) {
+        return void setError("Enter a valid Luma link starting with https://, or leave it blank.");
       }
       setStep("create");
     }
@@ -489,7 +398,7 @@ export function EventLandscapeWizard({
           <DialogDescription>
             {target.existing
               ? "Updates purpose, dates, Luma link, and attendee access without changing boxes the team has curated."
-              : "Draft the brief with V.I.C., set up Luma registration, and create a draft landscape in DTC Landscapes."}
+              : "Draft the brief with V.I.C. and create a draft landscape in DTC Landscapes."}
           </DialogDescription>
         </DialogHeader>
 
@@ -592,136 +501,21 @@ export function EventLandscapeWizard({
 
           {step === "luma" && (
             <div className="space-y-3">
-              <label className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
-                <span>Skip Luma registration page for now</span>
-                <Switch checked={skipLuma} onCheckedChange={setSkipLuma} />
-              </label>
-
-              {!skipLuma && (
-                <>
-                  {!lumaConfigured && (
-                    <div className="rounded-md border border-border bg-muted/40 p-2.5 text-xs text-foreground">
-                      <strong>LUMA_API_KEY</strong> is not set in project secrets yet. Add your Luma Plus API key to create events directly, or paste an existing Luma URL below.
-                    </div>
-                  )}
-
-                  {lumaUrl && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
-                      <span className="truncate font-medium text-foreground">Luma link ready: {lumaUrl}</span>
-                      <a href={lumaUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline shrink-0">
-                        Open <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  )}
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label className="text-xs">Event name</Label>
-                      <Input value={lumaName} onChange={(e) => setLumaName(e.target.value)} className="h-8 text-xs" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Start</Label>
-                      <Input type="datetime-local" value={startLocal} onChange={(e) => setStartLocal(e.target.value)} className="h-8 text-xs" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">End</Label>
-                      <Input type="datetime-local" value={endLocal} onChange={(e) => setEndLocal(e.target.value)} className="h-8 text-xs" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Timezone (IANA)</Label>
-                      <Select value={timezone} onValueChange={setTimezone}>
-                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {COMMON_TIMEZONES.map((tz) => <SelectItem key={tz} value={tz}>{tz}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Visibility</Label>
-                      <Select value={visibility} onValueChange={(v) => setVisibility(v as "public" | "private")}>
-                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="private">Private</SelectItem>
-                          <SelectItem value="public">Public</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <div className="flex items-center justify-between">
-                        <Label className="text-xs">Location</Label>
-                        <div className="flex gap-1">
-                          <Button type="button" size="sm" variant={locationType === "venue" ? "secondary" : "ghost"} className="h-6 px-2 text-[11px]" onClick={() => setLocationType("venue")}>
-                            Venue address
-                          </Button>
-                          <Button type="button" size="sm" variant={locationType === "online" ? "secondary" : "ghost"} className="h-6 px-2 text-[11px]" onClick={() => setLocationType("online")}>
-                            Online URL
-                          </Button>
-                        </div>
-                      </div>
-                      <Input
-                        value={lumaLocation}
-                        onChange={(e) => setLumaLocation(e.target.value)}
-                        placeholder={locationType === "online" ? "https://zoom.us/j/..." : "Venue name, street, city"}
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <div className="flex items-center justify-between">
-                        <Label className="text-xs">Description (Markdown)</Label>
-                        {descriptionTouched && (
-                          <button
-                            type="button"
-                            className="text-[11px] text-primary underline"
-                            onClick={() => {
-                              setDescriptionTouched(false);
-                              setLumaDescription(buildLumaDescription({ purpose, intention, approach }));
-                            }}
-                          >
-                            Rebuild from Purpose
-                          </button>
-                        )}
-                      </div>
-                      <Textarea
-                        rows={4}
-                        value={lumaDescription}
-                        onChange={(e) => {
-                          setDescriptionTouched(true);
-                          setLumaDescription(e.target.value);
-                        }}
-                        className="text-xs font-mono"
-                      />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label className="text-xs">Cover image URL (optional)</Label>
-                      <Input
-                        type="url"
-                        value={coverUrl}
-                        onChange={(e) => setCoverUrl(e.target.value)}
-                        placeholder="https://images.lumacdn.com/..."
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={creatingLuma || !lumaConfigured}
-                      onClick={() => void handleCreateLuma()}
-                    >
-                      {creatingLuma ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Calendar className="h-3.5 w-3.5 mr-1.5" />}
-                      {creatingLuma ? "Creating on Luma…" : lumaUrl ? "Create new Luma event" : "Create on Luma"}
-                    </Button>
-                    <Input
-                      type="url"
-                      value={lumaUrl}
-                      onChange={(e) => setLumaUrl(e.target.value)}
-                      placeholder="Or paste existing Luma URL (https://lu.ma/...)"
-                      className="h-8 text-xs flex-1 min-w-[200px]"
-                    />
-                  </div>
-                </>
+              <div className="space-y-1.5">
+                <Label htmlFor="landscape-luma-url" className="text-xs">Existing Luma link (optional)</Label>
+                <Input
+                  id="landscape-luma-url"
+                  type="url"
+                  value={lumaUrl}
+                  onChange={(e) => { setLumaUrl(e.target.value); setError(""); }}
+                  placeholder="https://lu.ma/..."
+                  className="h-8 text-xs"
+                />
+              </div>
+              {lumaUrl.trim() && isValidLandscapeLumaUrl(lumaUrl) && (
+                <a href={lumaUrl.trim()} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary underline">
+                  Open Luma page <ExternalLink className="h-3 w-3" />
+                </a>
               )}
             </div>
           )}
@@ -736,7 +530,7 @@ export function EventLandscapeWizard({
               <div className="rounded-md border border-border bg-muted/20 p-3 space-y-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Record</span>
-                  <span className="font-medium text-right">{lumaName || target.name} ({target.source})</span>
+                  <span className="font-medium text-right">{target.name} ({target.source})</span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Portfolio companies</span>
@@ -761,7 +555,7 @@ export function EventLandscapeWizard({
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Luma URL</span>
-                  <span className="font-medium truncate max-w-[300px]">{skipLuma ? "Skipped" : lumaUrl || "None"}</span>
+                  <span className="font-medium truncate max-w-[300px]">{lumaUrl.trim() || "None"}</span>
                 </div>
               </div>
               <p className="text-[11px] text-muted-foreground">
