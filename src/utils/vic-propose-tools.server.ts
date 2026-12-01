@@ -1,11 +1,35 @@
 // Extended write-proposal tools for V.I.C. Nothing saves until the user approves in the UI.
 import { tool } from "ai";
 import { z } from "zod";
+import { domainSuggestionSchema, VIC_EDITING_CAPABILITIES } from "@/lib/vic-domain-edits";
 
 const q = (s: string | undefined) => (s || "").trim().toLowerCase();
 
 export function vicProposeTools(opts: { teamEmail: string }) {
   return {
+    getEditingCapabilities: tool({
+      description: "Explain V.I.C.'s actual permissions: read/audit freely, supported edits only through human-approved review cards, drafts handed off to the user, and unsupported security/code changes. Never claim all editing is forbidden.",
+      inputSchema: z.object({}),
+      execute: async () => VIC_EDITING_CAPABILITIES,
+    }),
+    auditDomainClassifications: tool({
+      description: "Read-only domain audit of every CRM contact (Network AND Prospecting) and/or PortCo. Returns raw SAVED primary-domain/focus-area values, exact URIDs, and recorded role/interest/product evidence. Blank is unassigned, not an inferred default. Page until truncated=false. Missing URIDs need manual resolution. Do not change ratings, industry, interests, websites or email domains.",
+      inputSchema: z.object({ scope: z.enum(["contact", "portco", "all"]).default("all"), query: z.string().default(""), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(100).default(100) }),
+      execute: async ({ scope, query, offset, limit }) => {
+        const { readDomainRecords } = await import("./vic-domain-edits.server");
+        const all = (await readDomainRecords(scope)).filter(r => !query.trim() || q(`${r.name} ${r.company} ${r.evidence} ${r.current}`).includes(q(query)));
+        return { total: all.length, offset, truncated: offset + limit < all.length, taxonomies: VIC_EDITING_CAPABILITIES.domainTaxonomies,
+          records: all.slice(offset, offset + limit).map(({ row: _row, column: _column, ...record }) => record) };
+      },
+    }),
+    proposeDomainClassifications: tool({
+      description: "PROPOSE individual or bulk domain edits after auditDomainClassifications. Up to 100 exact URIDs per proposal; one primary domain per contact (Security/AI & Data/Logistics/Other), one canonical PortCo focus area (Data/AI/Cloud/Security/Supply Chain/Silicon). Give an evidence-based reason and mark uncertain choices needs_review. The human selects records, can correct each choice, and clicks Approve & save. This tool NEVER writes, even if the user says 'do it'.",
+      inputSchema: z.object({ suggestions: z.array(domainSuggestionSchema).min(1).max(100) }),
+      execute: async ({ suggestions }) => {
+        const { previewDomainEdits } = await import("./vic-domain-edits.server");
+        return previewDomainEdits(suggestions);
+      },
+    }),
     proposeAddContact: tool({
       description: "PROPOSE adding a new person to Network or Prospecting. Check searchNetwork first so you don't propose someone already in Venture Pulse. Never saves without user approval.",
       inputSchema: z.object({

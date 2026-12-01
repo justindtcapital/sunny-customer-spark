@@ -11,6 +11,7 @@ import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from "@/componen
 import { AttendeesReview, CompleteFollowUpsReview, EmailReview, FollowUpReview, LogActionReview, RelationshipReview, WorkstreamReview } from "./VicReviewCards";
 import { AddCampaignMembersReview, AddContactReview, CampaignResultsReview, CreateCampaignReview, EditContactReview, MergeContactsReview } from "./VicContactCampaignReviews";
 import { CreateEventReview, CreateWorkstreamReview, UpdateEventReview } from "./VicPortfolioEventReviews";
+import { VicDomainReview } from "./VicDomainReview";
 import { useAuth } from "@/lib/auth-context";
 import { VicMark } from "./VicMark";
 import { VicSkillPicker } from "./VicSkillPicker";
@@ -109,6 +110,7 @@ function VicChatWindow({ threadId, initial, page, pageLabel }: { threadId: strin
                   if (isToolUIPart(p)) {
                     const name = getToolName(p);
                     const out = p.state === "output-available" ? (p.output as Record<string, unknown>) : null;
+                    if (out?.status === "awaiting_review" && name === "proposeDomainClassifications") return <VicDomainReview key={i} p={out as never} />;
                     if (out?.status === "awaiting_review" && name === "proposeRelationshipChange")
                       return <RelationshipReview key={i} proposal={out as never} />;
                     if (out?.status === "awaiting_review" && name === "proposeEmailDraft")

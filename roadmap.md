@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Audit V.I.C. capabilities; enable reviewed bulk domain edits with conflict-safe journaled saves (tests passed; live audit/select/edit/decline verified, no live reclassifications submitted)
 - [x] Dell OCTO: add company field and dashboard checkboxes; seed all assignments including confirmed Distyl, Skan, Singulr and Treeverse matches
 - [x] Signals: exclude exited PortCos from searches and display; verify actual company identity before showing news; test Savant Wealth Management mismatch
 - [x] Asana PortCo import rules + tests; read-only preview
