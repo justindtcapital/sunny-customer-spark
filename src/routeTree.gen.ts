@@ -34,6 +34,7 @@ import { Route as VicThreadIdRouteImport } from './routes/vic.$threadId'
 import { Route as ApiCronActivitySyncRouteImport } from './routes/api/cron/activity-sync'
 import { Route as ApiCronIntelScanRouteImport } from './routes/api/cron/intel-scan'
 import { Route as ApiPublicInngestRouteImport } from './routes/api/public/inngest'
+import { Route as ApiPublicLandscapesEventContactsRouteImport } from './routes/api/public/landscapes-event-contacts'
 import { Route as ApiPublicLandscapesPortfolioRouteImport } from './routes/api/public/landscapes-portfolio'
 import { Route as ApiPublicNetworkCheckRouteImport } from './routes/api/public/network-check'
 import { Route as ApiPublicTwilioWhatsappRouteImport } from './routes/api/public/twilio-whatsapp'
@@ -168,6 +169,12 @@ const ApiPublicInngestRoute = ApiPublicInngestRouteImport.update({
   path: '/api/public/inngest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicLandscapesEventContactsRoute =
+  ApiPublicLandscapesEventContactsRouteImport.update({
+    id: '/api/public/landscapes-event-contacts',
+    path: '/api/public/landscapes-event-contacts',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicLandscapesPortfolioRoute =
   ApiPublicLandscapesPortfolioRouteImport.update({
     id: '/api/public/landscapes-portfolio',
@@ -241,6 +248,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/activity-sync': typeof ApiCronActivitySyncRoute
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
+  '/api/public/landscapes-event-contacts': typeof ApiPublicLandscapesEventContactsRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
   '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
@@ -275,6 +283,7 @@ export interface FileRoutesByTo {
   '/api/cron/activity-sync': typeof ApiCronActivitySyncRoute
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
+  '/api/public/landscapes-event-contacts': typeof ApiPublicLandscapesEventContactsRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
   '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
@@ -311,6 +320,7 @@ export interface FileRoutesById {
   '/api/cron/activity-sync': typeof ApiCronActivitySyncRoute
   '/api/cron/intel-scan': typeof ApiCronIntelScanRoute
   '/api/public/inngest': typeof ApiPublicInngestRoute
+  '/api/public/landscapes-event-contacts': typeof ApiPublicLandscapesEventContactsRoute
   '/api/public/landscapes-portfolio': typeof ApiPublicLandscapesPortfolioRoute
   '/api/public/network-check': typeof ApiPublicNetworkCheckRoute
   '/api/public/twilio-whatsapp': typeof ApiPublicTwilioWhatsappRoute
@@ -348,6 +358,7 @@ export interface FileRouteTypes {
     | '/api/cron/activity-sync'
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
+    | '/api/public/landscapes-event-contacts'
     | '/api/public/landscapes-portfolio'
     | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
@@ -382,6 +393,7 @@ export interface FileRouteTypes {
     | '/api/cron/activity-sync'
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
+    | '/api/public/landscapes-event-contacts'
     | '/api/public/landscapes-portfolio'
     | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
@@ -417,6 +429,7 @@ export interface FileRouteTypes {
     | '/api/cron/activity-sync'
     | '/api/cron/intel-scan'
     | '/api/public/inngest'
+    | '/api/public/landscapes-event-contacts'
     | '/api/public/landscapes-portfolio'
     | '/api/public/network-check'
     | '/api/public/twilio-whatsapp'
@@ -451,6 +464,7 @@ export interface RootRouteChildren {
   ApiCronActivitySyncRoute: typeof ApiCronActivitySyncRoute
   ApiCronIntelScanRoute: typeof ApiCronIntelScanRoute
   ApiPublicInngestRoute: typeof ApiPublicInngestRoute
+  ApiPublicLandscapesEventContactsRoute: typeof ApiPublicLandscapesEventContactsRoute
   ApiPublicLandscapesPortfolioRoute: typeof ApiPublicLandscapesPortfolioRoute
   ApiPublicNetworkCheckRoute: typeof ApiPublicNetworkCheckRoute
   ApiPublicTwilioWhatsappRoute: typeof ApiPublicTwilioWhatsappRoute
@@ -638,6 +652,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicInngestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/landscapes-event-contacts': {
+      id: '/api/public/landscapes-event-contacts'
+      path: '/api/public/landscapes-event-contacts'
+      fullPath: '/api/public/landscapes-event-contacts'
+      preLoaderRoute: typeof ApiPublicLandscapesEventContactsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/landscapes-portfolio': {
       id: '/api/public/landscapes-portfolio'
       path: '/api/public/landscapes-portfolio'
@@ -733,6 +754,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronActivitySyncRoute: ApiCronActivitySyncRoute,
   ApiCronIntelScanRoute: ApiCronIntelScanRoute,
   ApiPublicInngestRoute: ApiPublicInngestRoute,
+  ApiPublicLandscapesEventContactsRoute: ApiPublicLandscapesEventContactsRoute,
   ApiPublicLandscapesPortfolioRoute: ApiPublicLandscapesPortfolioRoute,
   ApiPublicNetworkCheckRoute: ApiPublicNetworkCheckRoute,
   ApiPublicTwilioWhatsappRoute: ApiPublicTwilioWhatsappRoute,
