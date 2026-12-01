@@ -288,7 +288,7 @@ export function buildEventLandscapePayload(input: {
       companies: [...new Set(c.companies.map((co) => co.trim()).filter(Boolean))],
     }))
     .filter((c) => c.name && c.companies.length > 0);
-  if (cats.length > 0) payload.categories = cats;
+  if (cats.length > 0) payload.categories = packLandscapeGrid(cats);
   return payload;
 }
 
@@ -381,4 +381,43 @@ export function removePortcoFromCategories(
     ...cat,
     companies: cat.companies.filter((c) => c.trim().toLowerCase() !== needle),
   }));
+}
+/** DTC Landscapes uses a 3-column grid: column 1..3, span 1..3, column + span <= 4, no overlaps. */
+export const LANDSCAPE_GRID_COLUMNS = 3;
+
+/**
+ * Keep valid layouts as-is; otherwise re-pack categories row by row (in their
+ * original row/column order) so nothing extends past column 3 or overlaps.
+ */
+export function packLandscapeGrid<T extends { row: number; column: number; span: number }>(
+  cats: ReadonlyArray<T>,
+): T[] {
+  const max = LANDSCAPE_GRID_COLUMNS;
+  const valid = (() => {
+    const used = new Set<string>();
+    for (const c of cats) {
+      if (c.row < 1 || c.column < 1 || c.span < 1 || c.column + c.span > max + 1) return false;
+      for (let x = c.column; x < c.column + c.span; x++) {
+        const k = `${c.row}:${x}`;
+        if (used.has(k)) return false;
+        used.add(k);
+      }
+    }
+    return true;
+  })();
+  if (valid) return cats.map((c) => ({ ...c }));
+  const ordered = [...cats].sort((a, b) => a.row - b.row || a.column - b.column);
+  const out: T[] = [];
+  let row = 1;
+  let col = 1;
+  for (const c of ordered) {
+    const span = Math.max(1, Math.min(max, Math.trunc(c.span) || 1));
+    if (col + span > max + 1) {
+      row += 1;
+      col = 1;
+    }
+    out.push({ ...c, row, column: col, span });
+    col += span;
+  }
+  return out;
 }

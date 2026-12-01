@@ -222,7 +222,7 @@ Group the provided Portfolio Companies into a clean landscape grid of 2 to 5 the
 Rules:
 - Use ONLY the exact company names given in the input list. Never invent companies.
 - Place every provided company into at least one category (prefer one best-fit category per company).
-- Layout grid uses 1-based row, column (1..4), and span (1..4) so boxes on the same row fit within 4 columns.
+- Layout grid uses 1-based row, column (1..3), and span (1..3); column + span must be <= 4 so boxes never extend past the third column, and boxes on the same row must not overlap.
 Return strict JSON:
 {
   "categories": [
@@ -279,8 +279,8 @@ export async function suggestLandscapeCategories(input: {
       name,
       description: (cat.description || "").trim(),
       row: Math.max(1, Math.min(6, Math.trunc(Number(cat.row) || 1))),
-      column: Math.max(1, Math.min(4, Math.trunc(Number(cat.column) || 1))),
-      span: Math.max(1, Math.min(4, Math.trunc(Number(cat.span) || 2))),
+      column: Math.max(1, Math.min(3, Math.trunc(Number(cat.column) || 1))),
+      span: Math.max(1, Math.min(3, Math.trunc(Number(cat.span) || 2))),
       companies,
     });
   }

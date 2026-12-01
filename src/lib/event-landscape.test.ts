@@ -203,3 +203,23 @@ describe("event-landscape helpers", () => {
     expect(afterRemove[1]?.companies).toEqual(["Immuta"]);
   });
 });
+import { packLandscapeGrid } from "./event-landscape";
+describe("packLandscapeGrid", () => {
+  it("re-packs categories that extend past the third column", () => {
+    const out = packLandscapeGrid([
+      { row: 1, column: 1, span: 2 },
+      { row: 1, column: 3, span: 2 },
+      { row: 2, column: 4, span: 1 },
+    ]);
+    for (const c of out) expect(c.column + c.span).toBeLessThanOrEqual(4);
+    expect(out).toEqual([
+      { row: 1, column: 1, span: 2 },
+      { row: 2, column: 1, span: 2 },
+      { row: 2, column: 3, span: 1 },
+    ]);
+  });
+  it("keeps a valid layout unchanged", () => {
+    const cats = [{ row: 1, column: 1, span: 1 }, { row: 1, column: 2, span: 2 }];
+    expect(packLandscapeGrid(cats)).toEqual(cats);
+  });
+});
