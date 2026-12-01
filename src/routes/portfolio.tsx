@@ -153,7 +153,7 @@ function deriveDomainFromSector(sector: string): PortfolioDomain {
     ["ai", "AI"],
     ["analytics", "Data"],
     ["data", "Data"],
-    ["logistics", "Logistics"],
+    ["logistics", "Supply Chain"],
     ["silicon", "Silicon"],
     ["semiconductor", "Silicon"],
     ["chip", "Silicon"],
@@ -165,7 +165,7 @@ function deriveDomainFromSector(sector: string): PortfolioDomain {
     ["saas", "Cloud"],
     ["platform", "Cloud"],
   ];
-  for (const [kw, domain] of map) if (s.includes(kw)) return domain;
+  for (const [kw, domain] of map) if (new RegExp(`\\b${kw}\\b`).test(s)) return domain;
   return "Cloud";
 }
 

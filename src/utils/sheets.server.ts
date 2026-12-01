@@ -4592,19 +4592,22 @@ export async function buildPortfolioCompanies(fresh = false): Promise<PortfolioC
       data: "Data",
       cloud: "Cloud",
       infrastructure: "Cloud",
-      logistics: "Logistics",
+      logistics: "Supply Chain",
       "supply chain": "Supply Chain",
       silicon: "Silicon",
       "developer tools": "Cloud",
     };
     // Check each focus area keyword
+    // Whole-word matching only: substring checks made "supply chain" match "ai".
     const domainLower = rawDomain.toLowerCase();
     let domain: PortfolioDomain = "Cloud";
-    for (const [keyword, mapped] of Object.entries(domainMap)) {
-      if (domainLower.includes(keyword)) {
-        domain = mapped;
-        break;
-      }
+    const exact = domainLower.split(/[,;/|]/).map((t) => t.trim()).find((t) => domainMap[t]);
+    if (exact) {
+      domain = domainMap[exact]!;
+    } else {
+      const keywords = Object.keys(domainMap).sort((a, b) => b.length - a.length);
+      const hit = keywords.find((k) => new RegExp(`\\b${k}\\b`).test(domainLower));
+      if (hit) domain = domainMap[hit]!;
     }
 
     return {
