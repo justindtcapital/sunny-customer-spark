@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Finish PortCo cleanup: four backup tabs; 21 missing IDs repaired; 22 classifications saved (HF0 → Cloud); Treeverse/UnilinQ/Enlightra corrected; all 114 IDs unique and categories canonical; four tabs verified unchanged outside 124 approved cells; signed-in Portfolio checks and full Landscapes sync passed
 - [x] Audit V.I.C. capabilities; enable reviewed bulk domain edits with conflict-safe journaled saves (tests passed; live audit/select/edit/decline verified, no live reclassifications submitted)
 - [x] Dell OCTO: add company field and dashboard checkboxes; seed all assignments including confirmed Distyl, Skan, Singulr and Treeverse matches
 - [x] Signals: exclude exited PortCos from searches and display; verify actual company identity before showing news; test Savant Wealth Management mismatch
