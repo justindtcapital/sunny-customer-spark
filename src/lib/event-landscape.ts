@@ -23,6 +23,20 @@ export interface LandscapeCategoryDraft {
   companies: string[];
 }
 
+export interface LandscapePortcoOption {
+  name: string;
+  urid: string;
+  domain: string;
+  sector: string;
+  summary: string;
+}
+
+export interface LandscapePortcoSuggestion {
+  name: string;
+  reason: string;
+  suggestedCategory?: string;
+}
+
 export interface LumaEventInput {
   name: string;
   start_at: string;
@@ -247,4 +261,95 @@ export function buildEventLandscapePayload(input: {
     .filter((c) => c.name && c.companies.length > 0);
   if (cats.length > 0) payload.categories = cats;
   return payload;
+}
+
+/** Merge portfolio company lists preserving first-seen casing and order without duplicates. */
+export function mergeUniquePortcos(
+  base: ReadonlyArray<string>,
+  additions: ReadonlyArray<string> = [],
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...base, ...additions]) {
+    const name = raw.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+/**
+ * Validate AI-suggested PortCos strictly against the active (non-exited) portfolio catalog,
+ * excluding already-selected companies and normalizing suggested category names.
+ */
+export function sanitizePortcoSuggestions(
+  raw: ReadonlyArray<{ name?: string; reason?: string; suggestedCategory?: string }>,
+  activeCatalog: ReadonlyArray<Pick<LandscapePortcoOption, "name">>,
+  alreadySelected: ReadonlyArray<string>,
+  categoryNames: ReadonlyArray<string> = [],
+  limit = 10,
+): LandscapePortcoSuggestion[] {
+  const activeByLower = new Map<string, string>();
+  for (const item of activeCatalog) {
+    const name = item.name.trim();
+    if (name) activeByLower.set(name.toLowerCase(), name);
+  }
+  const selectedLower = new Set(alreadySelected.map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const categoryByLower = new Map<string, string>();
+  for (const cat of categoryNames) {
+    const clean = cat.trim();
+    if (clean) categoryByLower.set(clean.toLowerCase(), clean);
+  }
+
+  const seen = new Set<string>();
+  const out: LandscapePortcoSuggestion[] = [];
+  for (const item of raw) {
+    const canonical = activeByLower.get((item.name ?? "").trim().toLowerCase());
+    if (!canonical) continue;
+    const key = canonical.toLowerCase();
+    if (selectedLower.has(key) || seen.has(key)) continue;
+    const reason = (item.reason ?? "").replace(/\s+/g, " ").trim();
+    if (!reason) continue;
+    seen.add(key);
+    const matchedCategory = item.suggestedCategory
+      ? categoryByLower.get(item.suggestedCategory.trim().toLowerCase())
+      : undefined;
+    const entry: LandscapePortcoSuggestion = { name: canonical, reason };
+    if (matchedCategory) entry.suggestedCategory = matchedCategory;
+    out.push(entry);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Add a company to a named drafted category (case-insensitive match, deduped). */
+export function addPortcoToCategory(
+  categories: ReadonlyArray<LandscapeCategoryDraft>,
+  company: string,
+  categoryName: string,
+): LandscapeCategoryDraft[] {
+  const cleanCo = company.trim();
+  const targetCat = categoryName.trim().toLowerCase();
+  if (!cleanCo || !targetCat) return [...categories];
+  return categories.map((cat) => {
+    if (cat.name.trim().toLowerCase() !== targetCat) return cat;
+    if (cat.companies.some((c) => c.trim().toLowerCase() === cleanCo.toLowerCase())) return cat;
+    return { ...cat, companies: [...cat.companies, cleanCo] };
+  });
+}
+
+/** Remove a company from all drafted categories (keeping categories intact). */
+export function removePortcoFromCategories(
+  categories: ReadonlyArray<LandscapeCategoryDraft>,
+  company: string,
+): LandscapeCategoryDraft[] {
+  const needle = company.trim().toLowerCase();
+  if (!needle) return [...categories];
+  return categories.map((cat) => ({
+    ...cat,
+    companies: cat.companies.filter((c) => c.trim().toLowerCase() !== needle),
+  }));
 }

@@ -4,7 +4,10 @@ import {
   chunkIds,
   isEmailAllowedForNetworkCheck,
   normalizeEmailList,
+  sanitizePortcoSuggestions,
   type LandscapeCategoryDraft,
+  type LandscapePortcoOption,
+  type LandscapePortcoSuggestion,
   type LandscapePurposeDraft,
   type LandscapeSource,
   type LandscapeStatusEntry,
@@ -13,6 +16,7 @@ import {
 import { eventPeople } from "@/lib/event-people";
 import { eventReferenceNames } from "@/lib/event-cleanup";
 import { callGeminiJSON } from "./gemini.server";
+import { loadLandscapesFeed } from "./landscapes-sync.server";
 import {
   buildContacts,
   buildPortfolioCompanies,
@@ -123,6 +127,34 @@ async function resolvePortcoDetails(namesOrUrids: string[]): Promise<
       summary: (match?.description || "").slice(0, 260),
     };
   });
+}
+
+/** Load active (non-exited) portfolio companies with approved summaries for wizard selection & V.I.C. matching. */
+async function loadActivePortcoCatalog(): Promise<LandscapePortcoOption[]> {
+  try {
+    const { rows } = await loadLandscapesFeed(false);
+    return rows
+      .filter((r) => r.is_active)
+      .map((r) => ({
+        name: r.name,
+        urid: r.crm_urid,
+        domain: r.domain || "",
+        sector: r.focus_area || "",
+        summary: (r.summary || "").slice(0, 240),
+      }));
+  } catch {
+    const companies = await buildPortfolioCompanies().catch(() => []);
+    return companies
+      .map((c) => ({
+        name: c.name.trim(),
+        urid: c.urid || c.id || c.name.trim(),
+        domain: c.domain || "",
+        sector: c.sector || "",
+        summary: (c.description || "").slice(0, 240),
+      }))
+      .filter((c) => Boolean(c.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }
 }
 
 const PURPOSE_SYSTEM = `You are V.I.C., the AI assistant for Dell Technologies Capital (DTC).
@@ -259,6 +291,92 @@ export async function suggestLandscapeCategories(input: {
   return { ok: true, categories: sanitized };
 }
 
+const SUGGEST_PORTCOS_SYSTEM = `You are V.I.C., the AI assistant for Dell Technologies Capital (DTC).
+Review the active DTC portfolio companies and recommend the strongest ADDITIONAL companies to include in this event or campaign landscape.
+Rules:
+- Recommend ONLY companies from the provided "Available Active Portfolio Companies" list, using their EXACT names.
+- Never recommend any company already listed under "Already Included".
+- Rank by real product fit to the event/campaign theme, audience, sectors, and categories (not superficial keyword overlap).
+- Write a crisp 1-sentence reason grounded in what the company actually builds.
+- If categories are provided, optionally set "suggestedCategory" to the exact best-matching category name.
+- Return 5 to 10 high-signal recommendations (or fewer if fewer truly fit).
+Return strict JSON:
+{
+  "suggestions": [
+    { "name": "Exact Company Name", "reason": "One concise sentence on why it fits.", "suggestedCategory": "Optional Exact Category Name" }
+  ]
+}`;
+
+/** Ask V.I.C. to recommend additional active portfolio companies for an event/campaign landscape. */
+export async function suggestAdditionalPortcos(input: {
+  source: LandscapeSource;
+  name: string;
+  purpose: string;
+  approach: string;
+  intention: string;
+  sectors: string[];
+  selectedPortcos: string[];
+  categories?: Array<{ name: string; description?: string }>;
+  focusHint?: string;
+}): Promise<{ ok: true; suggestions: LandscapePortcoSuggestion[] } | { ok: false; error: string }> {
+  const activeCatalog = await loadActivePortcoCatalog();
+  if (!activeCatalog.length) {
+    return { ok: false, error: "Could not load active portfolio companies." };
+  }
+
+  const selectedLower = new Set(input.selectedPortcos.map((p) => p.trim().toLowerCase()).filter(Boolean));
+  const candidates = activeCatalog.filter((c) => !selectedLower.has(c.name.toLowerCase()));
+  if (!candidates.length) {
+    return { ok: true, suggestions: [] };
+  }
+
+  const categoryLines = (input.categories ?? [])
+    .filter((c) => c.name.trim())
+    .map((c) => `- ${c.name.trim()}${c.description?.trim() ? `: ${c.description.trim()}` : ""}`)
+    .join("\n");
+
+  const catalogLines = candidates
+    .map(
+      (c) =>
+        `- ${c.name}${c.domain ? ` [${c.domain}]` : ""}${c.sector ? ` (${c.sector})` : ""}${
+          c.summary ? `: ${c.summary.slice(0, 150)}` : ""
+        }`,
+    )
+    .join("\n");
+
+  const user = [
+    `Type: ${input.source === "event" ? "Event" : "Campaign"}`,
+    `Name: ${input.name}`,
+    input.purpose ? `Purpose: ${input.purpose}` : "",
+    input.intention ? `Intention: ${input.intention}` : "",
+    input.approach ? `Approach: ${input.approach}` : "",
+    input.sectors.length ? `Sectors: ${input.sectors.join(", ")}` : "",
+    input.focusHint?.trim() ? `Additional guidance from team: ${input.focusHint.trim()}` : "",
+    input.selectedPortcos.length ? `Already Included (do NOT suggest these): ${input.selectedPortcos.join(", ")}` : "",
+    categoryLines ? `Existing Landscape Categories:\n${categoryLines}` : "",
+    `Available Active Portfolio Companies (use EXACT names):\n${catalogLines}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const res = await callGeminiJSON<{
+    suggestions?: Array<{ name?: string; reason?: string; suggestedCategory?: string }>;
+  }>(SUGGEST_PORTCOS_SYSTEM, user, 1400);
+
+  if (!res.ok || !res.data) {
+    return { ok: false, error: res.error || "V.I.C. could not suggest portfolio companies." };
+  }
+
+  const suggestions = sanitizePortcoSuggestions(
+    res.data.suggestions ?? [],
+    activeCatalog,
+    input.selectedPortcos,
+    (input.categories ?? []).map((c) => c.name),
+    10,
+  );
+  return { ok: true, suggestions };
+}
+
 /** Create an event via the Luma Public API and resolve its shareable URL. */
 export async function createLumaEvent(
   input: LumaEventInput,
@@ -364,17 +482,20 @@ export async function getLandscapeWizardContext(input: {
   id: string;
   portcos: string[];
 }): Promise<{
-  portcos: Array<{ name: string; urid: string; domain: string; sector: string; summary: string }>;
+  portcos: LandscapePortcoOption[];
+  availablePortcos: LandscapePortcoOption[];
   attendeeCount: number;
   lumaConfigured: boolean;
   secretConfigured: boolean;
 }> {
-  const [portcos, emails] = await Promise.all([
+  const [portcos, availablePortcos, emails] = await Promise.all([
     resolvePortcoDetails(input.portcos),
+    loadActivePortcoCatalog(),
     input.source === "event" ? collectEventAttendeeEmails(input.id) : collectCampaignMemberEmails(input.id),
   ]);
   return {
     portcos: portcos.map(({ name, urid, domain, sector, summary }) => ({ name, urid, domain, sector, summary })),
+    availablePortcos,
     attendeeCount: emails.length,
     lumaConfigured: isLumaConfigured(),
     secretConfigured: landscapesSecret().length >= 16,

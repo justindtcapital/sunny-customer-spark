@@ -773,12 +773,12 @@ function EventDetail({
                           <ExternalLink className="h-3.5 w-3.5 mr-1" /> Open landscape
                         </a>
                       </Button>
-                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenLandscapeWizard(e)}>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenLandscapeWizard({ ...e, ...draft })}>
                         Update
                       </Button>
                     </div>
                   ) : (
-                    <Button size="sm" className="h-7 text-xs shrink-0" onClick={() => onOpenLandscapeWizard(e)}>
+                    <Button size="sm" className="h-7 text-xs shrink-0" onClick={() => onOpenLandscapeWizard({ ...e, ...draft })}>
                       <Globe className="h-3.5 w-3.5 mr-1" /> Create landscape
                     </Button>
                   )}

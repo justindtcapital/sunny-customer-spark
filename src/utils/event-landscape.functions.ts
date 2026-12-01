@@ -107,6 +107,42 @@ export const suggestLandscapeCategoriesFn = createServerFn({ method: "POST" })
     return suggestLandscapeCategories(data);
   });
 
+export const suggestLandscapePortcosFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator(
+    (d: {
+      source: "event" | "campaign";
+      name: string;
+      purpose: string;
+      approach: string;
+      intention: string;
+      sectors: string[];
+      selectedPortcos: string[];
+      categories?: Array<{ name: string; description?: string }>;
+      focusHint?: string;
+    }) =>
+      z
+        .object({
+          source: sourceSchema,
+          name: z.string().min(1).max(300),
+          purpose: z.string().max(2000),
+          approach: z.string().max(2000),
+          intention: z.string().max(2000),
+          sectors: z.array(z.string().max(120)).max(40),
+          selectedPortcos: z.array(z.string().max(200)).max(200),
+          categories: z
+            .array(z.object({ name: z.string().min(1).max(160), description: z.string().max(600).optional() }))
+            .max(25)
+            .optional(),
+          focusHint: z.string().max(400).optional(),
+        })
+        .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { suggestAdditionalPortcos } = await import("./event-landscape.server");
+    return suggestAdditionalPortcos(data);
+  });
+
 export const createLumaEventFn = createServerFn({ method: "POST" })
   .middleware([requireTeamAuth])
   .inputValidator(

@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  addPortcoToCategory,
   buildEventLandscapePayload,
   buildLumaCreateBody,
   buildLumaDescription,
   chunkIds,
   isEmailAllowedForNetworkCheck,
   localDateTimeToIso,
+  mergeUniquePortcos,
   normalizeEmailList,
+  removePortcoFromCategories,
+  sanitizePortcoSuggestions,
 } from "./event-landscape";
 
 describe("event-landscape helpers", () => {
@@ -81,5 +85,59 @@ describe("event-landscape helpers", () => {
     expect(payload.categories).toBeUndefined();
     expect(payload.sectors).toEqual(["AI"]);
     expect(payload.attendee_emails).toEqual(["guest@example.com"]);
+  });
+
+  it("keeps event-tagged PortCos and merges additional picks without duplicates", () => {
+    expect(mergeUniquePortcos(["VAST Data", "Immuta"], ["immuta", "LakeFS", "  "])).toEqual([
+      "VAST Data",
+      "Immuta",
+      "LakeFS",
+    ]);
+  });
+
+  it("sanitizes V.I.C. PortCo suggestions to active non-selected companies and valid categories", () => {
+    const active = [
+      { name: "VAST Data" },
+      { name: "Immuta" },
+      { name: "Maven AGI" },
+      { name: "LakeFS" },
+    ];
+    const result = sanitizePortcoSuggestions(
+      [
+        { name: "VAST Data", reason: "Already tagged on the event", suggestedCategory: "AI Infra" },
+        { name: "Netskope", reason: "Exited company should never be suggested", suggestedCategory: "Security" },
+        { name: "maven agi", reason: "Enterprise customer support AI agent platform", suggestedCategory: "ai apps" },
+        { name: "Maven AGI", reason: "Duplicate suggestion" },
+        { name: "LakeFS", reason: "Data version control for AI pipelines", suggestedCategory: "Made-Up Bucket" },
+        { name: "Immuta", reason: "   " },
+      ],
+      active,
+      ["vast data"],
+      ["AI Infra", "AI Apps"],
+    );
+    expect(result).toEqual([
+      {
+        name: "Maven AGI",
+        reason: "Enterprise customer support AI agent platform",
+        suggestedCategory: "AI Apps",
+      },
+      {
+        name: "LakeFS",
+        reason: "Data version control for AI pipelines",
+      },
+    ]);
+  });
+
+  it("adds and removes PortCos across drafted categories without duplicating", () => {
+    const cats = [
+      { name: "Data & AI", description: "Core data", row: 1, column: 1, span: 2, companies: ["VAST Data"] },
+      { name: "Security", description: "SecOps", row: 1, column: 3, span: 2, companies: ["Immuta"] },
+    ];
+    const afterAdd = addPortcoToCategory(cats, "LakeFS", "data & ai");
+    expect(afterAdd[0]?.companies).toEqual(["VAST Data", "LakeFS"]);
+    expect(addPortcoToCategory(afterAdd, "lakefs", "Data & AI")[0]?.companies).toEqual(["VAST Data", "LakeFS"]);
+    const afterRemove = removePortcoFromCategories(afterAdd, "vast data");
+    expect(afterRemove[0]?.companies).toEqual(["LakeFS"]);
+    expect(afterRemove[1]?.companies).toEqual(["Immuta"]);
   });
 });

@@ -10,7 +10,6 @@ import {
   Globe,
   Loader2,
   Sparkles,
-  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,16 +17,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
+  addPortcoToCategory,
   buildLumaDescription,
   COMMON_TIMEZONES,
   defaultLocalDateRange,
   isOnlineMeetingUrl,
   localDateTimeToIso,
+  mergeUniquePortcos,
+  removePortcoFromCategories,
   type LandscapeCategoryDraft,
+  type LandscapePortcoOption,
+  type LandscapePortcoSuggestion,
   type LandscapeSource,
   type LandscapeStatusEntry,
 } from "@/lib/event-landscape";
@@ -37,8 +40,10 @@ import {
   draftLandscapePurposeFn,
   getLandscapeWizardContextFn,
   suggestLandscapeCategoriesFn,
+  suggestLandscapePortcosFn,
 } from "@/utils/event-landscape.functions";
 import { LandscapeQrCode } from "./LandscapeQrCode";
+import { LandscapePortcoStep } from "./LandscapePortcoStep";
 
 export interface EventLandscapeWizardTarget {
   source: LandscapeSource;
@@ -89,6 +94,7 @@ export function EventLandscapeWizard({
   const getContext = useServerFn(getLandscapeWizardContextFn);
   const draftPurpose = useServerFn(draftLandscapePurposeFn);
   const suggestCategories = useServerFn(suggestLandscapeCategoriesFn);
+  const suggestPortcos = useServerFn(suggestLandscapePortcosFn);
   const createLuma = useServerFn(createLumaEventFn);
   const createLandscape = useServerFn(createEventLandscapeFn);
 
@@ -98,9 +104,13 @@ export function EventLandscapeWizard({
   const [intention, setIntention] = useState("");
   const [draftingPurpose, setDraftingPurpose] = useState(false);
 
-  const [portcoDetails, setPortcoDetails] = useState<
-    Array<{ name: string; urid: string; domain: string; sector: string; summary: string }>
-  >([]);
+  const [taggedPortcos, setTaggedPortcos] = useState<string[]>([]);
+  const [selectedPortcos, setSelectedPortcos] = useState<string[]>([]);
+  const [portcoDetails, setPortcoDetails] = useState<LandscapePortcoOption[]>([]);
+  const [availablePortcos, setAvailablePortcos] = useState<LandscapePortcoOption[]>([]);
+  const [portcoSuggestions, setPortcoSuggestions] = useState<LandscapePortcoSuggestion[]>([]);
+  const [suggestingPortcos, setSuggestingPortcos] = useState(false);
+  const [focusHint, setFocusHint] = useState("");
   const [attendeeCount, setAttendeeCount] = useState(0);
   const [lumaConfigured, setLumaConfigured] = useState(true);
   const [secretConfigured, setSecretConfigured] = useState(true);
@@ -136,6 +146,11 @@ export function EventLandscapeWizard({
     setPurpose("");
     setApproach("");
     setIntention("");
+    const initialPortcos = mergeUniquePortcos(target.portcos);
+    setTaggedPortcos(initialPortcos);
+    setSelectedPortcos(initialPortcos);
+    setPortcoSuggestions([]);
+    setFocusHint("");
     setCategories([]);
     setResult(null);
     setError("");
@@ -143,7 +158,7 @@ export function EventLandscapeWizard({
     const dates = defaultLocalDateRange(target.start, target.end);
     const existingLuma = (target.lumaUrl || target.existing?.luma_url || "").trim();
     const rawLoc = (target.location || "").trim();
-    setSkipLuma(target.source === "campaign" && !existingLuma);
+    setSkipLuma(!existingLuma);
     setLumaName(target.name);
     setStartLocal(dates.startLocal);
     setEndLocal(dates.endLocal);
@@ -162,8 +177,15 @@ export function EventLandscapeWizard({
       .then((ctx) => {
         if (cancelled) return;
         setPortcoDetails(ctx.portcos);
+        setAvailablePortcos(ctx.availablePortcos);
+        if (ctx.portcos.length > 0) {
+          const canonical = mergeUniquePortcos(ctx.portcos.map((p) => p.name));
+          setTaggedPortcos(canonical);
+          setSelectedPortcos((prev) => mergeUniquePortcos(canonical, prev));
+        }
         setAttendeeCount(ctx.attendeeCount);
         setLumaConfigured(ctx.lumaConfigured);
+        if (!existingLuma) setSkipLuma(!ctx.lumaConfigured || target.source === "campaign");
         setSecretConfigured(ctx.secretConfigured);
       })
       .catch(() => undefined)
@@ -227,7 +249,7 @@ export function EventLandscapeWizard({
           source: target.source,
           name: target.name,
           sectors: target.sectors,
-          portcos: target.portcos,
+          portcos: selectedPortcos,
           ...(target.notes ? { notes: target.notes } : {}),
           ...(target.location ? { location: target.location } : {}),
           ...(target.start ? { start: target.start } : {}),
@@ -263,7 +285,7 @@ export function EventLandscapeWizard({
           approach,
           intention,
           sectors: target.sectors,
-          portcos: target.portcos,
+          portcos: selectedPortcos,
         },
       });
       if (!res.ok) {
@@ -276,6 +298,70 @@ export function EventLandscapeWizard({
       toast.error(e instanceof Error ? e.message : "Could not suggest categories");
     } finally {
       setSuggestingCats(false);
+    }
+  }
+
+  async function handleSuggestMorePortcos() {
+    if (!target) return;
+    setSuggestingPortcos(true);
+    setError("");
+    try {
+      const res = await suggestPortcos({
+        data: {
+          source: target.source,
+          name: target.name,
+          purpose,
+          approach,
+          intention,
+          sectors: target.sectors,
+          selectedPortcos,
+          ...(categories.length > 0
+            ? { categories: categories.map((c) => ({ name: c.name, description: c.description })) }
+            : {}),
+          ...(focusHint.trim() ? { focusHint: focusHint.trim() } : {}),
+        },
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setPortcoSuggestions(res.suggestions);
+      if (res.suggestions.length === 0) {
+        toast.info("V.I.C. didn't find additional PortCos to suggest beyond your current list.");
+      } else {
+        toast.success(`V.I.C. found ${res.suggestions.length} active PortCo suggestion${res.suggestions.length === 1 ? "" : "s"}`);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not suggest portfolio companies");
+    } finally {
+      setSuggestingPortcos(false);
+    }
+  }
+
+  function handleTogglePortco(name: string, suggestedCategory?: string) {
+    const key = name.trim().toLowerCase();
+    if (!key) return;
+    const exists = selectedPortcos.some((p) => p.toLowerCase() === key);
+    if (exists) {
+      // Event/campaign-tagged PortCos always stay included.
+      if (taggedPortcos.some((p) => p.toLowerCase() === key)) return;
+      setSelectedPortcos((prev) => prev.filter((p) => p.toLowerCase() !== key));
+      setCategories((prev) => removePortcoFromCategories(prev, name));
+    } else {
+      setSelectedPortcos((prev) => mergeUniquePortcos(prev, [name]));
+      if (suggestedCategory && categories.length > 0) {
+        setCategories((prev) => addPortcoToCategory(prev, name, suggestedCategory));
+      }
+    }
+  }
+
+  function handleManualAddPortcos(addedNames: string[]) {
+    const nextSelected = mergeUniquePortcos(taggedPortcos, addedNames);
+    const nextLower = new Set(nextSelected.map((p) => p.toLowerCase()));
+    const removed = selectedPortcos.filter((p) => !nextLower.has(p.toLowerCase()));
+    setSelectedPortcos(nextSelected);
+    if (removed.length > 0) {
+      setCategories((prev) => removed.reduce((acc, co) => removePortcoFromCategories(acc, co), prev));
     }
   }
 
@@ -337,7 +423,7 @@ export function EventLandscapeWizard({
           ...(lumaLocation.trim() ? { location: lumaLocation.trim() } : target.location ? { location: target.location } : {}),
           ...(finalLuma ? { luma_url: finalLuma } : {}),
           sectors: target.sectors,
-          portcos: target.portcos,
+          portcos: selectedPortcos,
           ...(categories.length > 0 ? { categories } : {}),
         },
       });
@@ -370,12 +456,10 @@ export function EventLandscapeWizard({
       return;
     }
     if (step === "luma") {
-      const needsLuma = isEvent || !skipLuma;
+      const needsLuma = !skipLuma;
       if (needsLuma && !lumaUrl.trim()) {
         return void setError(
-          isEvent
-            ? "Create a Luma event or paste an existing Luma URL before continuing."
-            : "Create a Luma event, paste a Luma URL, or toggle Skip Luma.",
+          "Create a Luma event, paste a Luma URL, or toggle Skip Luma for now.",
         );
       }
       if (lumaUrl.trim() && !/^https?:\/\//i.test(lumaUrl.trim())) {
@@ -483,111 +567,35 @@ export function EventLandscapeWizard({
           )}
 
           {step === "landscape" && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs font-semibold">Portfolio companies to place ({target.portcos.length})</Label>
-                  <span className="text-[11px] text-muted-foreground">
-                    {loadingCtx ? "Checking attendees…" : `${attendeeCount} attendee email${attendeeCount === 1 ? "" : "s"} linked`}
-                  </span>
-                </div>
-                {target.portcos.length === 0 ? (
-                  <p className="text-xs text-muted-foreground rounded-md border border-dashed border-border p-3">
-                    No PortCos are tagged on this {isEvent ? "event" : "campaign"} yet. You can still create the landscape and place companies in the DTC Landscapes Builder.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5 rounded-md border border-border bg-muted/20 p-2.5 max-h-40 overflow-y-auto">
-                    {(portcoDetails.length ? portcoDetails : target.portcos.map((name) => ({ name, domain: "", sector: "" }))).map((p) => (
-                      <Badge key={p.name} variant="secondary" className="text-xs font-normal">
-                        {p.name}
-                        {p.domain && <span className="ml-1 text-[10px] text-muted-foreground">· {p.domain}</span>}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-2 rounded-md border border-border p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">Category layout (optional)</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Leave blank to let DTC Landscapes draft categories, or ask V.I.C. to suggest them now.
-                    </p>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {categories.length > 0 && (
-                      <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setCategories([])}>
-                        Let Landscapes draft
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs"
-                      disabled={suggestingCats || target.portcos.length === 0}
-                      onClick={() => void handleSuggestCategories()}
-                    >
-                      {suggestingCats ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1" />}
-                      {suggestingCats ? "Suggesting…" : "Suggest categories with V.I.C."}
-                    </Button>
-                  </div>
-                </div>
-
-                {categories.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    {categories.map((cat, idx) => (
-                      <div key={idx} className="rounded-md border border-border bg-background p-2.5 space-y-1.5">
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={cat.name}
-                            onChange={(e) =>
-                              setCategories((prev) => prev.map((c, i) => (i === idx ? { ...c, name: e.target.value } : c)))
-                            }
-                            className="h-7 text-xs font-medium"
-                          />
-                          <span className="text-[10px] text-muted-foreground shrink-0">
-                            R{cat.row} C{cat.column} · span {cat.span}
-                          </span>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
-                            aria-label={`Remove ${cat.name}`}
-                            onClick={() => setCategories((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                        <Input
-                          value={cat.description}
-                          onChange={(e) =>
-                            setCategories((prev) => prev.map((c, i) => (i === idx ? { ...c, description: e.target.value } : c)))
-                          }
-                          placeholder="Category description"
-                          className="h-7 text-xs"
-                        />
-                        <div className="flex flex-wrap gap-1">
-                          {cat.companies.map((co) => (
-                            <Badge key={co} variant="outline" className="text-[10px]">{co}</Badge>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <LandscapePortcoStep
+              isEvent={isEvent}
+              taggedPortcos={taggedPortcos}
+              selectedPortcos={selectedPortcos}
+              availablePortcos={availablePortcos}
+              portcoDetails={portcoDetails}
+              attendeeCount={attendeeCount}
+              loadingCtx={loadingCtx}
+              focusHint={focusHint}
+              onFocusHintChange={setFocusHint}
+              suggestions={portcoSuggestions}
+              suggestingPortcos={suggestingPortcos}
+              onSuggestMorePortcos={() => void handleSuggestMorePortcos()}
+              onTogglePortco={handleTogglePortco}
+              onManualAddPortcos={handleManualAddPortcos}
+              categories={categories}
+              onCategoriesChange={setCategories}
+              suggestingCats={suggestingCats}
+              onSuggestCategories={() => void handleSuggestCategories()}
+              onAssignCategory={(co, catName) => setCategories((prev) => addPortcoToCategory(prev, co, catName))}
+            />
           )}
 
           {step === "luma" && (
             <div className="space-y-3">
-              {!isEvent && (
-                <label className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
-                  <span>Skip Luma registration page for this campaign</span>
-                  <Switch checked={skipLuma} onCheckedChange={setSkipLuma} />
-                </label>
-              )}
+              <label className="flex items-center justify-between rounded-md border border-border bg-muted/20 px-3 py-2 text-xs">
+                <span>Skip Luma registration page for now</span>
+                <Switch checked={skipLuma} onCheckedChange={setSkipLuma} />
+              </label>
 
               {!skipLuma && (
                 <>
@@ -732,7 +740,14 @@ export function EventLandscapeWizard({
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Portfolio companies</span>
-                  <span className="font-medium">{target.portcos.length}</span>
+                  <span className="font-medium">
+                    {selectedPortcos.length}
+                    {selectedPortcos.length > taggedPortcos.length && (
+                      <span className="text-muted-foreground font-normal">
+                        {" "}({taggedPortcos.length} tagged + {selectedPortcos.length - taggedPortcos.length} added)
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Attendee emails synced</span>
