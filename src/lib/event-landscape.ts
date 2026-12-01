@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export type LandscapeSource = "event" | "campaign";
 
 /** An existing registration link is optional, but must be a complete HTTPS URL when supplied. */
@@ -228,6 +230,22 @@ export function localDateTimeToIso(localValue: string, timezone: string): string
   }
 }
 
+/** Preserve date-only tracker days as midnight UTC, never the browser/server timezone. */
+export function landscapeDateToIso(value: string, field: "start" | "end"): string {
+  const trimmed = value.trim();
+  let candidate = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(candidate)) {
+    candidate += "T00:00:00Z";
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(candidate)) {
+    // Legacy timezone-free ISO values are also encoded deterministically as UTC.
+    candidate += "Z";
+  }
+  if (!z.string().datetime({ offset: true }).safeParse(candidate).success) {
+    throw new Error(`The ${field === "start" ? "start" : "end"} date is invalid. Check the event or campaign date before creating the landscape.`);
+  }
+  return new Date(candidate).toISOString();
+}
+
 /** Build the POST JSON body for DTC Landscapes /api/public/event-landscape. */
 export function buildEventLandscapePayload(input: {
   source: LandscapeSource;
@@ -256,8 +274,8 @@ export function buildEventLandscapePayload(input: {
     portcos: [...new Set(input.portcos.map((p) => p.trim()).filter(Boolean))],
     attendee_emails: normalizeEmailList(input.attendee_emails),
   };
-  if (input.start?.trim()) payload.start = input.start.trim();
-  if (input.end?.trim()) payload.end = input.end.trim();
+  if (input.start?.trim()) payload.start = landscapeDateToIso(input.start, "start");
+  if (input.end?.trim()) payload.end = landscapeDateToIso(input.end, "end");
   if (input.location?.trim()) payload.location = input.location.trim();
   if (input.luma_url?.trim()) payload.luma_url = input.luma_url.trim();
   const cats = (input.categories ?? [])

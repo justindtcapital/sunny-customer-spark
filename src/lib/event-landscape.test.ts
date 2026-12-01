@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   addPortcoToCategory,
   buildEventLandscapePayload,
@@ -15,6 +16,39 @@ import {
 } from "./event-landscape";
 
 describe("event-landscape helpers", () => {
+  const datedInput = {
+    id: "evt-1", name: "DTC Dinner", purpose: "Connect founders",
+    approach: "Dinner", intention: "Build relationships",
+    sectors: ["AI"], portcos: ["Maven AGI"], attendee_emails: [],
+  };
+
+  it.each(["event", "campaign"] as const)("sends date-only %s dates as valid Landscapes timestamps", (source) => {
+    const payload = buildEventLandscapePayload({
+      ...datedInput, source, start: "2026-12-10", end: "2026-12-11",
+    });
+    expect(payload.start).toBe("2026-12-10T00:00:00.000Z");
+    expect(payload.end).toBe("2026-12-11T00:00:00.000Z");
+    expect(z.object({ start: z.string().datetime(), end: z.string().datetime() }).safeParse(payload).success).toBe(true);
+  });
+
+  it("preserves explicit instants and normalizes timezone-free ISO dates", () => {
+    const payload = buildEventLandscapePayload({
+      ...datedInput, source: "event", start: "2026-12-10T11:00:00-06:00", end: "2026-12-10T20:00",
+    });
+    expect(payload.start).toBe("2026-12-10T17:00:00.000Z");
+    expect(payload.end).toBe("2026-12-10T20:00:00.000Z");
+  });
+
+  it("omits missing dates rather than inventing an event date", () => {
+    const payload = buildEventLandscapePayload({ ...datedInput, source: "campaign", start: " ", end: "" });
+    expect(payload).not.toHaveProperty("start");
+    expect(payload).not.toHaveProperty("end");
+  });
+
+  it.each(["2026-02-30", "not-a-date"])("rejects invalid dates before sending them: %s", (start) => {
+    expect(() => buildEventLandscapePayload({ ...datedInput, source: "event", start })).toThrow("start date is invalid");
+  });
+
   it("allows an existing Luma link or no registration link", () => {
     expect(isValidLandscapeLumaUrl(" https://lu.ma/dtc-dinner ")).toBe(true);
     expect(isValidLandscapeLumaUrl("https://luma.com/dtc-dinner")).toBe(true);
