@@ -574,6 +574,9 @@ export interface ProspectsResult {
   /** The technology name Sumble matched the focus term to. */
   focusResolved?: string;
   companiesScanned?: number;
+  /** Set for paged (Apollo) searches. */
+  page?: number;
+  totalPages?: number;
 }
 
 interface OrgLite {

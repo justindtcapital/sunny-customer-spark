@@ -50,6 +50,8 @@ interface ProspectInput {
   sizes?: string[];
   companyLimit?: number;
   perCompany?: number;
+  /** Apollo results page (1-based). */
+  page?: number;
 }
 
 // Apollo organization_num_employees_ranges expects "min,max" strings.
@@ -87,6 +89,7 @@ async function apolloAttributeSearch(data: ProspectInput): Promise<ProspectsResu
       locations,
       employeeRanges,
       perPage,
+      page: data.page,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
@@ -105,7 +108,7 @@ async function apolloAttributeSearch(data: ProspectInput): Promise<ProspectsResu
     apolloId: p.id,
   }));
   const companies = new Set(prospects.map((p) => p.company.toLowerCase()).filter(Boolean));
-  return { found: true, prospects, focusResolved: "Apollo people search", companiesScanned: companies.size };
+  return { found: true, prospects, focusResolved: "Apollo people search", companiesScanned: companies.size, page: res.page, totalPages: res.totalPages };
 }
 
 // Find people to expand the network. With a focus/industry it uses Sumble

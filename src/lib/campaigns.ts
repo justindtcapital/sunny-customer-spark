@@ -66,6 +66,8 @@ export interface CandidatePerson {
   origin: "network" | "prospect" | "sumble" | "apollo" | "upload";
   /** Set for network/prospect rows that already exist in Venture Pulse. */
   urid?: string;
+  /** Apollo person id for discovery results (masked names make name|company unreliable). */
+  apolloId?: string;
 }
 
 export function personKeyOf(p: { email?: string; name?: string; company?: string }): string {
@@ -436,4 +438,32 @@ export function sortPeopleByName<T extends { name: string }>(people: T[], sort: 
     if (!bn) return -1;
     return an.localeCompare(bn, "en", { sensitivity: "base" }) * dir;
   });
+}
+
+
+// ── Discovery selection (Apollo / Sumble search) ─────────────────────
+/** Stable identity for a search hit: Apollo id when present, else email / name|company. */
+export function discoveryKeyOf(p: CandidatePerson): string {
+  return p.apolloId ? `apollo:${p.apolloId}` : personKeyOf(p);
+}
+
+/** Toggle one person in a selection; never duplicates, never mutates. */
+export function toggleDiscoverySelection(selected: CandidatePerson[], p: CandidatePerson): CandidatePerson[] {
+  const k = discoveryKeyOf(p);
+  return selected.some((x) => discoveryKeyOf(x) === k)
+    ? selected.filter((x) => discoveryKeyOf(x) !== k)
+    : [...selected, p];
+}
+
+/** Add people to a selection, skipping anyone already selected (by id or name|company). */
+export function addToDiscoverySelection(selected: CandidatePerson[], incoming: CandidatePerson[]): CandidatePerson[] {
+  const keys = new Set(selected.map(discoveryKeyOf));
+  const out = [...selected];
+  for (const p of incoming) {
+    const k = discoveryKeyOf(p);
+    if (keys.has(k)) continue;
+    keys.add(k);
+    out.push(p);
+  }
+  return out;
 }
