@@ -21,6 +21,7 @@ import { suggestPeople } from "@/lib/meeting-roster";
 import { CORE_TEAM, teamMemberFor } from "@/lib/user-ownership";
 import { coreAssignee, normalizeAssignedStep } from "@/lib/team-next-steps";
 import { exactPersonCandidates, meetingTitleDefaults, reviewPeopleFromRows, uniqueReviewPerson } from "@/lib/review-tagging";
+import { OPERATIONS_FOLDER } from "@/lib/notes-filing";
 
 const REVIEW_PREFIX = "review:";
 const NOTE_SOURCES = new Set(["granola", "upload", "drive-doc"]);
@@ -446,7 +447,7 @@ export async function reviewNote(input: ReviewNoteInput, step: (name: string) =>
       const { moveDriveFile } = await import("./drive-notes.server");
       let folderId = "";
       if (dest === "network") { folderId = await findOrCreateFolder("Network Updates", kb, kb); filedTo = "Network Updates"; }
-      else if (dest === "operations") { folderId = await findOrCreateFolder("PortCo Operations", kb, kb); filedTo = "PortCo Operations"; }
+      else if (dest === "operations") { folderId = await findOrCreateFolder(OPERATIONS_FOLDER, kb, kb); filedTo = OPERATIONS_FOLDER; }
       else if (dest === "investor" && investor) {
         folderId = await findOrCreateFolder(investor, await findOrCreateFolder("Investor Updates", kb, kb), kb);
         filedTo = `Investor Updates/${investor}`;

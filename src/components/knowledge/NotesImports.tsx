@@ -40,6 +40,7 @@ import { meetingTitleDefaults, reviewCompanyName, reviewCompanyOptions } from "@
 import { MAX_MERGE } from "@/lib/contact-merge";
 import { MergeContactsDialog } from "@/components/crm/MergeContactsDialog";
 import { PeopleFinder } from "./PeopleFinder";
+import { OPERATIONS_FOLDER } from "@/lib/notes-filing";
 
 function Tick({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -532,7 +533,7 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, ca
                 <section className="space-y-1.5">
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">File to</h4>
                   <div className="flex flex-wrap gap-1.5">
-                    {([["portco", "PortCo folder"], ["operations", "PortCo Operations"], ["network", "Network Updates"], ["investor", "Investor Call"]] as const).map(([k, l]) => (
+                    {([["portco", "PortCo folder"], ["operations", OPERATIONS_FOLDER], ["network", "Network Updates"], ["investor", "Investor Call"]] as const).map(([k, l]) => (
                       <Button key={k} size="sm" variant={folder === k ? "default" : "outline"} onClick={() => setFolder(k)}>{l}</Button>
                     ))}
                   </div>

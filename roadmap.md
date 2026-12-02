@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Rename operations filing to PortDev Ops; existing Drive folder renamed, 12 review destinations corrected after backup, unrelated metadata verified unchanged; 7 tests and signed-in filing selection passed.
 - [x] Finish PortCo cleanup: four backup tabs; 21 missing IDs repaired; 22 classifications saved (HF0 → Cloud); Treeverse/UnilinQ/Enlightra corrected; all 114 IDs unique and categories canonical; four tabs verified unchanged outside 124 approved cells; signed-in Portfolio checks and full Landscapes sync passed
 - [x] Audit V.I.C. capabilities; enable reviewed bulk domain edits with conflict-safe journaled saves (tests passed; live audit/select/edit/decline verified, no live reclassifications submitted)
 - [x] Dell OCTO: add company field and dashboard checkboxes; seed all assignments including confirmed Distyl, Skan, Singulr and Treeverse matches
