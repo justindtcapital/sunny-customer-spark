@@ -144,7 +144,6 @@ export function CampaignResults({
         searchPeople(
           members.filter((m) => !onlyUnmarked || !markOf(m.personKey).result),
           nameQ,
-          (m) => `${m.title} ${m.company} ${m.email}`,
         ),
         nameSort,
       ),
@@ -187,6 +186,8 @@ export function CampaignResults({
             onSort={setNameSort}
             shown={rows.length}
             total={members.length}
+            placeholder="Search people by name…"
+            noun="people"
           />
           <div className="divide-y divide-border rounded-md border border-border max-h-[60vh] overflow-auto">
             {rows.map((m) => {
@@ -197,7 +198,7 @@ export function CampaignResults({
                   <div className="font-medium text-foreground">{m.name || m.email}</div>
                   <div className="text-muted-foreground truncate">{[m.title, m.company].filter(Boolean).join(" · ")}</div>
                 </div>
-                <div role="radiogroup" aria-label={`Result for ${m.name}`} className="flex flex-wrap items-center gap-1">
+                <div role="radiogroup" aria-label={`Result for ${m.name || m.email}`} className="flex flex-wrap items-center gap-1">
                   {resultOptionsFor(k.result).map((o) => (
                     <button
                       key={o}
@@ -217,7 +218,18 @@ export function CampaignResults({
               </div>
             );
             })}
-            {rows.length === 0 && <NameListEmpty query={nameQ} onClear={() => setNameQ("")} />}
+            {rows.length === 0 && (
+              nameQ.trim() ? (
+                <NameListEmpty query={nameQ} onClear={() => setNameQ("")} noun="people" />
+              ) : (
+                <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground">
+                  <span>Everyone in this campaign already has a result marked.</span>
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOnlyUnmarked(false)}>
+                    Show everyone
+                  </Button>
+                </div>
+              )
+            )}
           </div>
         </div>
       )}

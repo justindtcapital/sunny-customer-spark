@@ -17,6 +17,15 @@ describe("campaign name search", () => {
   it("matches names partially, ignoring case", () => {
     expect(searchPeople(list, "ada").map((x) => x.name)).toEqual(["Zoe Adams", "ada Lovelace"]);
   });
+  it("filters strictly by name when no extra fields are passed", () => {
+    const members = [
+      p("Ann Lee", { company: "Delta Corp", email: "ann@delta.com", title: "CEO" }),
+      p("Bob Ray", { company: "Acme", email: "bob@acme.com", title: "CTO" }),
+    ];
+    expect(searchPeople(members, "delta")).toEqual([]);
+    expect(searchPeople(members, "ceo")).toEqual([]);
+    expect(searchPeople(members, "ann").map((x) => x.name)).toEqual(["Ann Lee"]);
+  });
   it("returns every name when the query is empty or only spaces", () => {
     expect(searchPeople(list, "")).toHaveLength(4);
     expect(searchPeople(list, "   ")).toHaveLength(4);
@@ -50,5 +59,10 @@ describe("search and sort together", () => {
   });
   it("flips the matched names for Z–A", () => {
     expect(run(list, "a", "za").map((x) => x.name)).toEqual(["Zoe Adams", "Bob Ray", "ada Lovelace"]);
+  });
+  it("returns an empty array without mutating campaign members when no names match", () => {
+    const members = [p("Zoe Adams"), p("Bob Ray")];
+    expect(run(members, "no-such-person", "za")).toEqual([]);
+    expect(members.map((x) => x.name)).toEqual(["Zoe Adams", "Bob Ray"]);
   });
 });

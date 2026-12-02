@@ -72,7 +72,7 @@ export function NameListControls({
         </Button>
       </div>
       <span className="text-[11px] text-muted-foreground">
-        {query ? `${shown} of ${total} ${noun}` : `${total} ${noun}`}
+        {query.trim() || shown !== total ? `${shown} of ${total} ${noun}` : `${total} ${noun}`}
       </span>
     </div>
   );

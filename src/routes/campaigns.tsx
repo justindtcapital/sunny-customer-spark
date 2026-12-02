@@ -348,6 +348,7 @@ function CampaignBuilderPage() {
       )}
       {step === "build" && campaign && (
         <BuildStep
+          key={campaign.id}
           campaign={campaign}
           staged={staged}
           memberKeys={memberKeys}
@@ -360,6 +361,7 @@ function CampaignBuilderPage() {
       )}
       {step === "confirm" && campaign && (
         <ConfirmStep
+          key={campaign.id}
           campaign={campaign}
           staged={staged}
           members={members}
@@ -405,6 +407,7 @@ function CampaignBuilderPage() {
       )}
       {(step === "message" || step === "send") && campaign && (
         <ActionSteps
+          key={campaign.id}
           step={step}
           campaign={campaign}
           members={members}
@@ -422,6 +425,7 @@ function CampaignBuilderPage() {
       )}
       {step === "results" && campaign && (
         <CampaignResults
+          key={campaign.id}
           campaign={campaign}
           members={members}
           loadingMembers={membersQ.isLoading}
@@ -810,6 +814,7 @@ function StartStep({
 
             {existing && (
               <CampaignOverview
+                key={existing.id}
                 campaign={existing}
                 userEmail={userEmail}
                 tagged={untaggedExtra}
@@ -996,7 +1001,7 @@ function CampaignOverview({
   const [removeNew, setRemoveNew] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const shown = useMemo(
-    () => sortPeopleByName(searchPeople(members, search, (m) => `${m.title} ${m.company} ${m.email}`), nameSort),
+    () => sortPeopleByName(searchPeople(members, search), nameSort),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [q.data, tagged, search, nameSort],
   );
@@ -1067,7 +1072,7 @@ function CampaignOverview({
                 onSort={setNameSort}
                 shown={shown.length}
                 total={members.length}
-                placeholder="Search people in this campaign"
+                placeholder="Search people by name…"
                 noun="people"
               />
               <div className="max-h-56 overflow-auto rounded-md border border-border">
@@ -1472,7 +1477,7 @@ function ConfirmStep({
   const [busy, setBusy] = useState(false);
   const [prime, setPrime] = useState("");
   const filtered = useMemo(
-    () => sortPeopleByName(searchPeople(staged, q, (p) => `${p.company} ${p.title} ${p.email}`), nameSort),
+    () => sortPeopleByName(searchPeople(staged, q), nameSort),
     [staged, q, nameSort],
   );
   const newCount = staged.filter((p) => p.origin !== "network" && p.origin !== "prospect").length;
@@ -1513,6 +1518,8 @@ function ConfirmStep({
             onSort={setNameSort}
             shown={filtered.length}
             total={staged.length}
+            placeholder="Search people by name…"
+            noun="people"
           />
           <span className="text-xs text-muted-foreground">
             {staged.length} to add · {members.length} already in campaign
@@ -1540,7 +1547,7 @@ function ConfirmStep({
           people={filtered}
           onRemove={(p) => onStaged(staged.filter((x) => x !== p))}
           badge={(p) => (p.origin === "network" || p.origin === "prospect" ? p.origin : `new · ${p.origin}`)}
-          emptyState={<NameListEmpty query={q} onClear={() => setQ("")} />}
+          emptyState={<NameListEmpty query={q} onClear={() => setQ("")} noun="people" />}
         />
         <p className="text-[11px] text-muted-foreground">
           People already in Network or Prospecting stay exactly as they are; only the campaign is added. New people
@@ -1621,7 +1628,7 @@ function ActionSteps({
   const [nameQ, setNameQ] = useState("");
   const [nameSort, setNameSort] = useState<NameSort>("az");
   const visibleMembers = useMemo(
-    () => sortPeopleByName(searchPeople(members, nameQ, (m) => `${m.title} ${m.company} ${m.email}`), nameSort),
+    () => sortPeopleByName(searchPeople(members, nameQ), nameSort),
     [members, nameQ, nameSort],
   );
 
@@ -1972,8 +1979,10 @@ function ActionSteps({
               onSort={setNameSort}
               shown={visibleMembers.length}
               total={members.length}
+              placeholder="Search people by name…"
+              noun="people"
             />
-            {visibleMembers.length === 0 && <NameListEmpty query={nameQ} onClear={() => setNameQ("")} />}
+            {visibleMembers.length === 0 && <NameListEmpty query={nameQ} onClear={() => setNameQ("")} noun="people" />}
             {visibleMembers.map((m) => {
               const d = draftFor(m);
               return (
@@ -1985,13 +1994,13 @@ function ActionSteps({
                   <div className="mt-2 space-y-1.5">
                     {channel !== "linkedin" && (
                       <>
-                        <Input className="h-8" value={d.subject} onChange={(e) => setDrafts({ ...drafts, [m.personKey]: { ...d, subject: e.target.value } })} />
-                        <Textarea rows={6} value={d.body} onChange={(e) => setDrafts({ ...drafts, [m.personKey]: { ...d, body: e.target.value } })} />
-                        <AppendPortcoListButton preselected={campaign.portcos || []} onAppend={(t) => setDrafts({ ...drafts, [m.personKey]: { ...d, body: appendPortcoList(d.body, t) } })} />
+                        <Input className="h-8" value={d.subject} onChange={(e) => setDrafts((cur) => ({ ...cur, [m.personKey]: { ...d, subject: e.target.value } }))} />
+                        <Textarea rows={6} value={d.body} onChange={(e) => setDrafts((cur) => ({ ...cur, [m.personKey]: { ...d, body: e.target.value } }))} />
+                        <AppendPortcoListButton preselected={campaign.portcos || []} onAppend={(t) => setDrafts((cur) => ({ ...cur, [m.personKey]: { ...d, body: appendPortcoList(d.body, t) } }))} />
                       </>
                     )}
                     {channel !== "email" && (
-                      <Textarea rows={3} value={d.linkedin} onChange={(e) => setDrafts({ ...drafts, [m.personKey]: { ...d, linkedin: e.target.value } })} />
+                      <Textarea rows={3} value={d.linkedin} onChange={(e) => setDrafts((cur) => ({ ...cur, [m.personKey]: { ...d, linkedin: e.target.value } }))} />
                     )}
                   </div>
                 </details>
@@ -2110,9 +2119,11 @@ function ActionSteps({
             onSort={setNameSort}
             shown={visibleMembers.length}
             total={members.length}
+            placeholder="Search people by name…"
             noun="people"
           />
         </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-muted text-muted-foreground">
             <tr>
@@ -2130,6 +2141,7 @@ function ActionSteps({
                 <tr key={m.personKey} className="border-t border-border">
                   <td className="px-2">
                     <Checkbox
+                      aria-label={`Select ${m.name || m.email} for follow-up`}
                       checked={fuPicked.has(m.personKey)}
                       onCheckedChange={(v) =>
                         setFuPicked((prev) => {
@@ -2196,6 +2208,7 @@ function ActionSteps({
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       <div className="rounded-lg border border-border bg-card p-4 flex flex-wrap items-end gap-3">
