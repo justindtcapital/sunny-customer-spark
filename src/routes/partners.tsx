@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import { PARTNER_CATEGORIES, detectPartners, partnerLogoUrl, type Partner, type PartnerCategory } from "@/lib/partners";
 import { personInText } from "@/lib/network-notes";
+import { formatDistanceToNowStrict, format } from "date-fns";
 import { useWorkstreams } from "@/lib/use-workstreams";
 import { isWorkstreamCompleted } from "@/lib/workstream-parse";
 import { loadPartners } from "@/lib/use-partners";
@@ -178,11 +179,11 @@ function MiniStat({ n, label }: { n: number; label: string }) {
 
 function Stat({ n, label, active, onClick }: { n: number; label: string; active?: boolean; onClick?: () => void }) {
   return (
-    <button type="button" onClick={onClick}
-      className={cn("rounded-md border px-3 py-2 text-left transition-colors hover:border-primary/60", active ? "border-primary bg-primary/5" : "border-border")}>
+    <Button type="button" variant="outline" onClick={onClick} aria-pressed={!!active}
+      className={cn("h-auto min-h-16 min-w-0 flex-col items-start gap-0 whitespace-normal px-3 py-2 text-left", active ? "border-primary bg-primary/5" : "border-border")}>
       <div className="text-2xl font-bold leading-none">{n}</div>
       <div className="mt-1 text-[11px] text-muted-foreground">{label}</div>
-    </button>
+    </Button>
   );
 }
 
@@ -210,7 +211,7 @@ function PartnerPane({ name }: { name: string }) {
     return workstreams.filter((w) => detectPartners([w.name, w.dellTargets, w.dellStakeholders, w.nextSteps, w.channel, w.category].join(" "), [p]).length > 0);
   }, [workstreams, d?.partner]);
   const activeWs = ws.filter((w) => !isWorkstreamCompleted(w)).length;
-  const [view, setView] = useState<"contacts" | "workstreams" | "notes" | "emails">("contacts");
+  const [view, setView] = useState<"contacts" | "workstreams" | "activity" | "introductions">("contacts");
   const [onlyWithWs, setOnlyWithWs] = useState(false);
   const contactRows = useMemo(() => (d?.contacts || []).map((c) => {
     const linked = workstreams.filter((w) => w.dellStakeholders && personInText({ name: c.name, email: c.email }, w.dellStakeholders));
@@ -232,7 +233,7 @@ function PartnerPane({ name }: { name: string }) {
           {d?.partner ? <PartnerLogo partner={d.partner} size={44} /> : null}
           <h2 className="text-lg font-semibold">{name}</h2>
         </div>
-        {q.isLoading || !d ? (
+        {q.isError ? <p className="mt-6 text-sm text-destructive">Couldn't load partner details. <Button size="sm" variant="outline" onClick={() => void q.refetch()}>Retry</Button></p> : q.isLoading || !d ? (
           <div className="mt-6 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</div>
         ) : (
           <div className="mt-4 space-y-3">
@@ -244,11 +245,11 @@ function PartnerPane({ name }: { name: string }) {
             {d.partner?.summary ? <p className="text-sm">{d.partner.summary}</p> : <p className="text-xs text-muted-foreground">No summary yet{d.partner?.website ? "" : " — add a website to generate one"}.</p>}
             {d.partner?.notes && <p className="text-sm text-muted-foreground">{d.partner.notes}</p>}
             {d.partner && <PartnerDomains name={d.partner.name} domains={d.partner.domainAliases || []} onSaved={() => void q.refetch()} />}
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
               <Stat n={d.contacts.length} label="Contacts" active={view === "contacts"} onClick={() => setView("contacts")} />
               <Stat n={activeWs} label="Active workstreams" active={view === "workstreams"} onClick={() => setView("workstreams")} />
-              <Stat n={d.activity.filter((a) => a.source === "Note").length} label="Notes" active={view === "notes"} onClick={() => setView("notes")} />
-              <Stat n={d.activity.filter((a) => a.source === "Email").length} label="BD/GTM emails" active={view === "emails"} onClick={() => setView("emails")} />
+              <Stat n={d.activity.length} label="Activity" active={view === "activity"} onClick={() => setView("activity")} />
+              <Stat n={d.introductions.length} label="PortCo introductions" active={view === "introductions"} onClick={() => setView("introductions")} />
             </div>
             {view === "contacts" && <Collapsible title="Key contacts" count={shownContacts.length}>
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -305,14 +306,29 @@ function PartnerPane({ name }: { name: string }) {
                 </ul>
               )}
             </Collapsible>}
-            {(view === "notes" || view === "emails") && <Collapsible title={view === "notes" ? "Notes" : "BD / GTM emails"} count={d.activity.filter((a) => a.source === (view === "notes" ? "Note" : "Email")).length}>
-              {d.activity.filter((a) => a.source === (view === "notes" ? "Note" : "Email")).length === 0 ? <p className="text-xs text-muted-foreground">Nothing tagged yet. Tag {name} when reviewing notes or activity in My Actions.</p> : (
+            {view === "introductions" && <Collapsible title="PortCo introductions" count={d.introductions.length}>
+              {d.introductions.length === 0 ? <p className="text-xs text-muted-foreground">No recorded PortCo introductions yet.</p> : <ul className="divide-y divide-border">
+                {d.introductions.map((intro) => <li key={intro.company} className="py-3 space-y-1">
+                  <div className="flex flex-wrap justify-between gap-1 text-sm">
+                    <span className="font-medium">{intro.company}</span>
+                    <span className="text-xs text-muted-foreground">{intro.firstIntroduced ? `First recorded ${format(new Date(`${intro.firstIntroduced}T12:00:00`), "d MMM yyyy")} · ${formatDistanceToNowStrict(new Date(`${intro.firstIntroduced}T12:00:00`), { addSuffix: true })}` : "Introduction date not recorded"}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{intro.people.length ? `Introduced to ${intro.people.join(", ")}` : "Partner tagged; recipient not recorded"}</p>
+                  <details className="text-xs"><summary className="cursor-pointer text-primary">{intro.evidence.length} source{intro.evidence.length === 1 ? "" : "s"}</summary>
+                    <ul className="mt-1 space-y-1">{intro.evidence.map((e) => <li key={e.id} className="flex gap-2"><span className="text-muted-foreground">{e.date || "Undated"}</span>{e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{e.title}<ExternalLink className="ml-1 inline h-3 w-3" /></a> : <span>{e.title}</span>}</li>)}</ul>
+                  </details>
+                </li>)}
+              </ul>}
+            </Collapsible>}
+            {view === "activity" && <Collapsible title="Activity" count={d.activity.length}>
+              {d.activity.length === 0 ? <p className="text-xs text-muted-foreground">Nothing tagged yet. Tag {name} when reviewing notes or activity in My Actions.</p> : (
                 <ul className="space-y-2">
-                  {d.activity.filter((a) => a.source === (view === "notes" ? "Note" : "Email")).map((a) => (
+                  {d.activity.map((a) => (
                     <li key={a.recordId} className="rounded-md bg-muted/30 p-2 text-sm">
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-muted-foreground">{a.date.slice(0, 10)}</span>
                         <span className="flex-1 truncate font-medium">{a.title}</span>
+                        <Badge variant="outline" className="text-[10px]">{a.source}</Badge>
                         <Badge variant="outline" className="text-[10px]">{a.track}</Badge>
                         {a.url && <a href={a.url} target="_blank" rel="noreferrer" aria-label="Open source"><ExternalLink className="h-3.5 w-3.5 text-primary" /></a>}
                       </div>

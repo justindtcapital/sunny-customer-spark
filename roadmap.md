@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Partners: combined notes/emails as Activity; added read-only PortCo introductions by company, contact and earliest recorded date with source trails; 16 tests and signed-in Trace3 desktop/mobile verified.
 - [x] PortCo investment data: backed up profiles; imported 513 gap-only cells for 96 companies; added original/latest DTC dates and financial fields; phase/year filters and full 114-company export; removed dashboard Asana labels/unplotted lists; database mirror, 46 tests and signed-in desktop/mobile verified.
 - [ ] Investment source-name review: Augment (Logistics) and eyesAtop await user confirmation of matching CRM companies; no uncertain data imported.
 - [x] Rename operations filing to PortDev Ops; existing Drive folder renamed, 12 review destinations corrected after backup, unrelated metadata verified unchanged; 7 tests and signed-in filing selection passed.

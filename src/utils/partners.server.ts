@@ -6,6 +6,7 @@ import { appendSheetRow, appendSheetRows, ensureColumn, ensureTab, fetchSheetTab
 import { SEED_PARTNERS, matchPartner, normalizeCategory, type Partner, type PartnerCategory } from "@/lib/partners";
 import { createRequestState } from "./request-state.server";
 import { linkContactsByDomain, parseDomainList, validateDomainAliases } from "@/lib/company-domains";
+import { partnerIntroductions, reviewLinksPartner, type PartnerIntroduction } from "@/lib/partner-introductions";
 
 const TAB = "Partners";
 const HEADERS = ["Name", "Category", "Website", "Notes", "Aliases", "Created", "Summary", "Location"];
@@ -128,9 +129,13 @@ export async function partnerSummaries(): Promise<{ partners: Partner[]; counts:
   const [partners, { peopleDirectory }] = await Promise.all([listPartners(), import("./notes-inbox.server")]);
   const people = await peopleDirectory();
   const counts: Record<string, number> = {};
+  const contactPartners = new Map<string, string>();
   for (const p of people) {
     const m = partnerFor(p, partners)?.partner;
-    if (m) counts[m.name] = (counts[m.name] || 0) + 1;
+    if (m) {
+      counts[m.name] = (counts[m.name] || 0) + 1;
+      if (p.email) contactPartners.set(p.email.toLowerCase(), m.name);
+    }
   }
   // Reviewed notes/emails tagged to each partner (directly or on a next step).
   const activity: Record<string, number> = {};
@@ -138,24 +143,29 @@ export async function partnerSummaries(): Promise<{ partners: Partner[]; counts:
     const { reviewMap } = await import("./notes-inbox.server");
     for (const rv of (await reviewMap()).values()) {
       if (rv.status === "skipped") continue;
-      const names = new Set([...(rv.partners || []), ...(rv.nextSteps || []).map((x) => (x as { partner?: string }).partner || "")].filter(Boolean));
+      const names = new Set([...(rv.partners || []), ...(rv.nextSteps || []).map((x) => (x as { partner?: string }).partner || ""),
+        ...(rv.contacts || []).map((email) => contactPartners.get(email.toLowerCase()) || "")].filter(Boolean));
       for (const n of names) activity[n] = (activity[n] || 0) + 1;
     }
   } catch { /* review state unavailable */ }
   return { partners, counts, activity };
 }
 
-export async function partnerDetail(name: string): Promise<{ partner: Partner | null; contacts: PartnerContact[]; activity: PartnerActivity[] }> {
+export async function partnerDetail(name: string): Promise<{ partner: Partner | null; contacts: PartnerContact[]; activity: PartnerActivity[]; introductions: PartnerIntroduction[] }> {
   const partners = await listPartners();
   const partner = partners.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) || null;
-  if (!partner) return { partner: null, contacts: [], activity: [] };
+  if (!partner) return { partner: null, contacts: [], activity: [], introductions: [] };
   if (!partner.summary && partner.website) {
     const prof = await describePartner(partner).catch((e) => { console.error("[partners] describe failed:", e); return null; });
     if (prof) Object.assign(partner, prof);
   }
   const { peopleDirectory, reviewMap } = await import("./notes-inbox.server");
-  const { listKnowledgeRecords } = await import("./knowledge.server");
-  const [people, records, reviews] = await Promise.all([peopleDirectory(), listKnowledgeRecords(), reviewMap()]);
+  const { listKnowledgeRecords, listHarvestedActivities } = await import("./knowledge.server");
+  const { buildPortfolioCompanies, fetchSheetTabIfExists } = await import("./sheets.server");
+  const [people, records, reviews, harvested, portfolio, introRows] = await Promise.all([
+    peopleDirectory(), listKnowledgeRecords(), reviewMap(), listHarvestedActivities(),
+    buildPortfolioCompanies(), fetchSheetTabIfExists("PortCos Introduced"),
+  ]);
   // Exclusive assignment across all partners so one person never shows under two.
   const contacts: PartnerContact[] = [];
   for (const p of people) {
@@ -170,7 +180,7 @@ export async function partnerDetail(name: string): Promise<{ partner: Partner | 
     if (!rv || rv.status === "skipped") continue;
     const tagged = (rv.partners || []).some((x) => x.toLowerCase() === key);
     const steps = (rv.nextSteps || []).filter((s) => (s as { partner?: string }).partner?.toLowerCase() === key);
-    if (!tagged && !steps.length) continue;
+    if (!tagged && !steps.length && !reviewLinksPartner(rv, name, contacts)) continue;
     activity.push({
       recordId: r.recordId, date: r.date, title: r.title, summary: r.summary,
       track: rv.track || (rv.activityTracks || []).join(" / ") || (r.sourceType.startsWith("gmail-") ? "Email" : "Note"),
@@ -180,7 +190,9 @@ export async function partnerDetail(name: string): Promise<{ partner: Partner | 
     });
   }
   activity.sort((a, b) => b.date.localeCompare(a.date));
-  return { partner, contacts, activity };
+  const introductions = partnerIntroductions({ name: partner.name, contacts: people.filter((p) => partnerFor(p, partners)?.partner.name === partner.name),
+    companyNames: portfolio.map((p) => p.name), introRows, records, reviews, activities: harvested });
+  return { partner, contacts, activity, introductions };
 }
 
 /** Read the partner's homepage once and save a short summary + HQ location to the sheet. */
