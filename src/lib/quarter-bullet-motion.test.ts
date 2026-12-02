@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { matchesQuarterMotion, quarterBulletMotion } from "./quarter-bullet-motion";
+import { editQuarterBulletText, matchesQuarterMotion, quarterBulletMotion, quarterBulletText, toggleQuarterBulletMotion } from "./quarter-bullet-motion";
+import { sanitizeQuarterBullets } from "./dell-leverage";
 
 const rows = [
   { company: "Skan", motion: "Sell-In" as const, name: "Process mining", bu: "Dell - IT" },
@@ -9,6 +10,35 @@ const rows = [
 ];
 
 describe("quarterly bullet motion", () => {
+  it("alternates a purple Sell-In bullet to orange Sell-With and back without changing its text", () => {
+    const original = "G2RL — expansion";
+    const orange = toggleQuarterBulletMotion(original, rows);
+    expect(quarterBulletMotion(orange, rows)).toBe("Sell-With");
+    const purple = toggleQuarterBulletMotion(orange, rows);
+    expect(quarterBulletMotion(purple, rows)).toBe("Sell-In");
+    expect(quarterBulletText(orange)).toBe(original);
+    expect(quarterBulletText(purple)).toBe(original);
+  });
+  it("alternates an orange Sell-With bullet to purple Sell-In", () => {
+    expect(quarterBulletMotion(toggleQuarterBulletMotion("Cymulate — update", rows), rows)).toBe("Sell-In");
+  });
+  it("starts an unclassified bullet with purple Sell-In", () => {
+    expect(quarterBulletMotion(toggleQuarterBulletMotion("Unknown — update", rows), rows)).toBe("Sell-In");
+  });
+  it("keeps a manual choice through save sanitization and applies it before automatic evidence and filtering", () => {
+    const [saved] = sanitizeQuarterBullets([toggleQuarterBulletMotion("Skan — Sell-In expansion", rows)], 12);
+    if (!saved) throw new Error("Expected the saved bullet");
+    expect(saved).toBe("[Sell-With] Skan — Sell-In expansion");
+    expect(quarterBulletMotion(saved, rows)).toBe("Sell-With");
+    expect(matchesQuarterMotion(quarterBulletMotion(saved, rows), "Sell-With")).toBe(true);
+    expect(matchesQuarterMotion(quarterBulletMotion(saved, rows), "Sell-In")).toBe(false);
+  });
+  it("preserves the manual motion when its bullet text is edited", () => {
+    const edited = editQuarterBulletText("[Sell-With] G2RL — expansion", "G2RL — renewal");
+    expect(edited).toBe("[Sell-With] G2RL — renewal");
+    expect(quarterBulletMotion(edited, rows)).toBe("Sell-With");
+    expect(editQuarterBulletText("Original", "Updated")).toBe("Updated");
+  });
   it("shows only Sell-In bullets and financial groups when Sell-In is selected", () => {
     expect(rows.filter((r) => matchesQuarterMotion(r.motion, "Sell-In")).map((r) => r.name)).toEqual(["Process mining", "Deployment"]);
     expect(matchesQuarterMotion(quarterBulletMotion("Cymulate — managed security update", rows), "Sell-In")).toBe(false);

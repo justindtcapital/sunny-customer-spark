@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Loader2, Pencil, Sparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
   formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, type QuarterKind, type DellRow, type DellFilter,
@@ -21,7 +21,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { canonicalOwnerName } from "@/lib/user-ownership";
-import { matchesQuarterMotion, quarterBulletMotion } from "@/lib/quarter-bullet-motion";
+import { editQuarterBulletText, matchesQuarterMotion, quarterBulletMotion, quarterBulletText, toggleQuarterBulletMotion } from "@/lib/quarter-bullet-motion";
 import type { FinancialCompany } from "@/lib/dell-financial";
 import { DellFinancialReview } from "./DellFinancialReview";
 
@@ -63,12 +63,44 @@ function BulletGroup({ label, tone, items, empty, muted, rows, motion }: {
           return <li key={item} title={motion ?? undefined} className={cn("marker:text-base",
             motion === "Sell-In" && "marker:text-[var(--motion-sell-in)]",
             motion === "Sell-With" && "marker:text-[var(--motion-sell-with)]",
-          )}>{item}</li>;
+          )}>{quarterBulletText(item)}</li>;
         })}
       </ul>
     ) : (
       <p className="mt-1 text-xs text-muted-foreground">{items.length ? "No bullets for this selection." : empty}</p>
     )}
+  </div>;
+}
+
+function BulletEditor({ items, onChange, rows, label, placeholder, disabled }: {
+  items: string[]; onChange: (items: string[]) => void; rows: DellRow[];
+  label: string; placeholder: string; disabled: boolean;
+}) {
+  const replace = (index: number, value: string) => onChange(items.map((item, i) => i === index ? value : item));
+  return <div className="space-y-1.5">
+    {items.map((item, index) => {
+      const bulletMotion = quarterBulletMotion(item, rows);
+      const next = bulletMotion === "Sell-In" ? "Sell-With" : "Sell-In";
+      return <div key={index} className="flex items-start gap-1">
+        <Tooltip><TooltipTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" disabled={disabled}
+            aria-label={`${label} bullet ${index + 1}: ${bulletMotion ?? "Unclassified"}. Change to ${next}`}
+            className="mt-1 h-7 w-7 shrink-0"
+            onClick={() => replace(index, toggleQuarterBulletMotion(item, rows))}>
+            <span aria-hidden="true" className={cn("h-2 w-2 rounded-full bg-current", bulletMotion === "Sell-In" ? "text-[var(--motion-sell-in)]" : bulletMotion === "Sell-With" ? "text-[var(--motion-sell-with)]" : "text-muted-foreground")} />
+          </Button>
+        </TooltipTrigger><TooltipContent>{bulletMotion ?? "Unclassified"} → {next}</TooltipContent></Tooltip>
+        <Textarea aria-label={`${label} bullet ${index + 1}`} value={quarterBulletText(item)} disabled={disabled}
+          onChange={(e) => replace(index, editQuarterBulletText(item, e.target.value))}
+          rows={2} className="min-w-0 flex-1 text-xs" placeholder={placeholder} />
+        <Button type="button" variant="ghost" size="icon" disabled={disabled} className="mt-1 h-7 w-7 shrink-0 text-muted-foreground"
+          aria-label={`Remove ${label} bullet ${index + 1}`} onClick={() => onChange(items.filter((_, i) => i !== index))}>
+          <X className="h-3 w-3" />
+        </Button>
+      </div>;
+    })}
+    <Button type="button" variant="ghost" size="sm" disabled={disabled} className="h-7 gap-1 text-xs text-muted-foreground"
+      aria-label={`Add ${label} bullet`} onClick={() => onChange([...items, ""])}><Plus className="h-3 w-3" />Add bullet</Button>
   </div>;
 }
 
@@ -85,8 +117,8 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
 
   const [draft, setDraft] = useState<{ primary: string[]; concerning: string[] } | null>(null);
   const [editing, setEditing] = useState(false);
-  const [primaryText, setPrimaryText] = useState("");
-  const [concernText, setConcernText] = useState("");
+  const [primaryItems, setPrimaryItems] = useState<string[]>([]);
+  const [concernItems, setConcernItems] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [drafting, setDrafting] = useState(false);
 
@@ -94,8 +126,8 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
   useEffect(() => { setDraft(null); setEditing(false); }, [quarter]);
 
   const openEdit = (p: string[], c: string[]) => {
-    setPrimaryText(p.join("\n"));
-    setConcernText(c.join("\n"));
+    setPrimaryItems([...p]);
+    setConcernItems([...c]);
     setEditing(true);
   };
 
@@ -111,8 +143,8 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
         return;
       }
       if (editing) {
-        setPrimaryText(primary.join("\n"));
-        setConcernText(concerning.join("\n"));
+        setPrimaryItems(primary);
+        setConcernItems(concerning);
       } else {
         setDraft({ primary, concerning });
       }
@@ -167,22 +199,22 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
     {editing ? (
       <div className="mt-3 space-y-3">
         <div>
-          <label className={cn("mb-1 block text-[11px] font-semibold uppercase tracking-wide", meta.primaryTone)} htmlFor={`${kind}-primary`}>
+          <p className={cn("mb-1 block text-[11px] font-semibold uppercase tracking-wide", meta.primaryTone)}>
             {meta.primaryLabel}
-          </label>
-          <Textarea id={`${kind}-primary`} value={primaryText} onChange={(e) => setPrimaryText(e.target.value)}
-            rows={4} className="text-xs" placeholder={meta.primaryPlaceholder} />
+          </p>
+          <BulletEditor items={primaryItems} onChange={setPrimaryItems} rows={rows} label={`${meta.title} ${meta.primaryLabel}`}
+            disabled={saving || drafting} placeholder={meta.primaryPlaceholder} />
         </div>
         <div>
-          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-hot-foreground" htmlFor={`${kind}-concern`}>
+          <p className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-hot-foreground">
             Concerns/asks
-          </label>
-          <Textarea id={`${kind}-concern`} value={concernText} onChange={(e) => setConcernText(e.target.value)}
-            rows={3} className="text-xs" placeholder={meta.concernPlaceholder} />
+          </p>
+          <BulletEditor items={concernItems} onChange={setConcernItems} rows={rows} label={`${meta.title} Concerns/asks`}
+            disabled={saving || drafting} placeholder={meta.concernPlaceholder} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" className="h-7 px-2.5 text-xs" disabled={saving || drafting}
-            onClick={() => void saveBullets(parseAsks(primaryText), parseAsks(concernText))}>
+            onClick={() => void saveBullets(primaryItems.flatMap((item) => parseAsks(quarterBulletText(item)).map((text) => editQuarterBulletText(item, text))), concernItems.flatMap((item) => parseAsks(quarterBulletText(item)).map((text) => editQuarterBulletText(item, text))))}>
             {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}Save
           </Button>
           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={saving || drafting} onClick={() => setEditing(false)}>Cancel</Button>
