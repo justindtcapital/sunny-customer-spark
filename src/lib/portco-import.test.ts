@@ -1,10 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { normalizeInvestor, normalizeOwner, normalizeStatuses, splitFields, mergeVpWins, matchDellTargets, PROFILE_FIELDS, resolveAsanaCompany, resolveDellStakeholder } from "./portco-import";
+import { LEAD_INVESTORS, normalizeInvestor, normalizeOwner, normalizeStatuses, splitFields, mergeVpWins, matchDellTargets, PROFILE_FIELDS, resolveAsanaCompany, resolveDellStakeholder } from "./portco-import";
 
 describe("portco import", () => {
   it("lead investor snaps to the fixed list", () => {
     expect(normalizeInvestor("Scott ")).toEqual({ value: "Scott", known: true });
+    expect(normalizeInvestor("nina")).toEqual({ value: "Nina", known: true });
+    expect(normalizeInvestor("Bevan ")).toEqual({ value: "Bevan", known: true });
+    expect(normalizeInvestor("Omri").known).toBe(false);
     expect(normalizeInvestor("Bob").known).toBe(false);
+    expect(new Set(LEAD_INVESTORS).size).toBe(LEAD_INVESTORS.length);
+    expect([...LEAD_INVESTORS]).toEqual([...LEAD_INVESTORS].sort((a, b) => a.localeCompare(b)));
   });
   it("owners must be on the team", () => {
     expect(normalizeOwner("Julia Beech").onTeam).toBe(true);

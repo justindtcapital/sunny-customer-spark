@@ -4,7 +4,20 @@
  */
 import { teamMemberFor } from "./user-ownership";
 
-export const LEAD_INVESTORS = ["Scott", "Deepak", "Gregg", "Raman", "Daniel", "Omri", "Yair", "Radhika", "Chris", "Barrel", "Elana"] as const;
+export const LEAD_INVESTORS = [
+  "Barrel",
+  "Bevan",
+  "Chris",
+  "Daniel",
+  "Deepak",
+  "Elana",
+  "Gregg",
+  "Nina",
+  "Radhika",
+  "Raman",
+  "Scott",
+  "Yair",
+] as const;
 
 export const PROFILE_FIELDS = [
   "DTC Priority", "DTC Investment ($M)", "DTC Ownership", "Lead Investor", "Company Stage",
