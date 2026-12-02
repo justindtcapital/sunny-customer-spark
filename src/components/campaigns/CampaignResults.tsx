@@ -153,7 +153,8 @@ export function CampaignResults({
   );
   const loading = loadingMembers || resultsQ.isLoading;
   const attendingCount = counts.confirmed || 0;
-  const summary: CampaignResult[] = counts["follow-up"] ? [...RESULT_OPTIONS, "follow-up"] : RESULT_OPTIONS;
+  const legacySummary: CampaignResult[] = (["interested", "follow-up"] as CampaignResult[]).filter((o) => (counts[o] || 0) > 0);
+  const summary: CampaignResult[] = [...RESULT_OPTIONS, ...legacySummary];
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3">
@@ -196,7 +197,7 @@ export function CampaignResults({
                   <div className="font-medium text-foreground">{m.name || m.email}</div>
                   <div className="text-muted-foreground truncate">{[m.title, m.company].filter(Boolean).join(" · ")}</div>
                 </div>
-                <div role="radiogroup" aria-label={`Result for ${m.name}`} className="flex flex-wrap gap-1">
+                <div role="radiogroup" aria-label={`Result for ${m.name}`} className="flex flex-wrap items-center gap-1">
                   {resultOptionsFor(k.result).map((o) => (
                     <button
                       key={o}
@@ -205,7 +206,7 @@ export function CampaignResults({
                       aria-checked={k.result === o}
                       disabled={!editable}
                       onClick={() => setMark(m.personKey, { result: k.result === o ? "" : o })}
-                      className={`rounded-full border px-2 py-0.5 text-[11px] disabled:cursor-default ${
+                      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] disabled:cursor-default ${
                         k.result === o ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-muted/50"
                       }`}
                     >

@@ -42,18 +42,35 @@ export function ownerInitials(owner: string): string {
   return n ? initialsOf(n) : "";
 }
 
-/** "attending" and "follow-up" are legacy values kept so earlier saved marks still read. */
-export const CAMPAIGN_RESULTS = ["interested", "confirmed", "declined", "no-reply", "attending", "follow-up"] as const;
+/** "attending", "interested" and "follow-up" are legacy values kept so earlier saved marks still read. */
+export const CAMPAIGN_RESULTS = [
+  "message-sent",
+  "no-reply",
+  "declined",
+  "followed-up",
+  "confirmed",
+  "interested",
+  "attending",
+  "follow-up",
+] as const;
 export type CampaignResult = (typeof CAMPAIGN_RESULTS)[number];
 
-/** The four results the owner picks from, on every campaign type. */
-export const RESULT_OPTIONS: CampaignResult[] = ["interested", "confirmed", "declined", "no-reply"];
+/** The five results the owner picks from, in exact left-to-right order, on every campaign type. */
+export const RESULT_OPTIONS: CampaignResult[] = [
+  "message-sent",
+  "no-reply",
+  "declined",
+  "followed-up",
+  "confirmed",
+];
 
 export const RESULT_LABEL: Record<CampaignResult, string> = {
-  interested: "Interested",
-  confirmed: "Confirmed",
-  declined: "Declined",
+  "message-sent": "Message sent",
   "no-reply": "No reply",
+  declined: "Declined",
+  "followed-up": "Followed up",
+  confirmed: "Confirmed",
+  interested: "Interested",
   attending: "Confirmed",
   "follow-up": "Follow up",
 };
@@ -66,9 +83,9 @@ export function normalizeResult(r: CampaignResult | ""): CampaignResult | "" {
 /** Confirmed people (incl. legacy Attending) are registered to the event when an event campaign closes. */
 export const isConfirmedResult = (r: string | undefined) => r === "confirmed" || r === "attending";
 
-/** Choices shown on one person's row: the four options, plus a legacy Follow up mark so it isn't hidden. */
+/** Choices shown on one person's row: the five options in order, plus a legacy mark so it isn't hidden. */
 export function resultOptionsFor(current: CampaignResult | ""): CampaignResult[] {
-  return current === "follow-up" ? [...RESULT_OPTIONS, "follow-up"] : RESULT_OPTIONS;
+  return current === "interested" || current === "follow-up" ? [...RESULT_OPTIONS, current] : RESULT_OPTIONS;
 }
 
 export interface ResultRow {
@@ -93,7 +110,17 @@ export function latestResults(rows: ResultRow[]): Map<string, ResultRow> {
 }
 
 export function resultCounts(keys: string[], results: Map<string, ResultRow>, campaignId: string) {
-  const c: Record<CampaignResult | "unmarked", number> = { interested: 0, confirmed: 0, declined: 0, "no-reply": 0, attending: 0, "follow-up": 0, unmarked: 0 };
+  const c: Record<CampaignResult | "unmarked", number> = {
+    "message-sent": 0,
+    "no-reply": 0,
+    declined: 0,
+    "followed-up": 0,
+    confirmed: 0,
+    interested: 0,
+    attending: 0,
+    "follow-up": 0,
+    unmarked: 0,
+  };
   for (const k of keys) {
     const r = normalizeResult(results.get(`${campaignId}|${k.toLowerCase()}`)?.result || "");
     c[r || "unmarked"]++;

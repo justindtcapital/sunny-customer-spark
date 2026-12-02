@@ -617,7 +617,7 @@ export const finishCampaign = createServerFn({ method: "POST" })
 
 // ── Results (step 6) and closing ─────────────────────────────
 
-const resultEnum = z.enum(["interested", "confirmed", "declined", "no-reply", "attending", "follow-up", ""]);
+const resultEnum = z.enum(["message-sent", "no-reply", "declined", "followed-up", "confirmed", "interested", "attending", "follow-up", ""]);
 
 export const fetchCampaignResults = createServerFn({ method: "POST" })
   .inputValidator((d: { campaignId: string }) => z.object({ campaignId: z.string().min(1) }).parse(d))

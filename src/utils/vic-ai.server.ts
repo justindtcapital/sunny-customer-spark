@@ -210,7 +210,7 @@ export function vicTools(opts: { teamEmail: string; kbFolderIds: string[] }) {
       description: "Read-only: full details of one Campaign (pass campaignId from searchCampaigns) — purpose, owner, linked events/PortCos, email template, result/sent counts, and every person in the campaign (name, title, company, email, kind, sent date, result, follow-up). Filter by result or sent if asked; use offset to page when truncated.",
       inputSchema: z.object({
         campaignId: z.string().min(1),
-        result: z.enum(["All", "Interested", "Confirmed", "Declined", "No reply", "Follow up", "Unmarked"]).default("All"),
+        result: z.enum(["All", "Message sent", "No reply", "Declined", "Followed up", "Confirmed", "Interested", "Follow up", "Unmarked"]).default("All"),
         sent: z.enum(["All", "Sent", "Not sent"]).default("All"),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(500).default(300),

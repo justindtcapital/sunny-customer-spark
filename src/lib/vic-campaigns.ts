@@ -9,7 +9,16 @@ import {
   type ResultRow,
 } from "@/lib/campaign-results";
 
-export type VicCampaignResultFilter = "All" | "Interested" | "Confirmed" | "Declined" | "No reply" | "Follow up" | "Unmarked";
+export type VicCampaignResultFilter =
+  | "All"
+  | "Message sent"
+  | "No reply"
+  | "Declined"
+  | "Followed up"
+  | "Confirmed"
+  | "Interested"
+  | "Follow up"
+  | "Unmarked";
 export type VicCampaignSentFilter = "All" | "Sent" | "Not sent";
 
 export interface VicCampaignMemberRow {
@@ -52,10 +61,11 @@ export function vicCampaignDetails(
 ) {
   const latest = latestResults(results);
   const resultCounts: Record<string, number> = {
-    Interested: 0,
-    Confirmed: 0,
-    Declined: 0,
+    "Message sent": 0,
     "No reply": 0,
+    Declined: 0,
+    "Followed up": 0,
+    Confirmed: 0,
     Unmarked: 0,
   };
   let sentCount = 0;

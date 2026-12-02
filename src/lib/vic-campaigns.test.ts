@@ -60,7 +60,7 @@ describe("vic-campaigns", () => {
       total: 3,
       sent: 2,
       unsent: 1,
-      results: { Interested: 0, Confirmed: 1, Declined: 1, "No reply": 0, Unmarked: 1 },
+      results: { "Message sent": 0, "No reply": 0, Declined: 1, "Followed up": 0, Confirmed: 1, Unmarked: 1 },
     });
     expect(d.people.map((p) => [p.name, p.result, p.kind])).toEqual([
       ["Ann Lee", "Confirmed", "Network"],

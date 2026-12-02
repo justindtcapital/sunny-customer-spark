@@ -26,16 +26,37 @@ describe("campaign results", () => {
     expect(m.get("c|a@x.com")?.result).toBe("attending");
     expect(resultCounts(["a@x.com", "b@x.com"], m, "c")).toMatchObject({ confirmed: 1, attending: 0, unmarked: 1 });
   });
-  it("the four results are Interested, Confirmed, Declined, No reply — no Follow up", () => {
-    expect(RESULT_OPTIONS.map((o) => RESULT_LABEL[o])).toEqual(["Interested", "Confirmed", "Declined", "No reply"]);
+  it("the five results are Message sent, No reply, Declined, Followed up, Confirmed in exact order", () => {
+    expect(RESULT_OPTIONS).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed"]);
+    expect(RESULT_OPTIONS.map((o) => RESULT_LABEL[o])).toEqual([
+      "Message sent",
+      "No reply",
+      "Declined",
+      "Followed up",
+      "Confirmed",
+    ]);
   });
-  it("an earlier Follow up mark still shows on its row", () => {
-    expect(resultOptionsFor("follow-up")).toContain("follow-up");
-    expect(resultOptionsFor("interested")).not.toContain("follow-up");
+  it("resultOptionsFor keeps exact order and appends legacy marks only on rows that still have them", () => {
+    expect(resultOptionsFor("")).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed"]);
+    expect(resultOptionsFor("message-sent")).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed"]);
+    expect(resultOptionsFor("followed-up")).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed"]);
+    expect(resultOptionsFor("follow-up")).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed", "follow-up"]);
+    expect(resultOptionsFor("interested")).toEqual(["message-sent", "no-reply", "declined", "followed-up", "confirmed", "interested"]);
+  });
+  it("counts Message sent and Followed up alongside other statuses", () => {
+    const m = latestResults([
+      { campaignId: "c", personKey: "a@x.com", result: "message-sent", followUpOwner: "", followUpDue: "", by: "", at: "2026-01-01" },
+      { campaignId: "c", personKey: "b@x.com", result: "followed-up", followUpOwner: "", followUpDue: "", by: "", at: "2026-01-01" },
+    ]);
+    expect(resultCounts(["a@x.com", "b@x.com", "c@x.com"], m, "c")).toMatchObject({
+      "message-sent": 1,
+      "followed-up": 1,
+      unmarked: 1,
+    });
   });
   it("Confirmed (and earlier Attending) people are the ones registered to the event", () => {
-    expect(["confirmed", "attending", "interested", "declined", "no-reply", "follow-up"].map(isConfirmedResult))
-      .toEqual([true, true, false, false, false, false]);
+    expect(["confirmed", "attending", "message-sent", "no-reply", "declined", "followed-up", "interested", "follow-up"].map(isConfirmedResult))
+      .toEqual([true, true, false, false, false, false, false, false]);
   });
   it("registering skips people already on the event by email or full name", () => {
     const out = attendeesToRegister(

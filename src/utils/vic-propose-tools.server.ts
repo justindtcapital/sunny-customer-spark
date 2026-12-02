@@ -175,13 +175,13 @@ export function vicProposeTools(opts: { teamEmail: string }) {
       },
     }),
     proposeCampaignResults: tool({
-      description: "PROPOSE recording outreach responses (interested, confirmed, declined, no-reply) for people in a Campaign. Look up the campaign and its members with getCampaignDetails first.",
+      description: "PROPOSE recording outreach responses (message-sent, no-reply, declined, followed-up, confirmed) for people in a Campaign. Look up the campaign and its members with getCampaignDetails first.",
       inputSchema: z.object({
         campaignId: z.string().min(1),
         marks: z.array(z.object({
           email: z.string().default(""),
           name: z.string().min(1),
-          result: z.enum(["interested", "confirmed", "declined", "no-reply"]),
+          result: z.enum(["message-sent", "no-reply", "declined", "followed-up", "confirmed"]),
           followUpDue: z.string().default(""),
           followUpOwner: z.string().default(""),
         })).min(1).max(100),
