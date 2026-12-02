@@ -27,7 +27,7 @@ import {
 import { callGeminiJSON } from "./gemini.server";
 import { enrichPerson } from "./apollo.server";
 import { uploadDriveFile } from "./drive.server";
-import { personKeyOf, type CampaignMember, type CandidatePerson } from "@/lib/campaigns";
+import { memberKeyForCandidate, type CampaignMember, type CandidatePerson } from "@/lib/campaigns";
 import { statusAfterAddingPeople } from "@/lib/campaign-results";
 import { targetKeyOf } from "@/lib/types";
 
@@ -130,6 +130,7 @@ const candidate = z.object({
   sector: z.string().max(200).optional(),
   origin: z.enum(["network", "prospect", "sumble", "apollo", "upload"]),
   urid: z.string().optional(),
+  apolloId: z.string().max(100).optional(),
 });
 
 const SOURCE_BY_ORIGIN: Record<string, string> = {
@@ -185,7 +186,7 @@ export const addCampaignMembers = createServerFn({ method: "POST" })
     const newProspects: TargetRowInput[] = [];
     let skipped = 0;
     for (const p of data.people) {
-      const key = personKeyOf(p);
+      const key = memberKeyForCandidate(p);
       const nameKey = targetKeyOf({ name: p.name, company: p.company });
       if (memberKeys.has(key)) {
         skipped++;

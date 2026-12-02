@@ -74,6 +74,27 @@ export function personKeyOf(p: { email?: string; name?: string; company?: string
   return targetKeyOf(p);
 }
 
+const isMaskedApollo = (p: CandidatePerson): boolean =>
+  Boolean(p.apolloId && !p.email.trim() && p.name.includes("*"));
+
+/** All identity keys for a candidate without colliding distinct masked Apollo contacts. */
+export function candidateMatchKeys(p: CandidatePerson): string[] {
+  const keys = [discoveryKeyOf(p)];
+  if (p.email.trim()) keys.push(personKeyOf({ email: p.email }));
+  if (!isMaskedApollo(p)) keys.push(personKeyOf(p));
+  return [...new Set(keys.filter(Boolean))];
+}
+
+/** Stable campaign member key: keeps distinct masked Apollo contacts separate. */
+export function memberKeyForCandidate(p: CandidatePerson): string {
+  return isMaskedApollo(p) ? discoveryKeyOf(p) : personKeyOf(p);
+}
+
+/** True when a candidate already matches a staged or saved campaign member key. */
+export function isAlreadyInCampaign(p: CandidatePerson, skipKeys: Set<string>): boolean {
+  return candidateMatchKeys(p).some((k) => skipKeys.has(k));
+}
+
 /** Merge candidates into a list, de-duplicating by email, then name|company.
  *  Existing entries win (an internal record beats a search hit for the same person). */
 export function mergeCandidates(
@@ -87,8 +108,8 @@ export function mergeCandidates(
   const nameCo = (p: CandidatePerson) =>
     `${p.name.trim().toLowerCase()}|${p.company.trim().toLowerCase()}`;
   for (const p of list) {
-    seen.add(personKeyOf(p));
-    seenNameCo.add(nameCo(p));
+    for (const k of candidateMatchKeys(p)) seen.add(k);
+    if (!isMaskedApollo(p)) seenNameCo.add(nameCo(p));
   }
   let added = 0;
   let skipped = 0;
@@ -97,13 +118,17 @@ export function mergeCandidates(
       skipped++;
       continue;
     }
-    const k = personKeyOf(p);
-    if (seen.has(k) || seenNameCo.has(nameCo(p)) || alreadyMemberKeys.has(k)) {
+    const keys = candidateMatchKeys(p);
+    const masked = isMaskedApollo(p);
+    if (
+      keys.some((k) => seen.has(k) || alreadyMemberKeys.has(k)) ||
+      (!masked && seenNameCo.has(nameCo(p)))
+    ) {
       skipped++;
       continue;
     }
-    seen.add(k);
-    seenNameCo.add(nameCo(p));
+    for (const k of keys) seen.add(k);
+    if (!masked) seenNameCo.add(nameCo(p));
     list.push(p);
     added++;
   }
@@ -447,22 +472,28 @@ export function discoveryKeyOf(p: CandidatePerson): string {
   return p.apolloId ? `apollo:${p.apolloId}` : personKeyOf(p);
 }
 
+/** True when `p` is already in the discovery selection (by Apollo id or non-masked identity). */
+export function isInDiscoverySelection(selected: CandidatePerson[], p: CandidatePerson): boolean {
+  const wanted = new Set(candidateMatchKeys(p));
+  return selected.some((x) => candidateMatchKeys(x).some((k) => wanted.has(k)));
+}
+
 /** Toggle one person in a selection; never duplicates, never mutates. */
 export function toggleDiscoverySelection(selected: CandidatePerson[], p: CandidatePerson): CandidatePerson[] {
-  const k = discoveryKeyOf(p);
-  return selected.some((x) => discoveryKeyOf(x) === k)
-    ? selected.filter((x) => discoveryKeyOf(x) !== k)
+  const wanted = new Set(candidateMatchKeys(p));
+  return selected.some((x) => candidateMatchKeys(x).some((k) => wanted.has(k)))
+    ? selected.filter((x) => !candidateMatchKeys(x).some((k) => wanted.has(k)))
     : [...selected, p];
 }
 
 /** Add people to a selection, skipping anyone already selected (by id or name|company). */
 export function addToDiscoverySelection(selected: CandidatePerson[], incoming: CandidatePerson[]): CandidatePerson[] {
-  const keys = new Set(selected.map(discoveryKeyOf));
+  const keys = new Set(selected.flatMap(candidateMatchKeys));
   const out = [...selected];
   for (const p of incoming) {
-    const k = discoveryKeyOf(p);
-    if (keys.has(k)) continue;
-    keys.add(k);
+    const pKeys = candidateMatchKeys(p);
+    if (pKeys.some((k) => keys.has(k))) continue;
+    for (const k of pKeys) keys.add(k);
     out.push(p);
   }
   return out;
