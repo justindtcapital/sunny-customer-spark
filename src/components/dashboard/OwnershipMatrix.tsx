@@ -161,12 +161,6 @@ export function OwnershipMatrix({
       {compact && (
         <p className="mt-1 text-center text-[11px] text-muted-foreground">DTC invested ($M) vs. DTC ownership{logNote}</p>
       )}
-      {!compact && layout.notPlotted.length > 0 && (
-        <p className="text-xs text-muted-foreground mt-2">
-          <span className="font-medium text-foreground">Not plotted</span> (no investment or ownership in Asana):{" "}
-          {layout.notPlotted.map((p) => p.name).join(", ")}
-        </p>
-      )}
     </div>
   );
 }

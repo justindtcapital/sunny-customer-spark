@@ -71,7 +71,7 @@ function Row({ a, showCompany }: { a: AsanaActivity; showCompany: boolean }) {
             target="_blank"
             rel="noreferrer noopener"
             className="text-muted-foreground hover:text-primary shrink-0"
-            aria-label="Open in Asana"
+            aria-label="Open original activity"
           >
             <ExternalLink className="h-3 w-3" />
           </a>
@@ -103,7 +103,7 @@ function Row({ a, showCompany }: { a: AsanaActivity; showCompany: boolean }) {
               rel="noreferrer noopener"
               className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
             >
-              Open in Asana <ExternalLink className="h-3 w-3" />
+              Open original activity <ExternalLink className="h-3 w-3" />
             </a>
           )}
         </div>

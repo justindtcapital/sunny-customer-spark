@@ -1,4 +1,6 @@
 # Roadmap
+- [x] PortCo investment data: backed up profiles; imported 513 gap-only cells for 96 companies; added original/latest DTC dates and financial fields; phase/year filters and full 114-company export; removed dashboard Asana labels/unplotted lists; database mirror, 46 tests and signed-in desktop/mobile verified.
+- [ ] Investment source-name review: Augment (Logistics) and eyesAtop await user confirmation of matching CRM companies; no uncertain data imported.
 - [x] Rename operations filing to PortDev Ops; existing Drive folder renamed, 12 review destinations corrected after backup, unrelated metadata verified unchanged; 7 tests and signed-in filing selection passed.
 - [x] Finish PortCo cleanup: four backup tabs; 21 missing IDs repaired; 22 classifications saved (HF0 → Cloud); Treeverse/UnilinQ/Enlightra corrected; all 114 IDs unique and categories canonical; four tabs verified unchanged outside 124 approved cells; signed-in Portfolio checks and full Landscapes sync passed
 - [x] Audit V.I.C. capabilities; enable reviewed bulk domain edits with conflict-safe journaled saves (tests passed; live audit/select/edit/decline verified, no live reclassifications submitted)

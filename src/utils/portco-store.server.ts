@@ -122,9 +122,9 @@ export async function readProfiles(fresh = false): Promise<PortcoProfile[]> {
 }
 
 /** Same shape the Asana field map had: lowercased company name → kept profile values. */
-export async function fetchPortcoProfileFields(): Promise<Map<string, { name: string; fields: Record<string, string> }>> {
+export async function fetchPortcoProfileFields(fresh = false): Promise<Map<string, { name: string; fields: Record<string, string> }>> {
   const { buildPortfolioCompanies } = await import("./sheets.server");
-  const [profiles, companies] = await Promise.all([readProfiles(), buildPortfolioCompanies().catch(() => [])]);
+  const [profiles, companies] = await Promise.all([readProfiles(fresh), buildPortfolioCompanies(fresh).catch(() => [])]);
   // A renamed PortCo keeps its profile: the URID wins over the name stored on the profile row.
   const nameByUrid = new Map(companies.filter((c) => c.urid).map((c) => [c.urid!, c.name]));
   const out = new Map<string, { name: string; fields: Record<string, string> }>();

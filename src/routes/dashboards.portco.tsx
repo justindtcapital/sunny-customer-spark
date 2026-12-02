@@ -2,14 +2,13 @@ import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/rea
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { domainCategory, type Contact, type PortfolioCompany, type PortfolioEvent } from "@/lib/types";
 import { fetchContacts, fetchPortfolioCompanies } from "@/utils/sheets.functions";
-import {
-  fetchAsanaPortcoData,
-  refreshAsanaCacheFn,
-} from "@/utils/asana.functions";
+import { fetchPortfolioDashboardFn } from "@/utils/portco-store.functions";
+import { INVESTMENT_PHASES, investmentYear, matchesInvestmentFilters } from "@/lib/portco-investment";
+import { PROFILE_FIELD_DEFS } from "@/lib/portco-fields-schema";
 import {
   buildMatrixPoints,
   cleanPriority,
@@ -81,8 +80,7 @@ export const Route = createFileRoute("/dashboards/portco")({
         new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
       ]);
 
-    // Asana is fetched on the client (see useQuery below) so a slow Asana call
-    // can never hang the server render and abort the request.
+    // Profile reads run on the client so they cannot hold up the initial page render.
     const [contacts, portfolio] = await Promise.all([
       withTimeout<Contact[]>(fetchContacts(), []),
       withTimeout<PortfolioCompany[]>(fetchPortfolioCompanies(), []),
@@ -95,27 +93,26 @@ export const Route = createFileRoute("/dashboards/portco")({
 
 function DashboardPage() {
   const { contacts, companies } = Route.useLoaderData();
-  const fetchAsana = useServerFn(fetchAsanaPortcoData);
-  const { data: asana } = useQuery({
-    queryKey: ["asana-portco-data"],
-    queryFn: () => fetchAsana(),
+  const fetchPortfolio = useServerFn(fetchPortfolioDashboardFn);
+  const { data: portfolioData } = useQuery({
+    queryKey: ["portfolio-dashboard-data"],
+    queryFn: () => fetchPortfolio({ data: { fresh: false } }),
     staleTime: 60_000,
   });
 
-  const asanaFieldsByPortco = asana?.fieldsByCompanyName ?? EMPTY_FIELDS;
-  const portcoNames = asana?.namesByCompanyName ?? EMPTY_NAMES;
-  const eventsByPortco = (asana?.eventsByCompanyName ?? EMPTY_EVENTS) as Record<
+  const profileFieldsByPortco = portfolioData?.fieldsByCompanyName ?? EMPTY_FIELDS;
+  const portcoNames = portfolioData?.namesByCompanyName ?? EMPTY_NAMES;
+  const eventsByPortco = (portfolioData?.eventsByCompanyName ?? EMPTY_EVENTS) as Record<
     string,
     PortfolioEvent[]
   >;
 
-  // Asana keys and sheet names disagree ("VAST" vs "VAST Data"), so match fuzzily
-  // before attaching websites / domains — otherwise logos fall back to a guess.
+  // Resolve legacy company name aliases when attaching websites and domains.
   const { websiteByPortco, sectorByPortco } = useMemo(() => {
     const sheetList = (companies || []).filter((p) => (p.name || "").trim());
     const sheetToAsana = matchSheetToAsanaKeys(
       sheetList.map((p) => p.name),
-      Object.keys(asanaFieldsByPortco),
+      Object.keys(profileFieldsByPortco),
       (k) => portcoNames[k] || k,
     );
     const websites: Record<string, string> = {};
@@ -129,11 +126,14 @@ function DashboardPage() {
       }
     }
     return { websiteByPortco: websites, sectorByPortco: sectors };
-  }, [companies, asanaFieldsByPortco, portcoNames]);
+  }, [companies, profileFieldsByPortco, portcoNames]);
   const [view, setView] = useState<"maturity" | "ownership">("ownership");
   const [investor, setInvestor] = useState("");
   const [sector, setSector] = useState("");
   const [priority, setPriority] = useState("");
+  const [phase, setPhase] = useState("");
+  const [roundYear, setRoundYear] = useState("");
+  const [originalYear, setOriginalYear] = useState("");
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const owner = ACTION_OWNERS.find((o) => o.name === search.owner)?.name || "";
@@ -162,7 +162,7 @@ function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const queryClient = useQueryClient();
-  const refreshAsana = useServerFn(refreshAsanaCacheFn);
+
 
   const detailCompany = useMemo(
     () => (detailKey ? companies.find((c) => portCoKey(c.name || "") === detailKey) : undefined),
@@ -183,8 +183,8 @@ function DashboardPage() {
 
   const points = useMemo(
     () =>
-      buildMatrixPoints(asanaFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco),
-    [asanaFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco],
+      buildMatrixPoints(profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco),
+    [profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco],
   );
   const investors = useMemo(() => matrixInvestors(points), [points]);
   const sectors = useMemo(() => matrixSectors(points), [points]);
@@ -201,19 +201,20 @@ function DashboardPage() {
     (!investor || p.investor === investor) &&
     (!sector || p.sectors.includes(sector)) &&
     (!priority || cleanPriority(p.priority) === priority) &&
-    (!ownerKeys || ownerKeys.has(p.key));
+    (!ownerKeys || ownerKeys.has(p.key)) &&
+    matchesInvestmentFilters(profileFieldsByPortco[p.key] || {}, phase, roundYear, originalYear);
 
   const selected = selectedKey ? points.find((p) => p.key === selectedKey) : undefined;
   const filtered = points.filter(inFilter);
   const scope = selected ? [selected] : filtered;
   const scopeKind = selected
     ? "company"
-    : investor || sector || priority || owner
+    : investor || sector || priority || owner || phase || roundYear || originalYear
       ? "investor"
       : "all";
   const scopeLabel = selected
     ? selected.name
-    : [investor, sector, priority, owner].filter(Boolean).join(" · ") || "Entire portfolio";
+    : [investor, sector, priority, owner, phase, roundYear && `Round: ${roundYear}`, originalYear && `Original: ${originalYear}`].filter(Boolean).join(" · ") || "Entire portfolio";
 
   const activity = useMemo(
     () => computeScopeActivity(new Set(scope.map((p) => p.key)), contacts, eventsByPortco),
@@ -223,7 +224,7 @@ function DashboardPage() {
 
   return (
     <div className="w-full min-w-0 p-6 space-y-6">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-semibold text-foreground tracking-tight">
             PortCo Dashboard
@@ -232,8 +233,14 @@ function DashboardPage() {
             Where each portfolio company sits on DTC ownership and investment, or on maturity. Click a company for its own numbers.
           </p>
         </div>
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2">
         <ConnectMailboxButton />
+        <Button variant="outline" size="sm" aria-label="Download investment data" title="Download investment data" disabled={!portfolioData} onClick={() => {
+          const headers = ["Company", ...new Set([...PROFILE_FIELD_DEFS.map(f => f.name), ...Object.values(profileFieldsByPortco).flatMap(f => Object.keys(f))])];
+          const csv = [headers, ...Object.entries(profileFieldsByPortco).map(([key, fields]) => headers.map(h => h === "Company" ? portcoNames[key] || key : fields[h] || ""))].map(row => row.map(v => `"${String(v).replace(/"/g, '\"\"')}"`).join(",")).join("\r\n");
+          const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+          const a = document.createElement("a"); a.href = url; a.download = "venture-pulse-investment-data.csv"; a.click(); URL.revokeObjectURL(url);
+        }}><Download className="h-4 w-4" /></Button>
         <Button
           variant="outline"
           size="sm"
@@ -242,8 +249,8 @@ function DashboardPage() {
           onClick={async () => {
             setRefreshing(true);
             try {
-              await refreshAsana();
-              await queryClient.invalidateQueries({ queryKey: ["asana-portco-data"] });
+              const fresh = await fetchPortfolio({ data: { fresh: true } });
+              queryClient.setQueryData(["portfolio-dashboard-data"], fresh);
               await router.invalidate();
             } finally {
               setRefreshing(false);
@@ -251,7 +258,7 @@ function DashboardPage() {
           }}
         >
           <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
-          {refreshing ? "Refreshing…" : "Refresh Asana data"}
+          {refreshing ? "Refreshing…" : "Refresh data"}
         </Button>
         </div>
       </div>
@@ -259,7 +266,7 @@ function DashboardPage() {
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
         <Card className="border-border">
           <CardContent className="p-4">
-            <div className="flex items-start justify-between gap-3 mb-2">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
               <Select value={view} onValueChange={(v) => setView(v as "maturity" | "ownership")}>
                 <SelectTrigger className="h-8 w-auto gap-2 border-none px-1 font-display text-sm font-semibold text-foreground shadow-none" aria-label="Chart view">
                   <SelectValue />
@@ -269,7 +276,17 @@ function DashboardPage() {
                   <SelectItem value="ownership">PortCo Ownership & Investment</SelectItem>
                 </SelectContent>
               </Select>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={phase || "all"} onValueChange={v => { setPhase(v === "all" ? "" : v); setSelectedKey(null); }}>
+                  <SelectTrigger className="h-8 w-40 text-xs bg-card" aria-label="Investment phase"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="all">All investment phases</SelectItem>{INVESTMENT_PHASES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+                </Select>
+                {([ ["Most Recent Round Date", roundYear, setRoundYear, "Latest round year"], ["Original Investment Date", originalYear, setOriginalYear, "Original investment year"] ] as const).map(([field, value, setter, label]) => (
+                  <Select key={field} value={value || "all"} onValueChange={v => { setter(v === "all" ? "" : v); setSelectedKey(null); }}>
+                    <SelectTrigger className="h-8 w-48 text-xs bg-card" aria-label={label}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="all">{label}</SelectItem>{[...new Set(Object.values(profileFieldsByPortco).map(f => investmentYear(f[field] || "")).filter(Boolean))].sort().reverse().map(y => <SelectItem key={y} value={y}>{y}</SelectItem>)}</SelectContent>
+                  </Select>
+                ))}
                 <Select
                   value={owner || "all"}
                   onValueChange={(v) => {
@@ -350,7 +367,7 @@ function DashboardPage() {
             </div>
             {points.length === 0 ? (
               <p className="text-sm text-muted-foreground py-16 text-center">
-                No portfolio companies came back from Asana.
+                Portfolio data is unavailable. Try refreshing.
               </p>
             ) : view === "ownership" ? (
               <OwnershipMatrix points={points} visible={inFilter} selectedKey={selectedKey} onSelect={setSelectedKey} />
@@ -362,7 +379,8 @@ function DashboardPage() {
                 priority={priority}
                 selectedKey={selectedKey}
                 onSelect={setSelectedKey}
-                allowedKeys={ownerKeys}
+                allowedKeys={new Set(filtered.map(p => p.key))}
+                hideUnscored
               />
             )}
           </CardContent>

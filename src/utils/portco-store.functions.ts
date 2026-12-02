@@ -12,6 +12,21 @@ export interface PortcoTableProfile {
   updatedBy: string;
 }
 
+/** Dashboard facts are read from Venture Pulse profiles and the shared Event Tracker. */
+export const fetchPortfolioDashboardFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .inputValidator((d) => z.object({ fresh: z.boolean().default(false) }).parse(d))
+  .handler(async ({ data }) => {
+    const { fetchPortcoProfileFields } = await import("./portco-store.server");
+    const { fetchTrackerPortfolioEvents } = await import("./tracker-events.server");
+    const [profiles, events] = await Promise.all([fetchPortcoProfileFields(data.fresh), fetchTrackerPortfolioEvents()]);
+    return {
+      fieldsByCompanyName: Object.fromEntries([...profiles].map(([key, p]) => [key, p.fields])),
+      namesByCompanyName: Object.fromEntries([...profiles].map(([key, p]) => [key, p.name])),
+      eventsByCompanyName: Object.fromEntries(events),
+    };
+  });
+
 /** Profile rows (with archived Asana fields) and per-workstream archives for the table views. */
 export const fetchPortcoTableFn = createServerFn({ method: "GET" })
   .middleware([requireTeamAuth])
