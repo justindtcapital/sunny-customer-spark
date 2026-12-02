@@ -10,6 +10,7 @@ import { personNameKey } from "./contact-identity";
 import { isDellContact } from "./dell-contacts";
 import { isSharedEmailDomain, normalizeDomain } from "./company-domains";
 import { teamMemberFor } from "./user-ownership";
+import { scoreContactSearch } from "./contact-search";
 
 export type ContextRole = "Tagged on action" | "Tagged on note" | "Dell stakeholder" | "PortCo contact" | "Company contact";
 export interface ContextPerson extends DirectoryPerson { why: ContextRole }
@@ -26,7 +27,6 @@ export interface ContextPeopleOptions {
   notePeople?: ActionPersonSeed[];
 }
 
-const MAX_COMPANY_PEOPLE = 40;
 const isDellCompany = (company: string) => isDellContact({ company, email: "", contactType: "" });
 const isDellPerson = (p: DirectoryPerson) => isDellContact({ company: p.company, email: p.email, contactType: "" });
 const pkey = (p: DirectoryPerson) => (p.email || p.name).toLowerCase();
@@ -147,7 +147,7 @@ export function contextPeople(dir: DirectoryPerson[], opts: ContextPeopleOptions
     if (isDellCompany(company)) continue;
     const domains = opts.companyDomains?.get(company.toLowerCase());
     const role: ContextRole = !portcoSet || portcoSet.has(norm(company)) || company === opts.company ? "PortCo contact" : "Company contact";
-    dir.filter((p) => !isTeammate(p) && contactMatchesCompany(p, company, domains)).slice(0, MAX_COMPANY_PEOPLE).forEach((p) => push(p, role));
+    dir.filter((p) => !isTeammate(p) && contactMatchesCompany(p, company, domains)).forEach((p) => push(p, role));
   }
   return out;
 }
@@ -188,8 +188,8 @@ export function resolveTaggedRecipients(
       const nk = personNameKey(s.name);
       const dirHits = dir.filter((p) => !!p.email && personNameKey(p.name) === nk);
       const uniqueEmails = [...new Set(dirHits.map((p) => personEmails(p.email)[0] || p.email.toLowerCase()))];
-      if (uniqueEmails.length === 1 && dirHits[0]) {
-        add(dirHits[0].name, uniqueEmails[0]!);
+      if (uniqueEmails.length === 1 && dirHits[0] && uniqueEmails[0]) {
+        add(dirHits[0].name, uniqueEmails[0]);
       }
     }
   }
@@ -203,7 +203,7 @@ const isDirectRole = (why: ContextRole) => why === "Tagged on action" || why ===
 const GROUP_PHRASE = /\b(them|they|everyone|everybody|all of them|the group|the team|the folks|those folks|the people|attendees|participants)\b/i;
 
 /** Resolve one description against the workstream's people first, then the whole directory. */
-export function resolveInContext(q: ActionPersonQuery, dir: DirectoryPerson[], context: ContextPerson[]): ResolvedPersonQuery {
+export function resolveInContext(q: ActionPersonQuery, dir: DirectoryPerson[], context: ContextPerson[], focusCompany?: string): ResolvedPersonQuery {
   if (!context.length) return resolvePersonQuery(q, dir);
   const phrase = q.phrase || q.name || [q.role, q.company].filter(Boolean).join(" at ");
   const done = (hits: ContextPerson[], many: string, all = false): ResolvedPersonQuery => {
@@ -214,10 +214,15 @@ export function resolveInContext(q: ActionPersonQuery, dir: DirectoryPerson[], c
     const tokens = norm(q.name).split(" ").filter(Boolean);
     let hits = context.filter((p) => { const n = norm(p.name).split(" "); return tokens.every((t) => n.includes(t)); });
     if (!hits.length && tokens.every((t) => t.length >= 3)) {
-      const prefixHits = context.filter((p) => { const n = norm(p.name).split(" "); return tokens.every((t) => n.some((w) => w.startsWith(t))); });
-      if (prefixHits.length === 1) hits = prefixHits;
+      // Shared name aliases handle dictation such as Catherine → Katherine;
+      // match names only, not a coincidental company/email substring.
+      hits = context.filter((p) => scoreContactSearch({ name: p.name, company: "", email: "" }, q.name || "") >= 80);
     }
-    if (q.company && hits.length) { const byCo = hits.filter((p) => companyMatches(p.company, q.company!) || (p.why === "Dell stakeholder" && isDellCompany(q.company!))); if (byCo.length) hits = byCo; }
+    const company = q.company || focusCompany;
+    if (company && hits.length) {
+      const byCo = hits.filter((p) => companyMatches(p.company, company) || (p.why === "Dell stakeholder" && isDellCompany(company)));
+      if (byCo.length) hits = byCo;
+    }
     if (hits.length > 1) {
       const direct = hits.filter((p) => isDirectRole(p.why));
       if (direct.length === 1) hits = direct;
@@ -228,16 +233,19 @@ export function resolveInContext(q: ActionPersonQuery, dir: DirectoryPerson[], c
   const stakeholders = context.filter((p) => p.why === "Dell stakeholder");
   if (/stakeholder/i.test(phrase) && stakeholders.length) return done(stakeholders, "", true);
   if (q.company?.trim()) {
-    const dellAsk = isDellCompany(q.company);
-    let hits = context.filter((p) => dellAsk ? p.why === "Dell stakeholder" : companyMatches(p.company, q.company!));
-    if (q.role?.trim()) hits = hits.filter((p) => titleMatchesRole(p.title, q.role!));
+    const company = q.company;
+    const role = q.role;
+    const dellAsk = isDellCompany(company);
+    let hits = context.filter((p) => dellAsk ? p.why === "Dell stakeholder" : companyMatches(p.company, company));
+    if (role?.trim()) hits = hits.filter((p) => titleMatchesRole(p.title, role));
     if (hits.length) {
       if (q.count && hits.length === q.count) return done(hits, "", true);
       return done(hits, `Pick who${q.role ? ` (${q.role})` : ""} at ${q.company} on this action.`);
     }
   }
   if (q.role?.trim()) {
-    const byRole = context.filter((p) => titleMatchesRole(p.title, q.role!));
+    const role = q.role;
+    const byRole = context.filter((p) => titleMatchesRole(p.title, role));
     if (byRole.length) return done(byRole, `Several people on this action match ${q.role} — pick one.`);
   }
   if (GROUP_PHRASE.test(phrase)) {

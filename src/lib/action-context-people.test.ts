@@ -90,6 +90,28 @@ describe("resolveInContext", () => {
     const r = resolveInContext({ phrase: "the CEO", role: "CEO" }, dir, ctx);
     expect(r.preselected).toEqual(["maya@glencoco.ai"]);
   });
+  it("resolves Catherine and Troy using the Trace3 follow-up, including spoken spelling variants", () => {
+    const people = contextPeople(dir, { company: "Trace3", companies: ["OtherCo"] });
+    expect(resolveInContext({ phrase: "Catherine", name: "Catherine" }, dir, people, "Trace3").preselected).toEqual(["kwalther@trace3.com"]);
+    expect(resolveInContext({ phrase: "Troy", name: "Troy" }, dir, people, "Trace3").preselected).toEqual(["troy.cogburn@trace3.com"]);
+  });
+  it("prefers the follow-up company over a namesake tagged elsewhere in the note", () => {
+    const people = contextPeople(dir, { company: "Trace3", notePeople: [{ email: "klee@otherco.com" }] });
+    expect(resolveInContext({ phrase: "Katherine", name: "Katherine" }, dir, people, "Trace3").preselected).toEqual(["kwalther@trace3.com"]);
+  });
+  it("keeps genuine same-company name ambiguity for a focused choice", () => {
+    const directory = [...dir, { name: "Catherine Jones", email: "cjones@trace3.com", company: "Trace3", title: "Director", where: "Network" }];
+    const people = contextPeople(directory, { company: "Trace3" });
+    const result = resolveInContext({ phrase: "Kate", name: "Kate" }, directory, people, "Trace3");
+    expect(result.candidates.map((p) => p.name)).toEqual(["Katherine Walther", "Catherine Jones"]);
+    expect(result.preselected).toEqual([]);
+  });
+  it("only proposes named people, not a whole company directory", () => {
+    const directory = [...Array.from({ length: 80 }, (_, i) => ({ name: `Person ${i}`, email: `person${i}@trace3.com`, company: "Trace3", title: "Director", where: "Network" })), ...dir];
+    const people = contextPeople(directory, { company: "Trace3" });
+    const result = resolveInContext({ phrase: "Troy", name: "Troy" }, directory, people, "Trace3");
+    expect(result.candidates.map((p) => p.name)).toEqual(["Troy Cogburn"]);
+  });
 });
 
 describe("resolveTaggedRecipients & filterUnconfirmedPeople", () => {

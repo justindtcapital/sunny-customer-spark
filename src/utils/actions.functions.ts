@@ -274,6 +274,8 @@ Interpret the user's request about an action. Output ONLY JSON:
 - You already have the full context for this action in "Current recipients", "People on this source", and "Source notes & context".
 - NEVER ask the user for full names, emails, or companies for anyone who is already in "Current recipients" or "People on this source".
 - "People on this source" are the people already tagged on this action, tagged on the source meeting note/email, Dell stakeholders, and PortCo/company contacts. When the user refers to someone by first name, last name, role, "them", "they", "the team", or "the stakeholders" — or simply asks you to draft/send this follow-up — match directly to "Current recipients" and "People on this source".
+- Resolve spoken first names and familiar spelling variants using the follow-up's focus company first, then its tagged people and linked notes. For example, Catherine can refer to recorded Katherine at Trace3 on a Trace3 follow-up. If two relevant people still match, ask only which one; do not demand full names or repeat the company context.
+- The background contact list is lookup context, NOT a recipient list. Never enumerate it in your reply or suggest everyone at a company. Mention only the people needed for this request and keep replies brief.
 - people: include only people referenced in the request (or clearly intended recipients from "People on this source" for this action) who are NOT already in "Current recipients". Use their EXACT full name from "People on this source" in people[].name (and their company, e.g. "Dell" for Dell stakeholders). Omit people already in "Current recipients".${focusCompany ? ` "their"/"them" refers to ${focusCompany} or the tagged people on this action.` : ""}
 - Draft subject and body right away whenever the intended recipients and topic are clear from the action, source notes, or "People on this source". Do NOT refuse to draft just to ask for full names that are already in the context. Only leave subject/body empty if someone genuinely is not in the context and you truly cannot draft without knowing who or what to write about.
 - Email style: ${actionStyle(data.tone || "informal", data.length || "short")} No placeholders, never invent facts; refer to unresolved people by role. Sign off with the sender's first name if given.
@@ -286,6 +288,7 @@ Interpret the user's request about an action. Output ONLY JSON:
       data.nextSteps?.length ? `Action next steps:\n${data.nextSteps.map((s) => `- ${s}`).join("\n")}` : "",
       hydrated.contextNotes ? `Source notes & context:\n${hydrated.contextNotes}` : "",
       `Current recipients: ${data.people.join(", ") || "none"}`,
+      focusCompany ? `Follow-up focus company: ${focusCompany}` : "",
       onRecord.length ? `People on this source: ${JSON.stringify(onRecord.map((p) => ({ name: p.name, email: p.email || undefined, company: p.company, title: p.title || undefined, role: p.why })))}` : "",
       `Confirmed people and companies: ${JSON.stringify(confirmed.map((p) => ({ name: p.name, company: p.company })))}`,
       `Canonical PortCo options: ${data.portcoOptions.join(", ")}`,
@@ -299,7 +302,7 @@ Interpret the user's request about an action. Output ONLY JSON:
     const resolved = (r.data.people || []).slice(0, 10).map((q) => resolveInContext({
       phrase: String(q.phrase || ""), name: q.name || undefined, company: q.company || (q.name ? undefined : focusCompany), role: q.role || undefined,
       count: typeof q.count === "number" && q.count > 0 ? Math.round(q.count) : undefined,
-    }, dir, onRecord));
+    }, dir, onRecord, focusCompany));
     const people = filterUnconfirmedPeople(resolved, currentTo);
     const lower = new Map(data.portcoOptions.map((o) => [o.toLowerCase(), o]));
     const portcos = [...new Set([

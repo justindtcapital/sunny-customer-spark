@@ -439,21 +439,6 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
             <div className="flex flex-wrap gap-1">
               {to.map((t) => <Badge key={t.email || t.name} variant="secondary" className="gap-1 font-normal">{t.name || t.email}<button type="button" aria-label={`Remove ${t.email || t.name}`} onClick={() => setTo((x) => x.filter((y) => y !== t))}><X className="h-3 w-3" /></button></Badge>)}
             </div>
-            {(() => {
-              const onSource = (contextQuery.data?.people || []).filter((p) => !teamMemberFor(p.email) && !teamMemberFor(p.name) && !to.some((t) => (p.email && t.email.toLowerCase() === p.email.toLowerCase()) || (!p.email && t.name === p.name)));
-              if (!onSource.length) return null;
-              const roleLabel = (p: (typeof onSource)[number]) => p.why === "Dell stakeholder" ? "Dell" : p.why === "Tagged on note" ? (p.company ? `${p.company} · note` : "note") : p.why === "Tagged on action" ? (p.company || "tagged") : p.title || p.company;
-              return <div className="space-y-1 rounded-md border border-dashed border-border p-2" aria-label="People on this workstream">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{ctx?.sourceKind === "portco" ? "People at this company" : ctx?.sourceKind === "workstream" ? "On this workstream" : "On this action"} — click to add</div>
-                <div className="flex flex-wrap gap-1">
-                  {onSource.slice(0, 24).map((p) => <button key={p.email || p.name} type="button" title={[p.title, p.company, p.email || "No email on file"].filter(Boolean).join(" · ")}
-                    onClick={() => { setTo((x) => [...x, { name: p.name, email: p.email }]); if (!p.email) toast.warning(`No email on file for ${p.name}`); }}
-                    className="rounded-md border border-border px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:border-primary hover:text-foreground">
-                    <Plus className="mr-0.5 inline h-3 w-3" />{p.name}<span className="opacity-70"> · {roleLabel(p)}</span>{!p.email && " (no email)"}
-                  </button>)}
-                </div>
-              </div>;
-            })()}
             <div className="relative">
               <Input className="h-8 text-sm" placeholder="Search Network & Prospecting by name, company or email…" value={personQ} onChange={(e) => setPersonQ(e.target.value)} />
               {searching && <Loader2 className="absolute right-2 top-2 h-4 w-4 animate-spin text-muted-foreground" />}
@@ -488,10 +473,6 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
               <Input className="h-8 text-sm" placeholder="…or add an email address directly" value={addr} onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addRecipient()} />
               <Button size="sm" variant="outline" onClick={addRecipient}>Add</Button>
             </div>
-            {(() => {
-              const missingEmail = (contextQuery.data?.people || []).filter((p) => p.why === "Tagged on action" && !p.email && !teamMemberFor(p.name));
-              return missingEmail.length > 0 ? <p className="text-[11px] text-muted-foreground">No email on file for: {missingEmail.map((p) => p.name).join(", ")}</p> : null;
-            })()}
           </div>
 
           <div className="space-y-1">
