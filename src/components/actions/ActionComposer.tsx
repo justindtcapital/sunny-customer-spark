@@ -17,6 +17,7 @@ import { fetchReviewCompaniesFn } from "@/utils/knowledge.functions";
 import { useQuery } from "@tanstack/react-query";
 import { reviewCompanyOptions } from "@/lib/review-tagging";
 import type { ResolvedPersonQuery } from "@/lib/action-people";
+import { filterUnconfirmedPeople } from "@/lib/action-context-people";
 import { addContact, recordEmailSent } from "@/utils/sheets.functions";
 import { searchPeopleFn } from "@/utils/knowledge.functions";
 import { transcribeAudioFn } from "@/utils/voice.functions";
@@ -32,6 +33,10 @@ import { actionDraftKey, readActionDraft, writeActionDraft, outlookHandoff, type
 export interface ActionContext {
   sourceKind: "note" | "activity" | "workstream" | "followup" | "contact" | "portco";
   sourceId: string;
+  /** Underlying knowledge record or prior step id so V.I.C. can pull the source note & tagged contacts. */
+  recordId?: string;
+  /** Linked workstream gid so V.I.C. can pull workstream notes, Dell stakeholders & recent activity. */
+  workstreamGid?: string;
   title: string;
   text: string;
   nextSteps?: string[];
@@ -57,10 +62,15 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
   const interpret = useServerFn(interpretActionRequestFn);
   const fetchCompanies = useServerFn(fetchReviewCompaniesFn);
   const fetchContextPeople = useServerFn(actionContextPeopleFn);
+  const ctxPeopleKey = (ctx?.people || []).map((p) => `${p.name}|${p.email}`).join(",");
+  const ctxPortcoKey = (ctx?.portcos || []).join(",");
   const contextQuery = useQuery({
-    queryKey: ["action-context-people", ctx?.focusCompany || "", ctx?.stakeholders || ""],
-    queryFn: () => fetchContextPeople({ data: { company: ctx?.focusCompany, stakeholders: ctx?.stakeholders } }),
-    enabled: !!ctx && !!(ctx.focusCompany || ctx.stakeholders), staleTime: 60_000,
+    queryKey: ["action-context-people", ctx?.sourceKind || "", ctx?.sourceId || "", ctx?.recordId || "", ctx?.workstreamGid || "", ctx?.focusCompany || "", ctx?.stakeholders || "", ctxPortcoKey, ctxPeopleKey],
+    queryFn: () => fetchContextPeople({ data: {
+      sourceKind: ctx?.sourceKind, sourceId: ctx?.sourceId, recordId: ctx?.recordId, workstreamGid: ctx?.workstreamGid,
+      company: ctx?.focusCompany, portcos: ctx?.portcos, stakeholders: ctx?.stakeholders, people: ctx?.people,
+    } }),
+    enabled: !!ctx, staleTime: 60_000,
   });
   const companyQuery = useQuery({ queryKey: ["review-company-names"], queryFn: () => fetchCompanies(), staleTime: 60_000, enabled: !!ctx });
   const portcoOptions = useMemo(() => reviewCompanyOptions(companyQuery.data || [], workstreams.map((w) => w.company).filter(Boolean)), [companyQuery.data, workstreams]);
@@ -90,6 +100,8 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
   const requestRef = useRef<HTMLTextAreaElement | null>(null);
   const session = useRef(0);
   const inFlight = useRef(false);
+  const hydratedTaggedSession = useRef(-1);
+  const freshSession = useRef(false);
   const listQuery = useQuery({ queryKey: ["action-portco-list"], queryFn: () => fetchList(), enabled: !!ctx, staleTime: 60_000 });
   const addMessage = (role: "user" | "assistant", text: string) => setMessages((m) => [...m, { id: crypto.randomUUID(), role, parts: [{ type: "text", text }] }]);
   const [busy, setBusy] = useState<"" | "draft" | "send">("");
@@ -114,6 +126,8 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
     if (!ctx || !draftKey) return;
     const saved = readActionDraft(localStorage, draftKey);
     if (saved) {
+      freshSession.current = false;
+      hydratedTaggedSession.current = session.current;
       setTo(saved.to); setPortcos(saved.portcos); setTracks(saved.tracks);
       setSubject(saved.subject); setBody(saved.body); setLogNote(saved.logNote);
       setTone(saved.tone); setLength(saved.length); setIncludePortcos(saved.includePortcos);
@@ -121,7 +135,8 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
       setFound(saved.found); setPicked(saved.picked); setAddr(saved.addr);
       setFuDate(saved.fuDate); setFuNote(saved.fuNote); setOutlookOpened(saved.outlookOpened);
     } else {
-    setTo(ctx.people.filter((p) => p.email && !teamMemberFor(p.email)));
+    freshSession.current = true;
+    setTo(ctx.people.filter((p) => p.email && !teamMemberFor(p.email) && !teamMemberFor(p.name)));
     setPortcos(ctx.portcos.filter(Boolean));
     setTracks(ctx.tracks || []);
     setSubject(""); setBody(""); setLogNote(""); setTone("informal"); setLength("short"); setIncludePortcos(true);
@@ -133,6 +148,20 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
     setCacheFailed(false); setLoadedKey(draftKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx, draftKey]);
+
+  // Auto-populate tagged people whose emails were resolved from the CRM directory (only once per fresh draft).
+  useEffect(() => {
+    if (!ctx || !freshSession.current || hydratedTaggedSession.current === session.current) return;
+    const resolved = contextQuery.data?.resolvedTagged;
+    if (!resolved) return;
+    hydratedTaggedSession.current = session.current;
+    if (!resolved.length) return;
+    setTo((prev) => {
+      const seen = new Set(prev.map((x) => x.email.trim().toLowerCase()).filter(Boolean));
+      const add = resolved.filter((p) => p.email && !seen.has(p.email.toLowerCase()));
+      return add.length ? [...prev, ...add] : prev;
+    });
+  }, [ctx, contextQuery.data]);
 
   const cachedDraft = useMemo<CachedActionDraft>(() => ({
     request, to, addr, portcos, tracks, subject, body,
@@ -277,8 +306,14 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
     requestRef.current?.focus();
     try {
       const r = await interpret({ data: {
-        request: text.slice(0, 4000), sourceKind: ctx.sourceKind, sourceTitle: ctx.title, sourceText: ctx.text.slice(0, 12000),
-        people: to.map((t) => t.name || t.email), portcos, portcoOptions: portcoOptions.slice(0, 400),
+        request: text.slice(0, 4000), sourceKind: ctx.sourceKind, sourceId: ctx.sourceId,
+        ...(ctx.recordId ? { recordId: ctx.recordId } : {}),
+        ...(ctx.workstreamGid ? { workstreamGid: ctx.workstreamGid } : {}),
+        sourceTitle: ctx.title, sourceText: ctx.text.slice(0, 12000),
+        ...(ctx.nextSteps?.length ? { nextSteps: ctx.nextSteps.slice(0, 30) } : {}),
+        people: to.map((t) => t.name || t.email),
+        ...(ctx.people.length ? { taggedPeople: ctx.people } : {}),
+        portcos, portcoOptions: portcoOptions.slice(0, 400),
         senderName: me?.displayName, currentDraft: (mode === "log" ? logNote : body).slice(0, 8000) || undefined, focusCompany: ctx.focusCompany, stakeholders: ctx.stakeholders?.slice(0, 4000) || undefined,
         conversation: previous.slice(-40), tone, length,
       } });
@@ -297,11 +332,12 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
       if (r.subject) setSubject(r.subject);
       if (nextBody) { if (r.mode === "log") setLogNote(nextBody); else setBody(nextBody); }
       setPortcos(selectedPortcos);
-      if (r.people.length) {
-        setFound(r.people);
-        setPicked(Object.fromEntries(r.people.map((q, i) => [i, q.preselected])));
+      const pendingPeople = filterUnconfirmedPeople(r.people, to);
+      if (pendingPeople.length) {
+        setFound(pendingPeople);
+        setPicked(Object.fromEntries(pendingPeople.map((q, i) => [i, q.preselected])));
       }
-      const peopleSummary = r.people.map((q) => q.candidates.length
+      const peopleSummary = pendingPeople.map((q) => q.candidates.length
         ? `${q.phrase}: ${q.candidates.map((p) => `${p.name}${p.company ? ` (${p.company})` : ""}`).join(", ")}. ${q.note || "Please confirm the people below."}`
         : `${q.phrase}: ${q.note} Can you give me their full name or company?`);
       addMessage("assistant", [r.reply || (nextBody ? "I've updated the draft below." : "What would you like to clarify?"),
@@ -404,15 +440,16 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
               {to.map((t) => <Badge key={t.email || t.name} variant="secondary" className="gap-1 font-normal">{t.name || t.email}<button type="button" aria-label={`Remove ${t.email || t.name}`} onClick={() => setTo((x) => x.filter((y) => y !== t))}><X className="h-3 w-3" /></button></Badge>)}
             </div>
             {(() => {
-              const onSource = (contextQuery.data || []).filter((p) => !teamMemberFor(p.email) && !to.some((t) => (p.email && t.email === p.email) || (!p.email && t.name === p.name)));
+              const onSource = (contextQuery.data?.people || []).filter((p) => !teamMemberFor(p.email) && !teamMemberFor(p.name) && !to.some((t) => (p.email && t.email.toLowerCase() === p.email.toLowerCase()) || (!p.email && t.name === p.name)));
               if (!onSource.length) return null;
+              const roleLabel = (p: (typeof onSource)[number]) => p.why === "Dell stakeholder" ? "Dell" : p.why === "Tagged on note" ? (p.company ? `${p.company} · note` : "note") : p.why === "Tagged on action" ? (p.company || "tagged") : p.title || p.company;
               return <div className="space-y-1 rounded-md border border-dashed border-border p-2" aria-label="People on this workstream">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{ctx?.sourceKind === "portco" ? "People at this company" : "On this workstream"} — click to add</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{ctx?.sourceKind === "portco" ? "People at this company" : ctx?.sourceKind === "workstream" ? "On this workstream" : "On this action"} — click to add</div>
                 <div className="flex flex-wrap gap-1">
                   {onSource.slice(0, 24).map((p) => <button key={p.email || p.name} type="button" title={[p.title, p.company, p.email || "No email on file"].filter(Boolean).join(" · ")}
                     onClick={() => { setTo((x) => [...x, { name: p.name, email: p.email }]); if (!p.email) toast.warning(`No email on file for ${p.name}`); }}
                     className="rounded-md border border-border px-2 py-0.5 text-left text-[11px] text-muted-foreground hover:border-primary hover:text-foreground">
-                    <Plus className="mr-0.5 inline h-3 w-3" />{p.name}<span className="opacity-70"> · {p.why === "Dell stakeholder" ? "Dell" : p.title || p.company}</span>{!p.email && " (no email)"}
+                    <Plus className="mr-0.5 inline h-3 w-3" />{p.name}<span className="opacity-70"> · {roleLabel(p)}</span>{!p.email && " (no email)"}
                   </button>)}
                 </div>
               </div>;
@@ -451,7 +488,10 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
               <Input className="h-8 text-sm" placeholder="…or add an email address directly" value={addr} onChange={(e) => setAddr(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addRecipient()} />
               <Button size="sm" variant="outline" onClick={addRecipient}>Add</Button>
             </div>
-            {ctx?.people.some((p) => !p.email) && <p className="text-[11px] text-muted-foreground">No email on file for: {ctx.people.filter((p) => !p.email).map((p) => p.name).join(", ")}</p>}
+            {(() => {
+              const missingEmail = (contextQuery.data?.people || []).filter((p) => p.why === "Tagged on action" && !p.email && !teamMemberFor(p.name));
+              return missingEmail.length > 0 ? <p className="text-[11px] text-muted-foreground">No email on file for: {missingEmail.map((p) => p.name).join(", ")}</p> : null;
+            })()}
           </div>
 
           <div className="space-y-1">

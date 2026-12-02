@@ -1162,7 +1162,11 @@ export function ContactDetail({
                           onClick={() => setVicCtx({
                             sourceKind: "contact", sourceId: `contact:${contact.email || contact.name}`,
                             title: `${contact.name}${contact.company ? ` · ${contact.company}` : ""}`,
-                            text: [contact.title && `Title: ${contact.title}`, contact.company && `Company: ${contact.company}`].filter(Boolean).join("\n"),
+                            text: [
+                              contact.title && `Title: ${contact.title}`,
+                              contact.company && `Company: ${contact.company}`,
+                              ...(contact.interactions || []).slice(0, 4).map((i) => `Recent note (${i.date || ""}): ${i.summary}`),
+                            ].filter(Boolean).join("\n"),
                             people: [{ name: contact.name, email: contact.email }],
                             portcos: (contact.portCoIntros || []).filter(Boolean),
                             focusCompany: contact.company || undefined,

@@ -74,11 +74,14 @@ export const Route = createFileRoute("/my-actions")({
 });
 
 const fromNote = (i: NoteInboxItem, kind: "note" | "activity"): ActionContext => ({
-  sourceKind: kind, sourceId: i.recordId, title: i.title,
+  sourceKind: kind, sourceId: i.recordId, recordId: i.recordId,
+  ...(i.link?.workstreamGid ? { workstreamGid: i.link.workstreamGid } : {}),
+  title: i.title,
   text: i.summary,
   nextSteps: i.nextSteps.map((n) => `${n.who ? `${n.who}: ` : ""}${n.action}${n.dueDate ? ` (by ${n.dueDate})` : ""}`),
   people: i.people.filter((p) => p.where !== "Team").map((p) => ({ name: p.name, email: p.email })),
   portcos: (i.portco || "").split(/\s*[,;]\s*/).filter(Boolean),
+  focusCompany: (i.portco || "").split(/\s*[,;]\s*/).map((s) => s.trim()).filter(Boolean)[0] || undefined,
   tracks: (["BD", "GTM"] as const).filter((t) => i.track === t),
 });
 
@@ -600,11 +603,21 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
         </div>
         {!doneShown && <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" onClick={() => onAction({
-            sourceKind: "followup", sourceId: x.activityId || x.id, title: x.summary || `Follow-up with ${x.person}`,
-            text: x.details || x.originalNote || x.summary, people: x.people || [{ name: x.person, email: x.email || "" }],
-            portcos: x.company ? x.company.split(/\s*,\s*/) : [], tracks: x.tracks, followUpActivityId: x.activityId,
-            // A follow-up under a workstream inherits its PortCo and Dell stakeholders so names resolve in context.
-            ...(parent ? { focusCompany: parent.company, stakeholders: parent.dellStakeholders || undefined } : {}),
+            sourceKind: "followup", sourceId: x.activityId || x.id,
+            ...(x.recordId ? { recordId: x.recordId } : {}),
+            ...(gid ? { workstreamGid: gid } : {}),
+            title: x.summary || `Follow-up with ${x.person}`,
+            text: [
+              x.details || x.originalNote || x.summary,
+              x.origin?.title ? `${x.origin.label}${x.origin.date ? ` (${x.origin.date})` : ""}: ${x.origin.title}` : "",
+              x.origin?.text || "",
+              parent?.notes ? `Workstream notes: ${parent.notes}` : "",
+            ].filter(Boolean).join("\n"),
+            people: x.people || (x.person ? [{ name: x.person, email: x.email || "" }] : []),
+            portcos: x.company ? x.company.split(/\s*[,;]\s*/).filter(Boolean) : [],
+            tracks: x.tracks, followUpActivityId: x.activityId,
+            focusCompany: parent?.company || company || x.groupCompany || x.company.split(/\s*[,;]\s*/)[0] || undefined,
+            ...(parent?.dellStakeholders ? { stakeholders: parent.dellStakeholders } : {}),
           })}><Sparkles className="mr-1 h-3.5 w-3.5" />Action with V.I.C.</Button>
           <Button size="sm" variant="outline" disabled={!!busy || !canClose(x)} onClick={() => completeNow(x)}><CheckCircle2 className="mr-1 h-3.5 w-3.5" />Mark complete</Button>
           <Button size="sm" variant={editing ? "secondary" : "outline"} aria-pressed={editing} onClick={() => setEditingId(editing ? "" : x.id)}><Pencil className="mr-1 h-3.5 w-3.5" />Edit</Button>
@@ -666,8 +679,11 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
               </div>
             </div>
             <Button size="sm" className="h-8 shrink-0" onClick={() => onAction({
-              sourceKind: "workstream", sourceId: `ws:${ws.gid}`, title: `${ws.company} – ${ws.name}`,
-              text: [ws.notes, ws.traction, ws.dellStakeholders && `Dell stakeholders: ${ws.dellStakeholders}`, ws.lastActivity && `Last activity: ${ws.lastActivity}`].filter(Boolean).join("\n"),
+              sourceKind: "workstream", sourceId: `ws:${ws.gid}`, workstreamGid: ws.gid, title: `${ws.company} – ${ws.name}`,
+              text: [
+                ws.notes, ws.traction, ws.dellStakeholders && `Dell stakeholders: ${ws.dellStakeholders}`, ws.lastActivity && `Last activity: ${ws.lastActivity}`,
+                wsGroupFu.length ? `Open follow-ups:\n${wsGroupFu.slice(0, 6).map((f) => `- ${f.summary || f.person}${f.due ? ` (due ${f.due.slice(0, 10)})` : ""}`).join("\n")}` : "",
+              ].filter(Boolean).join("\n"),
               people: [], portcos: [ws.company], focusCompany: ws.company, stakeholders: ws.dellStakeholders || undefined,
               tracks: ws.segment === "BD" || ws.segment === "GTM" ? [ws.segment] : [],
             })}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>
