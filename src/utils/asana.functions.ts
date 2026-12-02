@@ -106,9 +106,12 @@ export const createWorkstreamFn = createServerFn({ method: "POST" })
     z
       .object({
         company: z.string().min(1).max(200),
+        urid: z.string().max(80).optional(),
         segment: z.enum(["GTM", "BD"]),
         name: z.string().min(1).max(200),
         owner: z.string().max(120).optional(),
+        notes: z.string().max(20000).optional(),
+        fields: z.record(z.string().max(80), fieldValue).optional(),
       })
       .parse(data),
   )
@@ -117,7 +120,8 @@ export const createWorkstreamFn = createServerFn({ method: "POST" })
       const { createWorkstream } = await import("./portco-store.server");
       const by = await editorName(context.teamEmail);
       // New workstreams belong to whoever creates them unless an owner is chosen.
-      return { ok: true, workstream: await createWorkstream({ ...data, owner: data.owner || by }, by) };
+      const owner = data.owner === undefined ? by : data.owner;
+      return { ok: true, workstream: await createWorkstream({ ...data, owner }, by) };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

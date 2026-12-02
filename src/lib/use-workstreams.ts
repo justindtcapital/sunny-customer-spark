@@ -5,10 +5,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchPortcoWorkstreamsFn } from "@/utils/asana.functions";
 import type { Workstream } from "@/lib/workstream-parse";
+import { upsertWorkstreamList } from "@/lib/workstream-create";
 
 let cache: Workstream[] | null = null;
 let inflight: Promise<Workstream[]> | null = null;
 const listeners = new Set<(w: Workstream[]) => void>();
+
+function notify(w: Workstream[]) {
+  for (const l of listeners) l(w);
+}
 
 function load(): Promise<Workstream[]> {
   if (!inflight) {
@@ -55,7 +60,7 @@ export function useWorkstreams() {
     inflight = null;
     setLoading(true);
     const w = await load();
-    setWorkstreams(w);
+    notify(w);
     setLoading(false);
   }, []);
 
@@ -64,7 +69,15 @@ export function useWorkstreams() {
 
 /** Swap one saved workstream into the shared cache so other panels see it. */
 export function patchWorkstreamCache(w: Workstream) {
-  if (cache) cache = cache.map((x) => (x.gid === w.gid ? w : x));
+  if (!cache) return;
+  cache = cache.map((x) => (x.gid === w.gid ? w : x));
+  notify(cache);
+}
+
+/** Add a newly created workstream to the shared cache so every open panel shows it immediately. */
+export function addWorkstreamToCache(w: Workstream) {
+  cache = upsertWorkstreamList(cache, w);
+  notify(cache);
 }
 
 /** Re-read workstreams for every open panel (e.g. a company edit changed some of them). */
@@ -72,5 +85,5 @@ export async function reloadWorkstreams(): Promise<void> {
   cache = null;
   inflight = null;
   const w = await load();
-  for (const l of listeners) l(w);
+  notify(w);
 }

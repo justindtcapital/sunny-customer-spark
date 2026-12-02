@@ -11,6 +11,7 @@ import { SWD_STATUS_FIELD, normalizeSellWithDell, swdSync } from "@/lib/sell-wit
 import { SELL_IN_FIELD, sellInSync } from "@/lib/sell-in-status";
 import type { StatusSync } from "@/lib/status-sync";
 import { PROFILE_FIELD_DEFS, WORKSTREAM_FIELD_DEFS, cellChangesFromFieldChanges, fieldMeta, planRowEdit, storedOwner, type CellChange } from "@/lib/portco-fields-schema";
+import { validateWorkstreamCreateDraft } from "@/lib/workstream-create";
 
 export const PROFILES_TAB = "PortCo Profiles";
 export const WORKSTREAMS_TAB = "Workstreams";
@@ -361,26 +362,66 @@ export async function updateWorkstream(input: WorkstreamUpdate, by: string): Pro
 }
 
 /** Create a workstream under a PortCo (or the team's PortDev Ops bucket). */
-export async function createWorkstream(input: { company: string; segment: "GTM" | "BD"; name: string; owner?: string }, by: string): Promise<Workstream> {
-  const name = input.name.trim();
-  if (!name) throw new Error("Workstream name is required");
+export async function createWorkstream(
+  input: {
+    company: string;
+    urid?: string;
+    segment: "GTM" | "BD";
+    name: string;
+    owner?: string;
+    notes?: string;
+    fields?: Record<string, string | string[]>;
+  },
+  by: string,
+): Promise<Workstream> {
+  const validated = validateWorkstreamCreateDraft(input);
+  if (!validated.ok) throw new Error(validated.error);
   let company = input.company.trim();
   let urid = "";
   if (company.toLowerCase() !== PORTDEV_OPS.toLowerCase()) {
     const { buildPortfolioCompanies } = await import("./sheets.server");
-    const co = (await buildPortfolioCompanies()).find((c) => c.name.trim().toLowerCase() === company.toLowerCase());
+    const match = (list: Awaited<ReturnType<typeof buildPortfolioCompanies>>) =>
+      list.find((c) => (input.urid && c.urid === input.urid) || c.name.trim().toLowerCase() === company.toLowerCase());
+    const co = match(await buildPortfolioCompanies()) ?? match(await buildPortfolioCompanies(true));
     if (!co) throw new Error(`"${company}" isn't a PortCo in Venture Pulse.`);
     company = co.name;
     urid = co.urid || "";
   } else company = PORTDEV_OPS;
   await ensureTab(WORKSTREAMS_TAB, WORKSTREAM_HEADERS);
+  const { headers, items } = await workstreamRows(true);
+  const activeHeaders = headers.length ? [...headers] : [...WORKSTREAM_HEADERS];
   const id = `ws-${crypto.randomUUID()}`;
   const at = nowIso();
+  const status = validated.fields["Workstream Status"] || "";
+  const isDone = /^(complete|completed)$/i.test(status);
   const cells: Record<string, string> = {
-    "Workstream ID": id, "PortCo URID": urid, Company: company, Segment: input.segment, Name: name,
-    Owner: input.owner ? storedOwner(input.owner) : "", Completed: "FALSE", "Created At": today(), "Updated At": at, "Updated By": by,
+    "Workstream ID": id,
+    "PortCo URID": urid,
+    Company: company,
+    Segment: input.segment,
+    Name: validated.name,
+    Owner: validated.owner,
+    Completed: isDone ? "TRUE" : "FALSE",
+    ...(isDone ? { "Completed At": today() } : {}),
+    "Created At": today(),
+    Notes: validated.notes,
+    ...validated.fields,
+    "Updated At": at,
+    "Updated By": by,
   };
-  await appendSheetRows(WORKSTREAMS_TAB, [WORKSTREAM_HEADERS.map((h) => cells[h] ?? "")], true);
-  await logChanges("workstream", id, company, by, [{ field: "Created", before: "", after: `${input.segment} · ${name}` }]);
+  const missing = Object.keys(cells).filter((h) => cells[h] && !activeHeaders.includes(h) && WORKSTREAM_HEADERS.includes(h));
+  if (missing.length) {
+    await addHeaderColumns(WORKSTREAMS_TAB, activeHeaders.length, missing);
+    activeHeaders.push(...missing);
+  }
+  await appendSheetRows(WORKSTREAMS_TAB, [activeHeaders.map((h) => cells[h] ?? "")], true);
+  await logChanges("workstream", id, company, by, [{ field: "Created", before: "", after: `${input.segment} · ${validated.name}` }]);
+  const synced = SYNCED_STATUS
+    .filter(({ field }) => !!validated.fields[field])
+    .map(({ field, sync }) => ({ field, sync, before: "", after: validated.fields[field]! }));
+  if (synced.length) {
+    const others = workstreamsOfCompany(items, urid, company);
+    await syncCompanyFromWorkstream({ row: 0, cells }, others, synced, by).catch((e) => console.error("[portco-store] Dell status company sync failed", e));
+  }
   return toWorkstream({ row: 0, cells });
 }

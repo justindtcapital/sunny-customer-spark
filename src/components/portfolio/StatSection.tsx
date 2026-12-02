@@ -1,7 +1,7 @@
 // Collapsible PortCo-pane section: a compact stats box (big numbers left, dot
 // chips right) that expands to the full detail list — same look as the
 // Dashboard's Workstreams / Notes & Activity summary cards.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -44,15 +44,19 @@ export function MiniDots({ counts }: { counts: Record<string, number> }) {
   );
 }
 
-export function StatSection({ title, stats, dots, actions, children, defaultOpen = false }: {
+export function StatSection({ title, stats, dots, actions, children, defaultOpen = false, openSignal = 0 }: {
   title: string;
   stats: { label: string; value: ReactNode }[];
   dots?: Record<string, number>;
   actions?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  openSignal?: number;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (openSignal > 0) setOpen(true);
+  }, [openSignal]);
   return (
     <section className="rounded-lg border border-border bg-card p-3">
       <div className="flex items-center justify-between gap-2">

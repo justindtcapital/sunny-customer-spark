@@ -55,6 +55,7 @@ import {
   AlertTriangle,
   UserPlus,
   Trash2,
+  Plus,
 } from "lucide-react";
 import { ContactAvatar } from "@/components/crm/ContactAvatar";
 import { addContact, deletePortfolioCompany } from "@/utils/sheets.functions";
@@ -71,6 +72,7 @@ import { matchActivitiesToCompany } from "@/lib/activity-match";
 import type { PortcoIntelResult, PortcoBriefResult } from "@/utils/sumble.server";
 import { CustomerDiscoveryPanel } from "./CustomerDiscoveryPanel";
 import { EditPortfolioCompanyDialog } from "./EditPortfolioCompanyDialog";
+import { AddWorkstreamDialog } from "./AddWorkstreamDialog";
 import { PortcoSignalsPanel } from "./PortcoSignalsPanel";
 import { StatSection } from "./StatSection";
 import { PortcoCampaigns } from "./PortcoCampaigns";
@@ -137,6 +139,8 @@ export function PortfolioDetail({
   const [insight, setInsight] = useState<InsightNarrative | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
   const [addPersonOpen, setAddPersonOpen] = useState(false);
+  const [addWorkstreamOpen, setAddWorkstreamOpen] = useState(false);
+  const [wsOpenSignal, setWsOpenSignal] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -771,7 +775,7 @@ export function PortfolioDetail({
               </>)}
 
               {show("workstreams") && (<>
-              <StatSection defaultOpen={inline}
+              <StatSection defaultOpen={inline} openSignal={wsOpenSignal}
                 title="Workstreams"
                 stats={[
                   { label: "Streams", value: workstreamsLoading ? "…" : companyWorkstreams.length },
@@ -779,6 +783,17 @@ export function PortfolioDetail({
                   { label: "Completed", value: companyWorkstreams.filter((w) => isWorkstreamCompleted(w)).length },
                 ]}
                 dots={companyWorkstreams.reduce<Record<string, number>>((o, w) => { const k = w.segment || "Other"; o[k] = (o[k] || 0) + 1; return o; }, {})}
+                actions={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11px]"
+                    onClick={() => setAddWorkstreamOpen(true)}
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    Add Workstream
+                  </Button>
+                }
               >
                 <WorkstreamsPanel
                   workstreams={companyWorkstreams}
@@ -1118,6 +1133,14 @@ export function PortfolioDetail({
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={onCompanyUpdate}
+      />
+
+      <AddWorkstreamDialog
+        key={company.id}
+        company={{ name: company.name, ...(company.urid ? { urid: company.urid } : {}) }}
+        open={addWorkstreamOpen}
+        onOpenChange={setAddWorkstreamOpen}
+        onCreated={() => setWsOpenSignal((n) => n + 1)}
       />
 
       <AlertDialog open={deleteOpen} onOpenChange={(o) => !deleting && setDeleteOpen(o)}>
