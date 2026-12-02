@@ -663,7 +663,7 @@ function CrmPage() {
         open={bulkUploadOpen}
         onOpenChange={setBulkUploadOpen}
         portcoOptions={portcoOptions}
-        existingEmails={allContacts.map((c) => c.email)}
+        existingEmails={[...allContacts.map((c) => c.email), ...prospects.map((p) => p.email)].filter(Boolean)}
         onImported={() => router.invalidate()}
       />
 
@@ -672,7 +672,7 @@ function CrmPage() {
       <SmartPasteDialog
         open={pasteOpen}
         onOpenChange={setPasteOpen}
-        existingEmails={allContacts.map((c) => c.email)}
+        existingEmails={[...allContacts.map((c) => c.email), ...prospects.map((p) => p.email)].filter(Boolean)}
         onImported={() => router.invalidate()}
       />
     </div>

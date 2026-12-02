@@ -34,7 +34,7 @@ async function savedPeople(): Promise<SavedPerson[]> {
       const get = (...keys: string[]) => keys.map(k => r[h.indexOf(k)] || "").find(Boolean) || "";
       const name = get("name") || `${get("first name")} ${get("last name")}`.trim();
       const p = { urid: get("urid"), name, email: get("email"), company: get("company"), linkedin: get("linkedin") };
-      return { ...p, where: index === 1 || /^prospect/i.test(get("relationship status")) ? "Prospecting" : "Network", fields: { name, email: p.email, company: p.company, linkedin: p.linkedin, role: get("role","title"), phone: get("phone number","phone"), location: get("location"), prime: get("relationship prime","prime"), sector: get("industry category","sector"), headline: get("headline"), employmentHistory: get("employment history"), source: get("source"), followUp: get("follow up flag") === "TRUE", campaign: get("campaign"), event: get("event"), portcoTags: get("portco tags").split(/[,;]/).map(s => s.trim()).filter(Boolean), stage: get("stage"), researchPurpose: get("research purpose"), reasonSurfaced: get("reason surfaced") } };
+      return { ...p, where: index === 1 || /^prospect/i.test(get("relationship status")) ? "Prospecting" : "Network", fields: { name, email: p.email, company: p.company, linkedin: p.linkedin, role: get("role","title"), phone: get("phone number","phone"), location: get("location"), prime: get("relationship prime","prime"), sector: get("industry category","sector"), headline: get("headline"), employmentHistory: get("employment history"), source: get("source"), followUp: get("follow up flag") === "TRUE", campaign: get("campaign"), event: get("event"), portcoTags: get("portco tags").split(/[,;]/).map(s => s.trim()).filter(Boolean), stage: get("prospecting stage","stage"), researchPurpose: get("research purpose"), reasonSurfaced: get("reason surfaced") } };
     });
   });
 }
@@ -111,10 +111,13 @@ export async function importTargetRows(rawInput: TargetImportInput, journal: Jou
     const previous = journal.prior.find(o => o.key === key);
     if (previous) { outcomes.push(previous); return; }
     const fields = { name, company:r.company,email:r.email,linkedin:r.linkedin,role:r.role,phone:r.phone,location:r.location,sector:r.sector,stage:r.stage,source:r.source,researchPurpose:r.researchPurpose,reasonSurfaced:r.reasonSurfaced,prime:input.prime,campaign:input.campaign,event:input.event,portcoTags:input.portcoTags,followUp:input.followUp };
-    const decision = classify(fields,saved,"Prospecting",false);
+    const prime = canonicalOwnerName(r.prime || input.prime || "");
+    const followUp = r.followUp ?? input.followUp;
+    const mergedFields = { ...fields, prime, followUp };
+    const decision = classify(mergedFields,saved,"Prospecting",false);
     if (decision.status !== "new") { outcomes.push({ key,label:name,status:decision.status,reason:decision.reason }); return; }
-    accepted.push({ ...r,prime:input.prime,campaign:input.campaign,event:input.event,portcoTags:input.portcoTags,followUp:input.followUp });
-    saved.push({ name,email:r.email,company:r.company,linkedin:r.linkedin,where:"Prospecting",fields });
+    accepted.push({ ...r,prime,campaign:input.campaign,event:input.event,portcoTags:input.portcoTags,followUp });
+    saved.push({ name,email:r.email,company:r.company,linkedin:r.linkedin,where:"Prospecting",fields:mergedFields });
     outcomes.push({ key,label:name,status:"changed",reason:"Unique prospect ready to save." });
   });
   // Checkpoint only nonwrites; accepted rows are not complete until persistence.

@@ -37,6 +37,14 @@ import { BulkRunDialog, receiptFromOutcomes, type BulkRunState } from "@/compone
 import type { BulkOutcome } from "@/lib/bulk-operation";
 import { singleNameReport } from "@/lib/paste-parse";
 import { AlertTriangle } from "lucide-react";
+import {
+  IMPORT_DESTINATIONS,
+  destinationLabel,
+  formatImportCompleteMessage,
+  isImportDestinationSelected,
+  type ImportDestination,
+  type ImportDestinationChoice,
+} from "@/lib/import-destination";
 
 interface BulkUploadDialogProps {
   open: boolean;
@@ -47,8 +55,8 @@ interface BulkUploadDialogProps {
   existingEmails?: string[];
   /** Called after a successful import so the caller can refresh its data. */
   onImported?: () => void | Promise<void>;
-  /** Same review flow for both lists; only the saved Relationship Status differs. */
-  destination?: "network" | "prospecting";
+  /** Optional pre-selected destination; when omitted the user must choose Network or Prospecting. */
+  destination?: ImportDestination;
 }
 
 interface ParsedRow {
@@ -288,8 +296,13 @@ async function enrichRow(r: ParsedRow): Promise<{ row: ParsedRow; enriched: bool
   }
 }
 
-export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], existingEmails = [], onImported, destination = "network" }: BulkUploadDialogProps) {
-  const prospecting = destination === "prospecting";
+export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], existingEmails = [], onImported, destination }: BulkUploadDialogProps) {
+  const [selectedDestination, setSelectedDestination] = useState<ImportDestinationChoice>(destination ?? "");
+  useEffect(() => {
+    if (open) setSelectedDestination(destination ?? "");
+  }, [open, destination]);
+  const prospecting = selectedDestination === "prospecting";
+  const destLabel = destinationLabel(selectedDestination);
   const [campaign, setCampaign] = useState("");
   const [grid, setGrid] = useState<string[][] | null>(null);
   const [fileName, setFileName] = useState("");
@@ -402,6 +415,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
   }, [eventName, rows]);
 
   const reset = () => {
+    setSelectedDestination(destination ?? "");
     setGrid(null);
     setFileName("");
     setMapping(emptyMapping());
@@ -429,10 +443,12 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
     });
 
   const submit = async () => {
-    if (!rows.length) return;
+    if (!rows.length || !isImportDestinationSelected(selectedDestination)) return;
+    const chosenDest = selectedDestination;
+    const chosenLabel = destinationLabel(chosenDest);
     setBusy(true);
     const left = attention.length;
-    setRun({ title: `Importing ${rows.length} contact${rows.length === 1 ? "" : "s"}`, step: "validate", total: enrichOnImport ? rows.length : 0, processed: 0 });
+    setRun({ title: `Importing ${rows.length} contact${rows.length === 1 ? "" : "s"} to ${chosenLabel}`, step: "validate", total: enrichOnImport ? rows.length : 0, processed: 0 });
     try {
       const prepared = [];
       for (const original of rows) {
@@ -442,27 +458,29 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
         prepared.push({ name:r.name,email:r.email,role:r.title,company:r.company,phone:r.phone,location:r.location,prime:r.prime,sector:r.sector,linkedin:r.linkedin,headline:r.headline,employmentHistory:r.employmentHistory,source:"CSV Import",followUp:Boolean(eventName.trim()) || isFlaggedForFollowUp(r.email) });
       }
       setRun(r => r && { ...r, step: "apply", total: 0 });
-      const result = prospecting
+      const result = chosenDest === "prospecting"
         ? await importTargets({ data: {
-            targets: prepared.map(p => { const [firstName, ...rest] = p.name.trim().split(/\s+/); return { firstName: firstName || p.email, lastName: rest.join(" "), company: p.company, role: p.role, linkedin: p.linkedin, email: p.email, phone: p.phone, location: p.location, sector: p.sector, stage: "Prospecting", source: source.trim() || "CSV Import", researchPurpose: "", reasonSurfaced: "" }; }),
+            targets: prepared.map(p => { const [firstName, ...rest] = p.name.trim().split(/\s+/); return { firstName: firstName || p.email, lastName: rest.join(" "), company: p.company, role: p.role, linkedin: p.linkedin, email: p.email, phone: p.phone, location: p.location, sector: p.sector, stage: "Prospecting", source: source.trim() || "CSV Import", researchPurpose: "", reasonSurfaced: "", prime: p.prime, followUp: p.followUp }; }),
             campaign: campaign.trim(), event: eventName.trim(), portcoTags: portcoNames, followUp: Boolean(eventName.trim()) || (rows.length > 0 && followUpEmails.size === rows.length),
           } })
         : await importContactsBatch({ data: { contacts:prepared,event:eventName.trim(),portcos:portcoNames,portcoSources:portcoSources,sourceNote:source.trim() } });
-      if (prospecting && campaign.trim()) invalidateCampaignCache();
+      if (chosenDest === "prospecting" && campaign.trim()) invalidateCampaignCache();
       setRun(r => r && { ...r, step: "verify" });
       const outcomes = ((result as { outcomes?: BulkOutcome[] }).outcomes) || [];
-      const receipt = outcomes.length ? receiptFromOutcomes(outcomes, "Imported")
-        : { doneLabel: "Imported", done: [{ label: `${result.added} new contacts` }], skipped: [{ label: `${result.duplicates} already in contacts` }], problems: result.review ? [{ label: `${result.review} need review in Admin` }] : [] };
+      const receipt = outcomes.length ? receiptFromOutcomes(outcomes, `Imported to ${chosenLabel}`)
+        : { doneLabel: `Imported to ${chosenLabel}`, done: [{ label: `${result.added} new contact${result.added === 1 ? "" : "s"} added to ${chosenLabel}` }], skipped: [{ label: `${result.duplicates} already in contacts` }], problems: result.review ? [{ label: `${result.review} need review in Admin` }] : [] };
       const eventUrid = eventName.trim() ? await plannerUridFor(eventName).catch(() => "") : "";
       if (eventName.trim() && !eventUrid) receipt.problems.push({ label: `Couldn't find ${eventName.trim()} in the Event Tracker`, reason: "attendees not added — use Match tagged attendees on Events" });
       if (eventUrid) {
-        const n = await addPlannerAttendeesFn({ data: { attendees: prepared.map(p => ({ eventUrid, name: p.name, email: p.email, kind: prospecting ? "Prospect" : "Network", status: "Attended", date: "" })) } })
+        const n = await addPlannerAttendeesFn({ data: { attendees: prepared.map(p => ({ eventUrid, name: p.name, email: p.email, kind: chosenDest === "prospecting" ? "Prospect" : "Network", status: "Attended", date: "" })) } })
           .then(r => r.added).catch(() => -1);
         if (n >= 0) receipt.done.push({ label: `${n} added to ${eventName.trim()} attendees` });
         else receipt.problems.push({ label: `Couldn't add people to ${eventName.trim()} attendees`, reason: "use Match tagged attendees on Events" });
       }
       if (left) receipt.skipped.push({ label: `${left} row${left === 1 ? "" : "s"} left unfixed in the file`, reason: "not imported" });
       setRun(r => r && { ...r, step: "done", receipt });
+      const summaryMsg = formatImportCompleteMessage(chosenDest, { added: result.added, duplicates: result.duplicates, review: result.review });
+      if (result.review) toast.warning(summaryMsg); else toast.success(summaryMsg);
       if (result.added) await onImported?.();
       reset(); onOpenChange(false);
     } catch (e) { setRun(r => r && { ...r, error: e instanceof Error ? e.message : "Import failed; review Admin before retrying." }); }
@@ -476,15 +494,49 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
     <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}>
       <DialogContent className="sm:max-w-2xl max-h-[90vh] grid-rows-[auto_1fr_auto]">
         <DialogHeader>
-          <DialogTitle>{prospecting ? "Import to Prospecting" : "Import to Network"}</DialogTitle>
+          <DialogTitle>{destLabel ? `Import to ${destLabel}` : "Import contacts"}</DialogTitle>
           <DialogDescription className="text-xs">
-            Upload a CSV. Columns are auto-matched by header — adjust the mapping below if anything is off.
+            Upload a CSV, choose whether new people go to Network or Prospecting, and review column mapping before confirming.{" "}
             {prospecting ? "Name plus an email, LinkedIn URL or company is required. New people enter as Prospecting." : "Name plus an email or company is required — enrichment can fill in the rest."} Optionally tag everyone by event, portfolio company, and/or source.
           </DialogDescription>
         </DialogHeader>
 
         {/* Body scrolls; header + footer stay pinned so Import is always reachable. */}
         <div className="space-y-4 py-2 min-h-0 overflow-y-auto -mx-6 px-6">
+          <div>
+            <Label className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground mb-1.5 block">
+              Destination *
+            </Label>
+            <div role="radiogroup" aria-label="Import destination" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {IMPORT_DESTINATIONS.map((opt) => {
+                const active = selectedDestination === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-label={opt.label}
+                    aria-checked={active}
+                    onClick={() => setSelectedDestination(opt.value)}
+                    className={`rounded-md border px-3 py-2 text-left transition-colors ${
+                      active
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : !selectedDestination
+                          ? "border-destructive/50 bg-background text-foreground hover:bg-muted/50"
+                          : "border-border bg-background text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    <div className="text-xs font-semibold">{opt.label}</div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5">{opt.description}</div>
+                  </button>
+                );
+              })}
+            </div>
+            {!selectedDestination && (
+              <p className="text-[10px] text-destructive mt-1">Required: choose Network or Prospecting before importing.</p>
+            )}
+          </div>
+
           <div>
             <Label className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground mb-1 block">CSV file</Label>
             <Input
@@ -663,9 +715,20 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <Label className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground block">
-                        Preview · {rows.length} {rows.length === 1 ? "person" : "people"}
-                      </Label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Label className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground block">
+                          Preview · {rows.length} {rows.length === 1 ? "person" : "people"}
+                        </Label>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                            destLabel
+                              ? "border-primary/40 bg-primary/10 text-primary"
+                              : "border-destructive/50 bg-destructive/10 text-destructive"
+                          }`}
+                        >
+                          {destLabel ? `Destination: ${destLabel}` : "Destination required"}
+                        </span>
+                      </div>
                       <span className="text-[10px] text-muted-foreground">
                         {followUpEmails.size} flagged for follow-up
                         {eventName.trim() ? " · event → all flagged" : ""}
@@ -770,10 +833,16 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={rows.length === 0 || busy || !eventDecided} onClick={submit} title={!eventDecided ? "Pick the event, or Not event-related" : undefined}>
+          <Button
+            disabled={rows.length === 0 || busy || !eventDecided || !selectedDestination}
+            onClick={submit}
+            title={!selectedDestination ? "Choose Network or Prospecting" : !eventDecided ? "Pick the event, or Not event-related" : undefined}
+          >
             {busy
               ? enrichOnImport ? "Enriching & importing…" : "Importing…"
-              : `Import ${rows.length || ""} contact${rows.length === 1 ? "" : "s"}`}
+              : destLabel
+                ? `Import ${rows.length || ""} contact${rows.length === 1 ? "" : "s"} to ${destLabel}`
+                : "Choose destination to import"}
           </Button>
         </DialogFooter>
       </DialogContent>

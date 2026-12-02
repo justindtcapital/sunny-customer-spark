@@ -609,6 +609,8 @@ export const importTargets = createServerFn({ method: "POST" })
         source: string;
         researchPurpose: string;
         reasonSurfaced?: string;
+        prime?: string;
+        followUp?: boolean;
       }>;
       /** Applied to every row in the batch (list-level tagging). */
       campaign?: string;
