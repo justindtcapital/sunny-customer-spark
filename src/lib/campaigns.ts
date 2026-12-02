@@ -401,3 +401,39 @@ export function memberRowsFor(campaignIds: string[], campaignId: string): number
   });
   return out;
 }
+
+// ── Name list search + sort (Campaign Manager) ─────────────────
+
+/** Alphabetical direction for a list of names. */
+export type NameSort = "az" | "za";
+
+/**
+ * Keep the people whose name contains `query`, ignoring case and surrounding spaces.
+ * An empty query returns the list unchanged. `extraFields` lets a list that already
+ * searches title/company/email keep doing so — name matching is never narrower.
+ */
+export function searchPeople<T extends { name: string }>(
+  people: T[],
+  query: string,
+  extraFields?: (p: T) => string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return people;
+  return people.filter((p) => (extraFields ? `${p.name} ${extraFields(p)}` : p.name).toLowerCase().includes(q));
+}
+
+/**
+ * Order names A–Z or Z–A, case-insensitively, with blank names always last.
+ * Returns a new array; the input is never mutated.
+ */
+export function sortPeopleByName<T extends { name: string }>(people: T[], sort: NameSort): T[] {
+  const dir = sort === "za" ? -1 : 1;
+  return [...people].sort((a, b) => {
+    const an = (a.name || "").trim();
+    const bn = (b.name || "").trim();
+    if (!an && !bn) return 0;
+    if (!an) return 1;
+    if (!bn) return -1;
+    return an.localeCompare(bn, "en", { sensitivity: "base" }) * dir;
+  });
+}

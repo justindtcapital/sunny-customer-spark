@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import { Linkedin, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,12 +10,24 @@ export function PeopleTable({
   selectable,
   onRemove,
   badge,
+  emptyState,
 }: {
   people: CandidatePerson[];
   selectable?: { isSelected: (p: CandidatePerson) => boolean; toggle: (p: CandidatePerson) => void };
   onRemove?: (p: CandidatePerson) => void;
   badge?: (p: CandidatePerson) => string;
+  /** Replaces the "No people." row, e.g. a name-search empty state. */
+  emptyState?: ReactNode;
 }) {
+  // Stable per-person keys so reordering (A–Z / Z–A) keeps rows mounted; a
+  // repeated key only happens for identical duplicate rows, which get a counter.
+  const seen = new Map<string, number>();
+  const keyOf = (p: CandidatePerson) => {
+    const k = personKeyOf(p);
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    return n === 1 ? k : `${k}-${n}`;
+  };
   return (
     <div className="max-h-[420px] overflow-auto rounded-md border border-border">
       <table className="w-full text-xs">
@@ -30,8 +43,8 @@ export function PeopleTable({
           </tr>
         </thead>
         <tbody>
-          {people.map((p, i) => (
-            <tr key={`${personKeyOf(p)}-${i}`} className="border-t border-border">
+          {people.map((p) => (
+            <tr key={keyOf(p)} className="border-t border-border">
               {selectable && (
                 <td className="px-2">
                   <Checkbox checked={selectable.isSelected(p)} onCheckedChange={() => selectable.toggle(p)} aria-label={`Select ${p.name}`} />
@@ -65,7 +78,7 @@ export function PeopleTable({
           {people.length === 0 && (
             <tr>
               <td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">
-                No people.
+                {emptyState ?? "No people."}
               </td>
             </tr>
           )}

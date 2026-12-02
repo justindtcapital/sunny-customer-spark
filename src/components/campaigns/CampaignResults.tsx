@@ -11,7 +11,8 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { closeCampaign, fetchCampaignResults, saveCampaignFn, saveCampaignResults } from "@/utils/campaigns.functions";
-import { type CampaignMember, type CampaignRecord } from "@/lib/campaigns";
+import { type CampaignMember, type CampaignRecord, searchPeople, sortPeopleByName, type NameSort } from "@/lib/campaigns";
+import { NameListControls, NameListEmpty } from "@/components/campaigns/NameListControls";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 import { RESULT_LABEL, RESULT_OPTIONS, campaignTypeOf, isClosedStatus, isEventType, normalizeResult, resultOptionsFor, type CampaignResult } from "@/lib/campaign-results";
 
@@ -57,6 +58,8 @@ export function CampaignResults({
   useEffect(() => setMarks(new Map(saved)), [saved]);
 
   const [onlyUnmarked, setOnlyUnmarked] = useState(false);
+  const [nameQ, setNameQ] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
   const [busy, setBusy] = useState<"" | "save" | "close" | "reopen">("");
   const [confirmClose, setConfirmClose] = useState(false);
   const [eventName, setEventName] = useState(campaign.events[0] || "");
@@ -135,7 +138,19 @@ export function CampaignResults({
     }
   };
 
-  const rows = members.filter((m) => !onlyUnmarked || !markOf(m.personKey).result);
+  const rows = useMemo(
+    () =>
+      sortPeopleByName(
+        searchPeople(
+          members.filter((m) => !onlyUnmarked || !markOf(m.personKey).result),
+          nameQ,
+          (m) => `${m.title} ${m.company} ${m.email}`,
+        ),
+        nameSort,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [members, onlyUnmarked, nameQ, nameSort, marks],
+  );
   const loading = loadingMembers || resultsQ.isLoading;
   const attendingCount = counts.confirmed || 0;
   const summary: CampaignResult[] = counts["follow-up"] ? [...RESULT_OPTIONS, "follow-up"] : RESULT_OPTIONS;
@@ -163,8 +178,17 @@ export function CampaignResults({
       ) : !members.length ? (
         <p className="text-xs text-muted-foreground">Nobody is on this campaign yet.</p>
       ) : (
-        <div className="divide-y divide-border rounded-md border border-border max-h-[60vh] overflow-auto">
-          {rows.map((m) => {
+        <div className="space-y-2">
+          <NameListControls
+            query={nameQ}
+            onQuery={setNameQ}
+            sort={nameSort}
+            onSort={setNameSort}
+            shown={rows.length}
+            total={members.length}
+          />
+          <div className="divide-y divide-border rounded-md border border-border max-h-[60vh] overflow-auto">
+            {rows.map((m) => {
             const k = markOf(m.personKey);
             return (
               <div key={m.personKey} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
@@ -191,7 +215,9 @@ export function CampaignResults({
                 </div>
               </div>
             );
-          })}
+            })}
+            {rows.length === 0 && <NameListEmpty query={nameQ} onClear={() => setNameQ("")} />}
+          </div>
         </div>
       )}
 

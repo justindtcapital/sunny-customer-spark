@@ -51,6 +51,7 @@ import { CampaignList, CampaignTypeBadge } from "@/components/campaigns/Campaign
 import { CampaignResults } from "@/components/campaigns/CampaignResults";
 import { EventLandscapeWizard, type EventLandscapeWizardTarget } from "@/components/landscapes/EventLandscapeWizard";
 import { fetchEventLandscapesFn } from "@/utils/event-landscape.functions";
+import { NameListControls, NameListEmpty } from "@/components/campaigns/NameListControls";
 import { PeopleTable } from "@/components/campaigns/PeopleTable";
 import { PortcoAudience } from "@/components/campaigns/PortcoAudience";
 import { NetworkAudience } from "@/components/campaigns/NetworkAudience";
@@ -76,6 +77,9 @@ import {
   type CandidatePerson,
   type FollowUpUnit,
   summarizeMembers,
+  searchPeople,
+  sortPeopleByName,
+  type NameSort,
 } from "@/lib/campaigns";
 import { fetchContacts, fetchTargets, fetchPortfolioCompanies } from "@/utils/sheets.functions";
 import { findProspects } from "@/utils/prospects.functions";
@@ -986,12 +990,15 @@ function CampaignOverview({
   ];
   const s = summarizeMembers(members);
   const [search, setSearch] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
   const [open, setOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removeNew, setRemoveNew] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const shown = members.filter((m) =>
-    `${m.name} ${m.title} ${m.company} ${m.email}`.toLowerCase().includes(search.trim().toLowerCase()),
+  const shown = useMemo(
+    () => sortPeopleByName(searchPeople(members, search, (m) => `${m.title} ${m.company} ${m.email}`), nameSort),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [q.data, tagged, search, nameSort],
   );
   const fmt = (d: string) => (d ? d.slice(0, 10) : "—");
 
@@ -1053,7 +1060,16 @@ function CampaignOverview({
           </div>
           {members.length > 0 && (
             <>
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people in this campaign" className="h-8 text-xs" />
+              <NameListControls
+                query={search}
+                onQuery={setSearch}
+                sort={nameSort}
+                onSort={setNameSort}
+                shown={shown.length}
+                total={members.length}
+                placeholder="Search people in this campaign"
+                noun="people"
+              />
               <div className="max-h-56 overflow-auto rounded-md border border-border">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 text-muted-foreground sticky top-0">
@@ -1084,6 +1100,13 @@ function CampaignOverview({
                         </td>
                       </tr>
                     ))}
+                    {shown.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-2 py-1">
+                          <NameListEmpty query={search} onClear={() => setSearch("")} noun="people" />
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1253,6 +1276,12 @@ function ExternalSearch({ onAdd }: { onAdd: (p: CandidatePerson[]) => void }) {
   const [levels, setLevels] = useState<string[]>(["VP", "Director"]);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<CandidatePerson[]>([]);
+  const [q, setQ] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
+  const shown = useMemo(
+    () => sortPeopleByName(searchPeople(results, q, (p) => `${p.company} ${p.title}`), nameSort),
+    [results, q, nameSort],
+  );
 
   const search = async () => {
     setBusy(true);
@@ -1347,7 +1376,19 @@ function ExternalSearch({ onAdd }: { onAdd: (p: CandidatePerson[]) => void }) {
       <p className="text-[11px] text-muted-foreground">
         New people found here are added to Prospecting when you confirm the list. Apollo searches are free; masked last names (e.g. Kh***h) help spot-check against LinkedIn. Separate multiple locations with ";".
       </p>
-      {results.length > 0 && <PeopleTable people={results} />}
+      {results.length > 0 && (
+        <div className="space-y-2">
+          <NameListControls
+            query={q}
+            onQuery={setQ}
+            sort={nameSort}
+            onSort={setNameSort}
+            shown={shown.length}
+            total={results.length}
+          />
+          <PeopleTable people={shown} emptyState={<NameListEmpty query={q} onClear={() => setQ("")} />} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1355,6 +1396,12 @@ function ExternalSearch({ onAdd }: { onAdd: (p: CandidatePerson[]) => void }) {
 function UploadPeople({ onAdd }: { onAdd: (p: CandidatePerson[]) => void }) {
   const [text, setText] = useState("");
   const parsed = useMemo(() => parseCandidateCsv(text), [text]);
+  const [q, setQ] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
+  const preview = useMemo(
+    () => sortPeopleByName(searchPeople(parsed, q, (p) => `${p.company} ${p.title}`), nameSort).slice(0, 100),
+    [parsed, q, nameSort],
+  );
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -1383,7 +1430,19 @@ function UploadPeople({ onAdd }: { onAdd: (p: CandidatePerson[]) => void }) {
           Add {parsed.length}
         </Button>
       </div>
-      {parsed.length > 0 && <PeopleTable people={parsed.slice(0, 100)} />}
+      {parsed.length > 0 && (
+        <div className="space-y-2">
+          <NameListControls
+            query={q}
+            onQuery={setQ}
+            sort={nameSort}
+            onSort={setNameSort}
+            shown={preview.length}
+            total={parsed.length}
+          />
+          <PeopleTable people={preview} emptyState={<NameListEmpty query={q} onClear={() => setQ("")} />} />
+        </div>
+      )}
     </div>
   );
 }
@@ -1409,10 +1468,12 @@ function ConfirmStep({
 }) {
   const save = useServerFn(addCampaignMembers);
   const [q, setQ] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
   const [busy, setBusy] = useState(false);
   const [prime, setPrime] = useState("");
-  const filtered = staged.filter((p) =>
-    `${p.name} ${p.company} ${p.title} ${p.email}`.toLowerCase().includes(q.trim().toLowerCase()),
+  const filtered = useMemo(
+    () => sortPeopleByName(searchPeople(staged, q, (p) => `${p.company} ${p.title} ${p.email}`), nameSort),
+    [staged, q, nameSort],
   );
   const newCount = staged.filter((p) => p.origin !== "network" && p.origin !== "prospect").length;
 
@@ -1445,10 +1506,14 @@ function ConfirmStep({
     <div className="space-y-4">
       <div className="rounded-lg border border-border bg-card p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-64">
-            <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-            <Input className="pl-7" placeholder="Refine…" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
+          <NameListControls
+            query={q}
+            onQuery={setQ}
+            sort={nameSort}
+            onSort={setNameSort}
+            shown={filtered.length}
+            total={staged.length}
+          />
           <span className="text-xs text-muted-foreground">
             {staged.length} to add · {members.length} already in campaign
           </span>
@@ -1475,6 +1540,7 @@ function ConfirmStep({
           people={filtered}
           onRemove={(p) => onStaged(staged.filter((x) => x !== p))}
           badge={(p) => (p.origin === "network" || p.origin === "prospect" ? p.origin : `new · ${p.origin}`)}
+          emptyState={<NameListEmpty query={q} onClear={() => setQ("")} />}
         />
         <p className="text-[11px] text-muted-foreground">
           People already in Network or Prospecting stay exactly as they are; only the campaign is added. New people
@@ -1552,6 +1618,12 @@ function ActionSteps({
   const [fuOwner, setFuOwner] = useState(campaign.owner || CAMPAIGN_TEAM[0]);
   const [fuPicked, setFuPicked] = useState<Set<string>>(new Set());
   const [sendMode, setSendMode] = useState<CampaignSendMode>("individual");
+  const [nameQ, setNameQ] = useState("");
+  const [nameSort, setNameSort] = useState<NameSort>("az");
+  const visibleMembers = useMemo(
+    () => sortPeopleByName(searchPeople(members, nameQ, (m) => `${m.title} ${m.company} ${m.email}`), nameSort),
+    [members, nameQ, nameSort],
+  );
 
   const draftFor = (m: CampaignMember): Draft =>
     drafts[m.personKey] || {
@@ -1893,7 +1965,16 @@ function ActionSteps({
 
           <div className="rounded-lg border border-border bg-card p-4 space-y-2 max-h-[520px] overflow-auto">
             <p className="text-xs font-semibold text-foreground">Per-person drafts ({members.length})</p>
-            {members.map((m) => {
+            <NameListControls
+              query={nameQ}
+              onQuery={setNameQ}
+              sort={nameSort}
+              onSort={setNameSort}
+              shown={visibleMembers.length}
+              total={members.length}
+            />
+            {visibleMembers.length === 0 && <NameListEmpty query={nameQ} onClear={() => setNameQ("")} />}
+            {visibleMembers.map((m) => {
               const d = draftFor(m);
               return (
                 <details key={m.personKey} className="rounded-md border border-border px-3 py-2">
@@ -2021,6 +2102,17 @@ function ActionSteps({
         </div>
       )}
       <div className="rounded-lg border border-border bg-card">
+        <div className="px-2 py-2">
+          <NameListControls
+            query={nameQ}
+            onQuery={setNameQ}
+            sort={nameSort}
+            onSort={setNameSort}
+            shown={visibleMembers.length}
+            total={members.length}
+            noun="people"
+          />
+        </div>
         <table className="w-full text-xs">
           <thead className="bg-muted text-muted-foreground">
             <tr>
@@ -2031,7 +2123,7 @@ function ActionSteps({
             </tr>
           </thead>
           <tbody>
-            {members.map((m) => {
+            {visibleMembers.map((m) => {
               const d = draftFor(m);
               const sent = sentNow.has(m.personKey) || !!m.sentDate;
               return (
@@ -2095,6 +2187,13 @@ function ActionSteps({
                 </tr>
               );
             })}
+            {visibleMembers.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-2 py-1">
+                  <NameListEmpty query={nameQ} onClear={() => setNameQ("")} noun="people" />
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
