@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   financialCompanies, formatCompactRevenue, formatEditableRevenue, parseRevenue,
   revenueYears, RevenueEntrySchema, RevenueNoteSchema,
+  financialRowKey, visibleFinancialCompanies, toggleFinancialCompany, parseHiddenFinancialCompanies,
 } from "./dell-financial";
 import { dellRowsFrom, type DellWorkstreamInput } from "./dell-leverage";
 
@@ -11,6 +12,31 @@ const workstream = (overrides: Partial<DellWorkstreamInput>): DellWorkstreamInpu
 });
 
 describe("Dell financial review", () => {
+  const selectionCompanies = [
+    { key: "alpha", name: "Alpha", motion: "Sell-In" as const },
+    { key: "alpha", name: "Alpha", motion: "Sell-With" as const },
+    { key: "beta", name: "Beta", motion: "Sell-With" as const },
+  ];
+  it("deselects only the chosen company's revenue motion without changing the source list", () => {
+    const company = selectionCompanies[1];
+    if (!company) throw new Error("Missing company fixture");
+    const hidden = toggleFinancialCompany([], company, false);
+    expect(hidden).toEqual(["alpha:Sell-With"]);
+    expect(visibleFinancialCompanies(selectionCompanies, hidden).map((c) => financialRowKey(c.key, c.motion))).toEqual(["alpha:Sell-In", "beta:Sell-With"]);
+    expect(selectionCompanies).toHaveLength(3);
+  });
+  it("allows hidden companies to be selected again without duplicate exclusions", () => {
+    const company = selectionCompanies[1];
+    if (!company) throw new Error("Missing company fixture");
+    const hidden = toggleFinancialCompany(["alpha:Sell-With"], company, false);
+    expect(hidden).toEqual(["alpha:Sell-With"]);
+    expect(visibleFinancialCompanies(selectionCompanies, toggleFinancialCompany(hidden, company, true))).toEqual(selectionCompanies);
+  });
+  it("restores saved selections and safely ignores malformed device preferences", () => {
+    expect(parseHiddenFinancialCompanies('["alpha:Sell-With","alpha:Sell-With",42]')).toEqual(["alpha:Sell-With"]);
+    expect(parseHiddenFinancialCompanies("invalid")).toEqual([]);
+    expect(parseHiddenFinancialCompanies(null)).toEqual([]);
+  });
   it("includes Existing Sell-In and Sell-With companies once, not progressing or stalled companies", () => {
     const rows = dellRowsFrom([
       workstream({ sellInStatus: "Existing - Growing", maturity: "Existing - On Dell Paper" }),

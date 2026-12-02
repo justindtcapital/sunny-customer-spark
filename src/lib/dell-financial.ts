@@ -4,6 +4,21 @@ import { portCoKey } from "./portco-canonical";
 import type { PortfolioCompany } from "./types";
 
 export interface FinancialCompany { key: string; name: string; motion: DellMotion }
+/** Visibility is per company and motion; hiding revenue never changes eligibility or amounts. */
+export const financialRowKey = (companyKey: string, motion: string) => `${companyKey}:${motion}`;
+export function visibleFinancialCompanies(companies: FinancialCompany[], hidden: readonly string[]): FinancialCompany[] {
+  return companies.filter((company) => !hidden.includes(financialRowKey(company.key, company.motion)));
+}
+export function toggleFinancialCompany(hidden: readonly string[], company: FinancialCompany, selected: boolean): string[] {
+  const key = financialRowKey(company.key, company.motion);
+  return selected ? hidden.filter((value) => value !== key) : [...new Set([...hidden, key])];
+}
+export function parseHiddenFinancialCompanies(value: string | null): string[] {
+  try {
+    const parsed: unknown = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? [...new Set(parsed.filter((key): key is string => typeof key === "string"))] : [];
+  } catch { return []; }
+}
 export interface CompanyRevenue { companyKey: string; motion: DellMotion; year: number; revenue: number | null }
 export type RevenueTrend = "up" | "down" | null;
 export interface CompanyTrendNote { companyKey: string; motion: DellMotion; year: number; trend: RevenueTrend; comment: string }
