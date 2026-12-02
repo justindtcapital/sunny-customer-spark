@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Sparkles, ChevronLeft, Building2, Search } from "lucide-react";
 import { CustomerDiscoveryPanel } from "@/components/portfolio/CustomerDiscoveryPanel";
-import { portfolioDomains, type PortfolioCompany } from "@/lib/types";
+import { DOMAIN_CATEGORIES, type PortfolioCompany } from "@/lib/types";
 import { toast } from "sonner";
 
 interface NetworkFinderDialogProps {
@@ -36,7 +36,7 @@ function makeAnchor(name: string, sector: string, description = "", website = ""
     id: `search-${name.trim().toLowerCase()}-${sector.trim().toLowerCase()}`,
     name: name.trim() || sector.trim() || "Network search",
     sector: sector.trim(),
-    domain: portfolioDomains[0],
+    domain: DOMAIN_CATEGORIES[0],
     website,
     linkedinUrl: "",
     location: "",
@@ -69,7 +69,7 @@ export function NetworkFinderDialog({ open, onOpenChange, onImported, companies 
   );
   // Industry suggestions: DTC focus areas plus any distinct portfolio sectors.
   const industryOptions = useMemo(() => {
-    const set = new Set<string>(portfolioDomains as string[]);
+    const set = new Set<string>(DOMAIN_CATEGORIES as readonly string[]);
     for (const c of companies) if (c.sector?.trim()) set.add(c.sector.trim());
     return [...set].sort();
   }, [companies]);

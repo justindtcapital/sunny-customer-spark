@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PortfolioCompany, PortfolioDomain } from "@/lib/types";
-import { portfolioDomains } from "@/lib/types";
+import { DOMAIN_CATEGORIES, domainCategory } from "@/lib/types";
 import {
   Dialog,
   DialogContent,
@@ -92,8 +92,8 @@ const labelClass =
   "text-[10px] uppercase tracking-wider font-semibold text-muted-foreground mb-1 block";
 
 function domainFromFocus(focusArea: string): PortfolioDomain {
-  const n = normalizeFocusArea(focusArea);
-  return (portfolioDomains as string[]).includes(n) ? (n as PortfolioDomain) : "Cloud";
+  const cat = domainCategory(normalizeFocusArea(focusArea));
+  return (DOMAIN_CATEGORIES as readonly string[]).includes(cat) ? (cat as PortfolioDomain) : "Cloud";
 }
 
 // Edit sheet-backed fields for an existing portfolio company. Persists via
@@ -248,7 +248,16 @@ export function EditPortfolioCompanyDialog({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label className={labelClass}>Focus area</Label>
-                <Input className="h-8 text-sm" value={focusArea} onChange={(e) => setFocusArea(e.target.value)} placeholder="AI / Data" />
+                <Select value={focusArea || NONE} onValueChange={(v) => setFocusArea(v === NONE ? "" : v)}>
+                  <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="Select domain" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>—</SelectItem>
+                    {focusArea && !(DOMAIN_CATEGORIES as readonly string[]).includes(focusArea) && (
+                      <SelectItem value={focusArea}>{focusArea}</SelectItem>
+                    )}
+                    {[...DOMAIN_CATEGORIES].sort().map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
               <div>
                 <Label className={labelClass}>HQ</Label>

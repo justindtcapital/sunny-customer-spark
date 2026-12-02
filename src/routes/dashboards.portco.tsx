@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Contact, PortfolioCompany, PortfolioEvent } from "@/lib/types";
+import { domainCategory, type Contact, type PortfolioCompany, type PortfolioEvent } from "@/lib/types";
 import { fetchContacts, fetchPortfolioCompanies } from "@/utils/sheets.functions";
 import {
   fetchAsanaPortcoData,
@@ -121,11 +121,11 @@ function DashboardPage() {
     const websites: Record<string, string> = {};
     const sectors: Record<string, string> = {};
     for (const p of sheetList) {
-      const dom = p.domain || normalizeFocusArea(p.sector);
+      const dom = domainCategory(p.domain || normalizeFocusArea(p.sector));
       for (const key of [portCoKey(p.name || ""), sheetToAsana.get(p.name) || ""]) {
         if (!key) continue;
         if (p.website && !websites[key]) websites[key] = p.website;
-        if (dom && !sectors[key]) sectors[key] = dom;
+        if (dom && dom !== "Other" && !sectors[key]) sectors[key] = dom;
       }
     }
     return { websiteByPortco: websites, sectorByPortco: sectors };

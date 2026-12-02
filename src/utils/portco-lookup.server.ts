@@ -2,6 +2,8 @@
 // company URL (Apollo organization enrich + public page text), draft a summary
 // with the AI gateway, and list senior Apollo people as suggested Key People.
 // Nothing here writes data — the dialog shows every field for manual edit first.
+import { DOMAIN_CATEGORIES, domainCategory } from "@/lib/types";
+import { normalizeFocusArea } from "@/lib/focus-area-utils";
 import { searchPeople, type ApolloPersonResult } from "./apollo.server";
 
 const APOLLO_API_URL = "https://api.apollo.io/api/v1";
@@ -115,7 +117,7 @@ async function aiSummary(name: string, context: string): Promise<{ summary: stri
         {
           role: "system",
           content:
-            'You write concise venture-portfolio company profiles. Reply with JSON only: {"summary": "2-3 factual sentences on what the company does, for whom, and how", "focusArea": "short sector label like AI / Data or Cybersecurity"}. Use only the provided source text; no hype.',
+            `You write concise venture-portfolio company profiles. Reply with JSON only: {"summary": "2-3 factual sentences on what the company does, for whom, and how", "focusArea": "exactly one of: ${DOMAIN_CATEGORIES.join(", ")}"}. Use only the provided source text; no hype.`,
         },
         { role: "user", content: `Company: ${name}\n\nSources:\n${context.slice(0, 9000)}` },
       ],
@@ -130,7 +132,8 @@ async function aiSummary(name: string, context: string): Promise<{ summary: stri
   const raw = data.choices?.[0]?.message?.content || "";
   try {
     const parsed = JSON.parse(raw.replace(/^```(?:json)?|```$/g, "").trim()) as { summary?: string; focusArea?: string };
-    return { summary: (parsed.summary || "").trim(), focusArea: (parsed.focusArea || "").trim() };
+  const normalized = domainCategory(normalizeFocusArea(parsed.focusArea || ""));
+  return { summary: (parsed.summary || "").trim(), focusArea: normalized === "Other" ? "" : normalized };
   } catch {
     return { summary: raw.trim(), focusArea: "" };
   }
@@ -185,11 +188,12 @@ export async function lookupCompany(input: {
   if (ai.summary) sources.push("AI summary");
   else if (!context.length) warnings.push("No public description found — write the summary manually.");
 
+  const fallbackFocus = domainCategory(normalizeFocusArea(orgStr("industry")));
   return {
     name,
     website,
     linkedinUrl,
-    focusArea: ai.focusArea || orgStr("industry"),
+    focusArea: ai.focusArea || (fallbackFocus === "Other" ? "" : fallbackFocus),
     location,
     description: ai.summary || apolloDesc,
     logoUrl: orgStr("logo_url"),

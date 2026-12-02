@@ -148,15 +148,33 @@ export async function pushToLandscapes(opts?: {
       const text = await res.text().catch(() => "");
       if (res.ok) {
         let remoteSummary = `Synced ${payload.active_count} active and ${payload.exited_count} exited companies.`;
+        let remoteErrors: string[] = [];
         try {
-          const parsed = JSON.parse(text) as { summary?: string; upserted?: number };
+          const parsed = JSON.parse(text) as {
+            summary?: string;
+            upserted?: number;
+            updated?: number;
+            inserted?: number;
+            errors?: unknown;
+          };
+          if (Array.isArray(parsed.errors)) {
+            remoteErrors = parsed.errors.filter((e): e is string => typeof e === "string" && e.trim().length > 0);
+          }
           if (typeof parsed.summary === "string" && parsed.summary.trim()) {
             remoteSummary = parsed.summary.trim();
           } else if (typeof parsed.upserted === "number") {
             remoteSummary = `Synced ${parsed.upserted} companies (${payload.active_count} active, ${payload.exited_count} exited).`;
+          } else if (typeof parsed.updated === "number" || typeof parsed.inserted === "number") {
+            const u = parsed.updated ?? 0;
+            const ins = parsed.inserted ?? 0;
+            remoteSummary = `Updated ${u}${ins ? `, added ${ins}` : ""} companies (${payload.active_count} active, ${payload.exited_count} exited).`;
           }
         } catch {
           // Plain-text 200 response is fine
+        }
+        if (remoteErrors.length > 0) {
+          lastError = `Landscapes reported ${remoteErrors.length} error(s): ${remoteErrors.slice(0, 3).join("; ")}`;
+          break;
         }
 
         await logOpsEvent({

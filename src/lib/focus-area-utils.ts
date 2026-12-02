@@ -50,7 +50,7 @@ const FOCUS_ALIASES: Record<string, string> = {
   "developer tooling": "Cloud",
 
   // Logistics / Supply Chain
-  logistics: "Logistics",
+  logistics: "Supply Chain",
   "supply chain": "Supply Chain",
   supplychain: "Supply Chain",
 

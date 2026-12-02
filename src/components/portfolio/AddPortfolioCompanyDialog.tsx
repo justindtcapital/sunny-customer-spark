@@ -13,12 +13,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Building2, Loader2, Search, Users, Sparkles } from "lucide-react";
 import { addPortfolioCompany, addContact } from "@/utils/sheets.functions";
 import { lookupCompanyFn, suggestKeyPeopleFn } from "@/utils/portco-lookup.functions";
 import { enrichContact } from "@/utils/apollo.functions";
 import { toast } from "sonner";
-import type { PortfolioCompany } from "@/lib/types";
+import { DOMAIN_CATEGORIES, type PortfolioCompany } from "@/lib/types";
 import { companyDomainMap, findCompanyClash, normalizeDomain } from "@/lib/company-domains";
 import { saveCompanyDomains } from "./save-company-domains";
 
@@ -228,7 +229,13 @@ export function AddPortfolioCompanyDialog({
           </div>
           <div>
             <Label className={labelClass}>Focus area</Label>
-            <Input className="h-8 text-sm" value={focusArea} onChange={(e) => setFocusArea(e.target.value)} placeholder="AI / Data" />
+            <Select value={focusArea || "__none__"} onValueChange={(v) => setFocusArea(v === "__none__" ? "" : v)}>
+              <SelectTrigger className="h-8 text-sm"><SelectValue placeholder="Select domain" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">—</SelectItem>
+                {[...DOMAIN_CATEGORIES].sort().map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <Label className={labelClass}>HQ</Label>
