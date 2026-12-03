@@ -164,10 +164,14 @@ function DashboardPage() {
   const queryClient = useQueryClient();
 
 
-  const detailCompany = useMemo(
-    () => (detailKey ? companies.find((c) => portCoKey(c.name || "") === detailKey) : undefined),
-    [detailKey, companies],
-  );
+  const detailCompany = useMemo(() => {
+    const company = detailKey ? companies.find((c) => portCoKey(c.name || "") === detailKey) : undefined;
+    if (!company) return undefined;
+    const profileFields = profileFieldsByPortco[portCoKey(company.name || "")];
+    return profileFields
+      ? { ...company, asanaFields: { ...company.asanaFields, ...profileFields } }
+      : company;
+  }, [detailKey, companies, profileFieldsByPortco]);
   const detailContacts = useMemo(() => {
     const d = detailCompany ? extractDomain(detailCompany.website) : "";
     if (!d) return [];

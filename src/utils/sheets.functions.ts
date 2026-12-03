@@ -1,4 +1,5 @@
 import { isLinkedInCompanyUrl } from "@/lib/portco-fields";
+import { signalCompaniesWithProfiles } from "@/lib/signal-company";
 import { requireTeamAuth } from "./team-auth";
 import { createServerFn } from "@tanstack/react-start";
 import { parseToIsoDate, todayIso } from "@/lib/sheet-date";
@@ -84,7 +85,14 @@ import type {
 // copy or fail visibly — never placeholder records.
 const readContacts = lastGoodReader(() => buildContacts(), "Contacts");
 const readTargets = lastGoodReader(() => buildTargets(), "Prospects");
-const readPortfolioCompanies = lastGoodReader(() => buildPortfolioCompanies(), "Portfolio companies");
+const readPortfolioCompanies = lastGoodReader(async () => {
+  const [companies, { readProfiles }] = await Promise.all([
+    buildPortfolioCompanies(),
+    import("./portco-store.server"),
+  ]);
+  const profiles = await readProfiles();
+  return signalCompaniesWithProfiles(companies, profiles);
+}, "Portfolio companies");
 
 export const fetchContacts = createServerFn({ method: "GET" }).handler(() => readContacts());
 

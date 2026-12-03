@@ -3,13 +3,39 @@ import { activeSignalCompanies, confirmsSignalCompany, isExitedSignalCompany, si
 
 describe("Signals company eligibility", () => {
   it("reads exits from the separate Profiles store by URID or exact-name fallback", () => {
-    const merged = signalCompaniesWithProfiles([
+    const merged = signalCompaniesWithProfiles<SignalCompany>([
       { name: "Mirantis", urid: "mirantis-id" }, { name: "Netskope" }, { name: "Savant" },
     ], [
       { company: "Old Mirantis Name", urid: "mirantis-id", fields: { "Company Stage": "Exited" } },
       { company: "Netskope", urid: "", fields: { "DTC Priority": "Exited" } },
     ]);
     expect(activeSignalCompanies(merged).map((c) => c.name)).toEqual(["Savant"]);
+    expect(merged[0]?.asanaFields).toEqual({ "Company Stage": "Exited" });
+  });
+  it("attaches the complete saved investment profile without discarding company fields", () => {
+    const [company] = signalCompaniesWithProfiles([
+      { name: "Skan", urid: "skan-id", asanaFields: { "Archived Field": "kept" } },
+    ], [
+      {
+        company: "Skan",
+        urid: "skan-id",
+        fields: {
+          "DTC Priority": "1 - Needle Mover",
+          "DTC Investment": "41.0",
+          "DTC Ownership": "0.102",
+          "Company Stage": "Series C",
+          "Most Recent Round Date": "2026-05-01",
+        },
+      },
+    ]);
+    expect(company?.asanaFields).toEqual({
+      "Archived Field": "kept",
+      "DTC Priority": "1 - Needle Mover",
+      "DTC Investment": "41.0",
+      "DTC Ownership": "0.102",
+      "Company Stage": "Series C",
+      "Most Recent Round Date": "2026-05-01",
+    });
   });
   it("excludes exited Netskope and Mirantis from the search universe", () => {
     expect(activeSignalCompanies<SignalCompany>([
