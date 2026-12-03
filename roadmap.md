@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Partners: match My Actions priority/status rows and one-click completion with Undo for tracked items, optional notes and next follow-ups; 36 tests and signed-in desktop/phone checks passed; live completion writes blocked to protect existing records.
 - [x] Partners: Workstreams & actions combines partner/contact-linked workstreams, existing team follow-ups and informational tagged next steps with inline Action now; stable context and shared completion preserved; 25 tests plus signed-in Redesign Group/Trace3/WWT and phone checks passed without sending or completing live records.
 - [x] Partners: PortCo Connections includes Redesign Group’s six companies with evidence labels, earliest/latest dates and source links; Activity counts share record membership; 17 tests and signed-in desktop/mobile verified.
 - [x] Partners: combined notes/emails as Activity; added read-only PortCo introductions by company, contact and earliest recorded date with source trails; 16 tests and signed-in Trace3 desktop/mobile verified.

@@ -1,5 +1,7 @@
 # Actions components
 
+- Partner rows reuse My Actions priority/status tokens and NextStepPanel; completion writes only the selected workstream or existing reminder through its current writer, patches scoped caches, restores failures, and supports Undo where the source can reopen. Informational steps log the stable source without creating reminders until a next date is explicitly saved.
+
 - WorkstreamTrail ("Recent activity" in My Actions) is a read-only view over harvested activities and workstream links via src/lib/workstream-trail.ts; it never writes, so it cannot diverge from the activity store.
 - My Actions PortCo/Network filing is the pure fileFollowUp helper (src/lib/action-grouping.ts) plus an optional saved "filing" in the follow-up edit overlay, so PortCo tags are never conflated with the person's company.
 - Follow-up completion in My Actions is one click and optimistic: the item leaves the list and the detail pane shows Completed with Undo plus a "What's next?" box (optional note + quick-date follow-up via scheduleNextStepFn, then Next action); the save retries thrown errors with backoff (src/lib/follow-up-completion.ts withRetry). Scheduled follow-ups chain to the completed one (recordId = its id) so Before/Next (src/lib/action-thread.ts) and the workstream carry forward at read time without extra writes. Note-logged completions via completeActionFn close the follow-up themselves; caches are patched in place, not refetched — avoids Sheets quota bursts.

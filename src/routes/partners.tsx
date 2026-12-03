@@ -18,7 +18,7 @@ import { PARTNER_CATEGORIES, detectPartners, partnerLogoUrl, type Partner, type 
 import { personInText } from "@/lib/network-notes";
 import { formatDistanceToNowStrict, format } from "date-fns";
 import { useWorkstreams } from "@/lib/use-workstreams";
-import { isWorkstreamCompleted } from "@/lib/workstream-parse";
+import { isWorkstreamCompleted, workstreamBarStatus } from "@/lib/workstream-parse";
 import { loadPartners } from "@/lib/use-partners";
 import { addPartnerFn, fetchPartnerDetailFn, fetchPartnersFn, setPartnerDomainsFn } from "@/utils/partners.functions";
 import { useServerFn } from "@tanstack/react-start";
@@ -27,6 +27,11 @@ import { fetchHomeMomentum } from "@/utils/home.functions";
 import { ActionComposer, type ActionContext } from "@/components/actions/ActionComposer";
 import { partnerActions, partnerFollowUpContext, partnerWorkstreamContext, partnerWorkstreams } from "@/lib/partner-actions";
 import { teamMemberFor } from "@/lib/user-ownership";
+import { PartnerActionRow } from "@/components/actions/PartnerActionRow";
+import { PartnerCompletionDialog } from "@/components/actions/PartnerCompletionDialog";
+import { canCompletePartnerReminder, partnerCompletionKey, type PartnerCompletionTarget } from "@/lib/partner-completion";
+import { dropReminders, restoreReminder } from "@/lib/follow-up-completion";
+import type { HomeReminder } from "@/lib/home-momentum";
 
 export const Route = createFileRoute("/partners")({
   head: () => ({
@@ -212,6 +217,7 @@ function PartnerPane({ name }: { name: string }) {
   const fetchHome = useServerFn(fetchHomeMomentum);
   const actionsQ = useQuery({ queryKey: ["partner-actions", "team", email], queryFn: () => fetchHome({ data: { email: email || "", scope: "team" } }), enabled: !!email, staleTime: 60_000 });
   const [actionCtx, setActionCtx] = useState<ActionContext | null>(null);
+  const [completion, setCompletion] = useState<PartnerCompletionTarget | null>(null);
   const [completedActions, setCompletedActions] = useState<Set<string>>(new Set());
   const q = useQuery({ queryKey: ["partner", name], queryFn: () => fetchPartnerDetailFn({ data: { name } }) });
   const d = q.data;
@@ -219,8 +225,8 @@ function PartnerPane({ name }: { name: string }) {
   const { workstreams } = useWorkstreams();
   const ws = useMemo(() => {
     if (!d?.partner) return [];
-    return partnerWorkstreams(workstreams, d.partner, d.contacts);
-  }, [workstreams, d]);
+    return partnerWorkstreams(workstreams, d.partner, d.contacts).filter((w) => !completedActions.has(w.gid));
+  }, [workstreams, d, completedActions]);
   const actions = useMemo(() => d?.partner ? partnerActions(actionsQ.data?.reminders || [], d.partner, d.contacts, ws, d.actionLinks || []).filter((r) => !completedActions.has(r.activityId || r.id)) : [], [actionsQ.data, d, ws, completedActions]);
   const nextSteps = (d?.nextStepActions || []).filter((s) => !completedActions.has(s.sourceId));
   const activeWs = ws.filter((w) => !isWorkstreamCompleted(w)).length;
@@ -307,39 +313,25 @@ function PartnerPane({ name }: { name: string }) {
               {(actionsQ.isError || !!actionsQ.data?.errors.length) && <p className="mb-2 text-xs text-destructive">Some actions are unavailable. <Button size="sm" variant="ghost" onClick={() => void actionsQ.refetch()}>Retry</Button></p>}
               {ws.length + actions.length + nextSteps.length === 0 && !actionsQ.isLoading ? <p className="text-xs text-muted-foreground">No workstreams or open actions linked to {name}.</p> : (
                 <ul className="divide-y divide-border">
-                  {ws.map((w) => (
-                    <li key={w.gid} className="py-1.5 text-sm">
-                      <div className="flex items-start gap-2">
-                      <Link to="/my-actions" search={{ tab: "actions", ws: w.gid, owner: ACTION_OWNERS.find((o) => ownerMatches(w.owner, o.name))?.name }}
-                        className="min-w-0 flex-1 break-words font-medium text-primary hover:underline" title="Open in My Actions">{w.name}</Link>
-                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(partnerWorkstreamContext(w, name))}><Sparkles className="h-3 w-3" />Action now</Button>
-                      </div>
-                      <div className="mt-0.5 flex justify-end gap-1.5">
-                        <Badge variant="outline" className="text-[10px]">{w.company}</Badge>
-                        <Badge variant="outline" className="text-[10px]">{w.segment}</Badge>
-                        {w.workstreamStatus && <Badge variant="secondary" className="text-[10px]">{isWorkstreamCompleted(w) ? "Completed" : w.workstreamStatus}</Badge>}
-                      </div>
-                    </li>
-                  ))}
-                  {actions.map((r) => <li key={`action:${r.id}`} className="py-2 text-sm">
-                    <div className="flex items-start gap-2">
-                      <span className="min-w-0 flex-1 break-words font-medium">{r.summary || `Follow up with ${r.person}`}</span>
-                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(partnerFollowUpContext(r, name, workstreams))}><Sparkles className="h-3 w-3" />Action now</Button>
-                    </div>
-                    <div className="mt-1 flex flex-wrap justify-end gap-1.5 text-xs text-muted-foreground">
-                      <Badge variant="outline" className="text-[10px]">Action</Badge>
-                      {r.company && <span>{r.company}</span>}
-                      {r.due && <span>Due {r.due.slice(0, 10)}</span>}
-                      {r.owner && <span>{teamMemberFor(r.owner)?.displayName || r.owner}</span>}
-                    </div>
-                  </li>)}
-                  {nextSteps.map((step) => <li key={step.sourceId} className="py-2 text-sm">
-                    <div className="flex items-start gap-2">
-                      <span className="min-w-0 flex-1 break-words font-medium">{step.title}</span>
-                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(step)}><Sparkles className="h-3 w-3" />Action now</Button>
-                    </div>
-                    <div className="mt-1 flex flex-wrap justify-end gap-1.5"><Badge variant="outline" className="text-[10px]">Next step</Badge>{step.portcos.map((p) => <span key={p} className="text-xs text-muted-foreground">{p}</span>)}</div>
-                  </li>)}
+                  {ws.map((w) => <PartnerActionRow key={w.gid} title={w.name || w.rawName} company={w.company} priority={w.workstreamPriority}
+                    status={workstreamBarStatus(w)} owner={teamMemberFor(w.owner)?.displayName || w.owner} workstream completed={isWorkstreamCompleted(w)}
+                    onAction={() => setActionCtx(partnerWorkstreamContext(w, name))}
+                    onComplete={() => setCompletion({ kind: "workstream", workstream: w, context: partnerWorkstreamContext(w, name) })}>
+                    <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs"><Link to="/my-actions" search={{ tab: "actions", ws: w.gid, owner: ACTION_OWNERS.find((o) => ownerMatches(w.owner, o.name))?.name }}>Edit</Link></Button>
+                  </PartnerActionRow>)}
+                  {actions.map((r) => {
+                    const gid = r.workstreamGid || (r.recordId?.startsWith("ws:") ? r.recordId.slice(3) : "");
+                    const parent = workstreams.find((w) => w.gid === gid);
+                    const ctx = partnerFollowUpContext(r, name, workstreams);
+                    return <PartnerActionRow key={`action:${r.id}`} title={r.summary || `Follow up with ${r.person}`} company={r.company}
+                      priority={parent?.workstreamPriority} status={parent ? workstreamBarStatus(parent) : "Open"} due={r.due}
+                      owner={teamMemberFor(r.owner)?.displayName || r.owner} canComplete={canCompletePartnerReminder(r)}
+                      onAction={() => setActionCtx(ctx)} onComplete={() => setCompletion({ kind: "followup", reminder: r, context: ctx })}>
+                      <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs"><Link to="/my-actions" search={{ tab: "actions", fu: r.id, owner: teamMemberFor(r.owner)?.displayName }}>Edit</Link></Button>
+                    </PartnerActionRow>;
+                  })}
+                  {nextSteps.map((step) => <PartnerActionRow key={step.sourceId} title={step.title} company={step.portcos.join(", ")} status="Next step"
+                    onAction={() => setActionCtx(step)} onComplete={() => setCompletion({ kind: "step", context: step })} />)}
                 </ul>
               )}
             </Collapsible>}
@@ -379,6 +371,27 @@ function PartnerPane({ name }: { name: string }) {
           </div>
         )}
       <ContactDetail contact={openContact} open={!!openContact} onOpenChange={(o) => !o && setOpenContact(null)} onContactUpdate={setOpenContact} />
+      {completion && <PartnerCompletionDialog key={partnerCompletionKey(completion)} target={completion} actor={teamMemberFor(email || "")?.displayName || ""}
+        onClose={() => setCompletion(null)}
+        onCompleted={() => {
+          const key = partnerCompletionKey(completion);
+          setCompletedActions((ids) => new Set([...ids, key]));
+          if (completion.kind === "followup") {
+            const ownerEmail = teamMemberFor(completion.reminder.owner)?.email;
+            for (const queryKey of [["partner-actions", "team", email], ...(ownerEmail ? [["my-actions", "followups", ownerEmail]] : [])]) qc.setQueryData<{ reminders: HomeReminder[] }>(queryKey, (data) => dropReminders(data, (r) => (r.activityId || r.id) === key));
+          }
+        }}
+        onReopened={() => {
+          const key = partnerCompletionKey(completion);
+          setCompletedActions((ids) => { const next = new Set(ids); next.delete(key); return next; });
+          if (completion.kind === "followup") {
+            const ownerEmail = teamMemberFor(completion.reminder.owner)?.email;
+            for (const queryKey of [["partner-actions", "team", email], ...(ownerEmail ? [["my-actions", "followups", ownerEmail]] : [])]) qc.setQueryData<{ reminders: HomeReminder[] }>(queryKey, (data) => restoreReminder(data, completion.reminder));
+          }
+        }}
+        onScheduled={(next) => {
+          if (next) qc.setQueryData<Awaited<ReturnType<typeof fetchHomeMomentum>>>(["partner-actions", "team", email], (data) => data ? { ...data, reminders: [...data.reminders, next] } : data);
+        }} />}
       <ActionComposer ctx={actionCtx} onClose={() => setActionCtx(null)} onDone={() => {
         if (actionCtx?.followUpActivityId) setCompletedActions((ids) => new Set([...ids, actionCtx.followUpActivityId || ""]));
         if (actionCtx?.sourceId.startsWith("partner-step:")) setCompletedActions((ids) => new Set([...ids, actionCtx.sourceId]));
