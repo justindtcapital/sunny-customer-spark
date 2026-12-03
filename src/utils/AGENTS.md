@@ -1,5 +1,5 @@
 # Server utils rules (knowledge harvest, Drive, Gmail)
-- Partner introductions are a read-only aggregation of direct/legacy contact intro rows and reviewed concrete introduction evidence; group by canonical PortCo with earliest known date, exclude planned intros/event exposure, and link activity through partner or partner-contact review tags.
+- Partner Connections is a read-only evidence index over the same reviewed-record membership as both Activity totals plus direct/legacy introductions; canonical exact normalized company names group sources and dates, with mentions/plans/activity distinct from confirmed introductions so multi-company emails do not imply completed intros.
 
 - V.I.C. domain audits use raw saved classifications and stable URIDs; bulk proposals save through vic-domain-edits with explicit approval, fresh conflict checks, cell-only writes, journal/read-back verification and batched PortCo List sync, so unrelated human fields remain intact.
 

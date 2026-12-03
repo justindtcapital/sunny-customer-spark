@@ -249,7 +249,7 @@ function PartnerPane({ name }: { name: string }) {
               <Stat n={d.contacts.length} label="Contacts" active={view === "contacts"} onClick={() => setView("contacts")} />
               <Stat n={activeWs} label="Active workstreams" active={view === "workstreams"} onClick={() => setView("workstreams")} />
               <Stat n={d.activity.length} label="Activity" active={view === "activity"} onClick={() => setView("activity")} />
-              <Stat n={d.introductions.length} label="PortCo introductions" active={view === "introductions"} onClick={() => setView("introductions")} />
+              <Stat n={d.connections.length} label="PortCo Connections" active={view === "introductions"} onClick={() => setView("introductions")} />
             </div>
             {view === "contacts" && <Collapsible title="Key contacts" count={shownContacts.length}>
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -306,16 +306,16 @@ function PartnerPane({ name }: { name: string }) {
                 </ul>
               )}
             </Collapsible>}
-            {view === "introductions" && <Collapsible title="PortCo introductions" count={d.introductions.length}>
-              {d.introductions.length === 0 ? <p className="text-xs text-muted-foreground">No recorded PortCo introductions yet.</p> : <ul className="divide-y divide-border">
-                {d.introductions.map((intro) => <li key={intro.company} className="py-3 space-y-1">
+            {view === "introductions" && <Collapsible title="PortCo Connections" count={d.connections.length}>
+              {d.connections.length === 0 ? <p className="text-xs text-muted-foreground">No recorded PortCo connections yet.</p> : <ul className="divide-y divide-border">
+                {d.connections.map((intro) => <li key={intro.company} className="py-3 space-y-1">
                   <div className="flex flex-wrap justify-between gap-1 text-sm">
-                    <span className="font-medium">{intro.company}</span>
-                    <span className="text-xs text-muted-foreground">{intro.firstIntroduced ? `First recorded ${format(new Date(`${intro.firstIntroduced}T12:00:00`), "d MMM yyyy")} · ${formatDistanceToNowStrict(new Date(`${intro.firstIntroduced}T12:00:00`), { addSuffix: true })}` : "Introduction date not recorded"}</span>
+                    <span className="flex flex-wrap items-center gap-2 font-medium">{intro.company}<Badge variant="secondary" className="text-[10px]">{intro.degree}</Badge></span>
+                    <span className="text-xs text-muted-foreground">{intro.firstConnected ? `First recorded ${format(new Date(`${intro.firstConnected}T12:00:00`), "d MMM yyyy")} · ${formatDistanceToNowStrict(new Date(`${intro.firstConnected}T12:00:00`), { addSuffix: true })}` : "Date not recorded"}</span>
                   </div>
-                  <p className="text-xs text-muted-foreground">{intro.people.length ? `Introduced to ${intro.people.join(", ")}` : "Partner tagged; recipient not recorded"}</p>
+                  <p className="text-xs text-muted-foreground">{intro.people.length ? `Linked partner contacts: ${intro.people.join(", ")}` : "Partner tagged; contact not recorded"}{intro.lastConnected && intro.lastConnected !== intro.firstConnected ? ` · Latest ${format(new Date(`${intro.lastConnected}T12:00:00`), "d MMM yyyy")}` : ""}</p>
                   <details className="text-xs"><summary className="cursor-pointer text-primary">{intro.evidence.length} source{intro.evidence.length === 1 ? "" : "s"}</summary>
-                    <ul className="mt-1 space-y-1">{intro.evidence.map((e) => <li key={e.id} className="flex gap-2"><span className="text-muted-foreground">{e.date || "Undated"}</span>{e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{e.title}<ExternalLink className="ml-1 inline h-3 w-3" /></a> : <span>{e.title}</span>}</li>)}</ul>
+                    <ul className="mt-1 space-y-1">{intro.evidence.map((e) => <li key={e.id} className="flex flex-wrap gap-2"><span className="text-muted-foreground">{e.date || "Undated"} · {e.kind}</span>{e.url ? <a href={e.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">{e.title}<ExternalLink className="ml-1 inline h-3 w-3" /></a> : <span>{e.title}</span>}</li>)}</ul>
                   </details>
                 </li>)}
               </ul>}

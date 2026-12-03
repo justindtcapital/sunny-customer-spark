@@ -3,7 +3,7 @@ import { parseToIsoDate } from "./sheet-date";
 
 export interface IntroductionPerson { name: string; email: string; urid?: string }
 export interface IntroductionRecord { recordId: string; date: string; title: string; summary: string; portco: string; participants: string; sourceUrl: string; textRef: string }
-export interface IntroductionReview { status?: string; partners?: string[]; contacts?: string[]; nextSteps?: Array<{ partner?: string }> }
+export interface IntroductionReview { status?: string; partners?: string[]; contacts?: string[]; nextSteps?: Array<{ partner?: string; portco?: string; action?: string }> }
 export interface IntroductionActivity { activityId: string; recordId: string; type: string; title: string; summary: string; portco: string; person: string; date: string; sourceUrl: string }
 export interface PartnerIntroduction {
   company: string;
@@ -81,6 +81,91 @@ export function partnerIntroductions(input: {
     if (!intros.length && introductionMade(`${record.title} ${record.summary}`)) {
       const companies = record.portco.split(/[,;\n]+/).filter(Boolean);
       if (companies.length === 1) add(companies[0] || "", record.date, tagged, record.recordId, record.title, url);
+    }
+  }
+  return [...result.values()].sort((a, b) => a.company.localeCompare(b.company));
+}
+
+export type ConnectionKind = "Mentioned" | "Planned introduction" | "Activity" | "Introduction recorded";
+export interface PartnerConnection {
+  company: string; firstConnected: string; lastConnected: string; people: string[]; degree: ConnectionKind;
+  evidence: Array<{ id: string; date: string; title: string; url: string; kind: ConnectionKind }>;
+}
+const connectionRank: Record<ConnectionKind, number> = { Mentioned: 0, "Planned introduction": 1, Activity: 2, "Introduction recorded": 3 };
+const companyKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Same reviewed-record membership for list counts, detail activity and connections. */
+export function partnerRecords<T extends IntroductionRecord>(records: T[], reviews: Map<string, IntroductionReview>, name: string, contacts: IntroductionPerson[]): T[] {
+  return records.filter((r) => {
+    const review = reviews.get(r.recordId);
+    return review && review.status !== "skipped" && reviewLinksPartner(review, name, contacts);
+  });
+}
+
+/** Evidence index, not an inferred relationship score: mentions and plans never imply an introduction. */
+export function partnerConnections(input: Parameters<typeof partnerIntroductions>[0]): PartnerConnection[] {
+  const canonical = new Map<string, string>();
+  for (const name of input.companyNames) {
+    const key = companyKey(name);
+    canonical.set(key, canonical.has(key) ? "" : name); // ambiguous normalized names stay unlinked
+  }
+  const result = new Map<string, PartnerConnection>();
+  const add = (name: string, date: string, people: string[], id: string, title: string, url: string, kind: ConnectionKind) => {
+    const company = canonical.get(companyKey(name));
+    if (!company) return;
+    const day = parseToIsoDate(date);
+    const row = result.get(company) || { company, firstConnected: "", lastConnected: "", people: [], degree: kind, evidence: [] };
+    if (day && (!row.firstConnected || day < row.firstConnected)) row.firstConnected = day;
+    if (day && (!row.lastConnected || day > row.lastConnected)) row.lastConnected = day;
+    row.people = [...new Set([...row.people, ...people])].sort();
+    if (connectionRank[kind] > connectionRank[row.degree]) row.degree = kind;
+    const existing = row.evidence.find((e) => e.id === id);
+    if (!existing) row.evidence.push({ id, date: day, title, url, kind });
+    else if (connectionRank[kind] > connectionRank[existing.kind]) existing.kind = kind;
+    result.set(company, row);
+  };
+  // Reuse the deliberately strict confirmed-introduction calculation.
+  for (const intro of partnerIntroductions(input)) {
+    for (const e of intro.evidence) add(intro.company, e.date, intro.people, e.id, e.title, e.url, "Introduction recorded");
+  }
+  const mentions = (text: string) => {
+    const words = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/);
+    const hits = new Set<string>();
+    for (let i = 0; i < words.length; i++) {
+      let key = "";
+      for (let j = i; j < Math.min(words.length, i + 6); j++) {
+        key += words[j] || "";
+        const name = canonical.get(key);
+        if (name) hits.add(name);
+      }
+    }
+    return hits;
+  };
+  for (const record of partnerRecords(input.records, input.reviews, input.name, input.contacts)) {
+    const review = input.reviews.get(record.recordId);
+    if (!review) continue;
+    const people = input.contacts.filter((p) => review.contacts?.some((email) => email.toLowerCase() === p.email.toLowerCase()) || personInText(p, record.participants)).map((p) => p.name || p.email);
+    const url = record.sourceUrl || (record.textRef ? `https://drive.google.com/file/d/${record.textRef}/view` : "");
+    for (const company of mentions(`${record.title} ${record.summary}`)) add(company, record.date, people, record.recordId, record.title, url, "Mentioned");
+    for (const company of record.portco.split(/[,;\n]+/).filter(Boolean)) add(company, record.date, people, record.recordId, record.title, url, "Mentioned");
+    for (const step of review.nextSteps || []) {
+      if (step.partner && step.partner.toLowerCase() !== input.name.toLowerCase()) continue;
+      const kind: ConnectionKind = /\bintro(?:duce|duction)?\b/i.test(step.action || "") ? "Planned introduction" : "Activity";
+      if (step.portco) add(step.portco, record.date, people, record.recordId, record.title, url, kind);
+      else for (const company of mentions(step.action || "")) add(company, record.date, people, record.recordId, record.title, url, kind);
+    }
+    for (const a of input.activities.filter((a) => a.recordId === record.recordId)) {
+      // Harvested follow-ups are plans, not completed introductions; the strict reader above handles proof.
+      const isPlan = /follow.?up|next.?step|scheduled/i.test(a.type);
+      const kind: ConnectionKind = isPlan ? (/\bintro(?:duce|duction)?\b/i.test(`${a.title} ${a.summary}`) ? "Planned introduction" : "Mentioned") : "Activity";
+      const companies = a.portco.split(/[,;\n]+/).filter(Boolean);
+      const specific = mentions(`${a.title} ${a.summary}`);
+      for (const company of companies) {
+        const name = canonical.get(companyKey(company));
+        if (companies.length > 1 && (!name || !specific.has(name))) continue;
+        // Follow-up dates are deadlines, not evidence of a later interaction.
+        add(company, isPlan ? record.date : a.date || record.date, people, record.recordId, record.title, a.sourceUrl || url, kind);
+      }
     }
   }
   return [...result.values()].sort((a, b) => a.company.localeCompare(b.company));
