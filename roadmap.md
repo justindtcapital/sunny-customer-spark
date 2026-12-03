@@ -1,4 +1,5 @@
 # Roadmap
+- [x] Partners: Workstreams & actions combines partner/contact-linked workstreams, existing team follow-ups and informational tagged next steps with inline Action now; stable context and shared completion preserved; 25 tests plus signed-in Redesign Group/Trace3/WWT and phone checks passed without sending or completing live records.
 - [x] Partners: PortCo Connections includes Redesign Group’s six companies with evidence labels, earliest/latest dates and source links; Activity counts share record membership; 17 tests and signed-in desktop/mobile verified.
 - [x] Partners: combined notes/emails as Activity; added read-only PortCo introductions by company, contact and earliest recorded date with source trails; 16 tests and signed-in Trace3 desktop/mobile verified.
 - [x] PortCo investment data: backed up profiles; imported 513 gap-only cells for 96 companies; added original/latest DTC dates and financial fields; phase/year filters and full 114-company export; removed dashboard Asana labels/unplotted lists; database mirror, 46 tests and signed-in desktop/mobile verified.

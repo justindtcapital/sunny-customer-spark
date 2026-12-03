@@ -7,6 +7,8 @@ import { SEED_PARTNERS, matchPartner, normalizeCategory, type Partner, type Part
 import { createRequestState } from "./request-state.server";
 import { linkContactsByDomain, parseDomainList, validateDomainAliases } from "@/lib/company-domains";
 import { partnerConnections, partnerRecords, type PartnerConnection } from "@/lib/partner-introductions";
+import { partnerNextSteps, type PartnerActionLink } from "@/lib/partner-actions";
+import type { ActionContext } from "@/components/actions/ActionComposer";
 
 const TAB = "Partners";
 const HEADERS = ["Name", "Category", "Website", "Notes", "Aliases", "Created", "Summary", "Location"];
@@ -149,10 +151,10 @@ export async function partnerSummaries(): Promise<{ partners: Partner[]; counts:
   return { partners, counts, activity };
 }
 
-export async function partnerDetail(name: string): Promise<{ partner: Partner | null; contacts: PartnerContact[]; activity: PartnerActivity[]; connections: PartnerConnection[] }> {
+export async function partnerDetail(name: string): Promise<{ partner: Partner | null; contacts: PartnerContact[]; activity: PartnerActivity[]; connections: PartnerConnection[]; actionLinks: PartnerActionLink[]; nextStepActions: ActionContext[] }> {
   const partners = await listPartners();
   const partner = partners.find((p) => p.name.toLowerCase() === name.trim().toLowerCase()) || null;
-  if (!partner) return { partner: null, contacts: [], activity: [], connections: [] };
+  if (!partner) return { partner: null, contacts: [], activity: [], connections: [], actionLinks: [], nextStepActions: [] };
   if (!partner.summary && partner.website) {
     const prof = await describePartner(partner).catch((e) => { console.error("[partners] describe failed:", e); return null; });
     if (prof) Object.assign(partner, prof);
@@ -188,7 +190,14 @@ export async function partnerDetail(name: string): Promise<{ partner: Partner | 
   activity.sort((a, b) => b.date.localeCompare(a.date));
   const connections = partnerConnections({ name: partner.name, contacts: people.filter((p) => partnerFor(p, partners)?.partner.name === partner.name),
     companyNames: portfolio.map((p) => p.name), introRows, records, reviews, activities: harvested });
-  return { partner, contacts, activity, connections };
+  const contactEmails = new Set(contacts.map((p) => p.email.toLowerCase()).filter(Boolean));
+  const actionLinks: PartnerActionLink[] = [...reviews].filter(([, r]) => r.status !== "skipped").map(([recordId, r]) => ({
+    recordId,
+    direct: !!r.partners?.some((p) => matchPartner(p, [partner])) || !!r.contacts?.some((e) => contactEmails.has(e.toLowerCase())),
+    steps: (r.nextSteps || []).map((s) => ({ action: s.action, partner: s.partner || "" })),
+  }));
+  const nextStepActions = partnerNextSteps({ partner, contacts, records, reviews, activities: harvested });
+  return { partner, contacts, activity, connections, actionLinks, nextStepActions };
 }
 
 /** Read the partner's homepage once and save a short summary + HQ location to the sheet. */

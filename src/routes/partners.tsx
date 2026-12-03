@@ -6,7 +6,7 @@ import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
 import type { Contact } from "@/lib/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronDown, ExternalLink, Handshake, Loader2, MapPin, Plus, Search } from "lucide-react";
+import { ChevronDown, ExternalLink, Handshake, Loader2, MapPin, Plus, Search, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,12 @@ import { useWorkstreams } from "@/lib/use-workstreams";
 import { isWorkstreamCompleted } from "@/lib/workstream-parse";
 import { loadPartners } from "@/lib/use-partners";
 import { addPartnerFn, fetchPartnerDetailFn, fetchPartnersFn, setPartnerDomainsFn } from "@/utils/partners.functions";
+import { useServerFn } from "@tanstack/react-start";
+import { useAuth } from "@/lib/auth-context";
+import { fetchHomeMomentum } from "@/utils/home.functions";
+import { ActionComposer, type ActionContext } from "@/components/actions/ActionComposer";
+import { partnerActions, partnerFollowUpContext, partnerWorkstreamContext, partnerWorkstreams } from "@/lib/partner-actions";
+import { teamMemberFor } from "@/lib/user-ownership";
 
 export const Route = createFileRoute("/partners")({
   head: () => ({
@@ -76,7 +82,7 @@ function PartnersPage() {
           <Input className="h-9 pl-7 text-sm" placeholder="Search partners" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(360px,440px)_1fr]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(360px,440px)_minmax(0,1fr)]">
       <div className="space-y-3 lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto lg:pr-1">
       {q.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading partners…</div>
@@ -109,8 +115,8 @@ function PartnersPage() {
         })
       )}
       </div>
-      <div className="rounded-lg border border-border bg-card lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto">
-        {open ? <PartnerPane name={open} /> : (
+      <div className="min-w-0 rounded-lg border border-border bg-card lg:max-h-[calc(100vh-180px)] lg:overflow-y-auto">
+        {open ? <PartnerPane key={open} name={open} /> : (
           <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">Select a partner to see its details.</div>
         )}
       </div>
@@ -201,15 +207,22 @@ function Collapsible({ title, count, children, defaultOpen = true }: { title: st
 }
 
 function PartnerPane({ name }: { name: string }) {
+  const qc = useQueryClient();
+  const { email } = useAuth();
+  const fetchHome = useServerFn(fetchHomeMomentum);
+  const actionsQ = useQuery({ queryKey: ["partner-actions", "team", email], queryFn: () => fetchHome({ data: { email: email || "", scope: "team" } }), enabled: !!email, staleTime: 60_000 });
+  const [actionCtx, setActionCtx] = useState<ActionContext | null>(null);
+  const [completedActions, setCompletedActions] = useState<Set<string>>(new Set());
   const q = useQuery({ queryKey: ["partner", name], queryFn: () => fetchPartnerDetailFn({ data: { name } }) });
   const d = q.data;
   const net = d?.contacts.filter((c) => c.where === "Network").length || 0;
   const { workstreams } = useWorkstreams();
   const ws = useMemo(() => {
     if (!d?.partner) return [];
-    const p = d.partner;
-    return workstreams.filter((w) => detectPartners([w.name, w.dellTargets, w.dellStakeholders, w.nextSteps, w.channel, w.category].join(" "), [p]).length > 0);
-  }, [workstreams, d?.partner]);
+    return partnerWorkstreams(workstreams, d.partner, d.contacts);
+  }, [workstreams, d]);
+  const actions = useMemo(() => d?.partner ? partnerActions(actionsQ.data?.reminders || [], d.partner, d.contacts, ws, d.actionLinks || []).filter((r) => !completedActions.has(r.activityId || r.id)) : [], [actionsQ.data, d, ws, completedActions]);
+  const nextSteps = (d?.nextStepActions || []).filter((s) => !completedActions.has(s.sourceId));
   const activeWs = ws.filter((w) => !isWorkstreamCompleted(w)).length;
   const [view, setView] = useState<"contacts" | "workstreams" | "activity" | "introductions">("contacts");
   const [onlyWithWs, setOnlyWithWs] = useState(false);
@@ -247,7 +260,7 @@ function PartnerPane({ name }: { name: string }) {
             {d.partner && <PartnerDomains name={d.partner.name} domains={d.partner.domainAliases || []} onSaved={() => void q.refetch()} />}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-2">
               <Stat n={d.contacts.length} label="Contacts" active={view === "contacts"} onClick={() => setView("contacts")} />
-              <Stat n={activeWs} label="Active workstreams" active={view === "workstreams"} onClick={() => setView("workstreams")} />
+              <Stat n={activeWs + actions.length + nextSteps.length} label="Workstreams & actions" active={view === "workstreams"} onClick={() => setView("workstreams")} />
               <Stat n={d.activity.length} label="Activity" active={view === "activity"} onClick={() => setView("activity")} />
               <Stat n={d.connections.length} label="PortCo Connections" active={view === "introductions"} onClick={() => setView("introductions")} />
             </div>
@@ -289,13 +302,18 @@ function PartnerPane({ name }: { name: string }) {
                 </ul>
               )}
             </Collapsible>}
-            {view === "workstreams" && <Collapsible title="Workstreams" count={ws.length}>
-              {ws.length === 0 ? <p className="text-xs text-muted-foreground">No PortCo workstreams mention {name} yet.</p> : (
+            {view === "workstreams" && <Collapsible title="Workstreams & actions" count={ws.length + actions.length + nextSteps.length}>
+              {actionsQ.isLoading && <p className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />Loading actions…</p>}
+              {(actionsQ.isError || !!actionsQ.data?.errors.length) && <p className="mb-2 text-xs text-destructive">Some actions are unavailable. <Button size="sm" variant="ghost" onClick={() => void actionsQ.refetch()}>Retry</Button></p>}
+              {ws.length + actions.length + nextSteps.length === 0 && !actionsQ.isLoading ? <p className="text-xs text-muted-foreground">No workstreams or open actions linked to {name}.</p> : (
                 <ul className="divide-y divide-border">
                   {ws.map((w) => (
                     <li key={w.gid} className="py-1.5 text-sm">
+                      <div className="flex items-start gap-2">
                       <Link to="/my-actions" search={{ tab: "actions", ws: w.gid, owner: ACTION_OWNERS.find((o) => ownerMatches(w.owner, o.name))?.name }}
-                        className="block truncate font-medium text-primary hover:underline" title="Open in My Actions">{w.name}</Link>
+                        className="min-w-0 flex-1 break-words font-medium text-primary hover:underline" title="Open in My Actions">{w.name}</Link>
+                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(partnerWorkstreamContext(w, name))}><Sparkles className="h-3 w-3" />Action now</Button>
+                      </div>
                       <div className="mt-0.5 flex justify-end gap-1.5">
                         <Badge variant="outline" className="text-[10px]">{w.company}</Badge>
                         <Badge variant="outline" className="text-[10px]">{w.segment}</Badge>
@@ -303,6 +321,25 @@ function PartnerPane({ name }: { name: string }) {
                       </div>
                     </li>
                   ))}
+                  {actions.map((r) => <li key={`action:${r.id}`} className="py-2 text-sm">
+                    <div className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 break-words font-medium">{r.summary || `Follow up with ${r.person}`}</span>
+                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(partnerFollowUpContext(r, name, workstreams))}><Sparkles className="h-3 w-3" />Action now</Button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap justify-end gap-1.5 text-xs text-muted-foreground">
+                      <Badge variant="outline" className="text-[10px]">Action</Badge>
+                      {r.company && <span>{r.company}</span>}
+                      {r.due && <span>Due {r.due.slice(0, 10)}</span>}
+                      {r.owner && <span>{teamMemberFor(r.owner)?.displayName || r.owner}</span>}
+                    </div>
+                  </li>)}
+                  {nextSteps.map((step) => <li key={step.sourceId} className="py-2 text-sm">
+                    <div className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 break-words font-medium">{step.title}</span>
+                      <Button size="sm" variant="outline" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => setActionCtx(step)}><Sparkles className="h-3 w-3" />Action now</Button>
+                    </div>
+                    <div className="mt-1 flex flex-wrap justify-end gap-1.5"><Badge variant="outline" className="text-[10px]">Next step</Badge>{step.portcos.map((p) => <span key={p} className="text-xs text-muted-foreground">{p}</span>)}</div>
+                  </li>)}
                 </ul>
               )}
             </Collapsible>}
@@ -342,6 +379,14 @@ function PartnerPane({ name }: { name: string }) {
           </div>
         )}
       <ContactDetail contact={openContact} open={!!openContact} onOpenChange={(o) => !o && setOpenContact(null)} onContactUpdate={setOpenContact} />
+      <ActionComposer ctx={actionCtx} onClose={() => setActionCtx(null)} onDone={() => {
+        if (actionCtx?.followUpActivityId) setCompletedActions((ids) => new Set([...ids, actionCtx.followUpActivityId || ""]));
+        if (actionCtx?.sourceId.startsWith("partner-step:")) setCompletedActions((ids) => new Set([...ids, actionCtx.sourceId]));
+        setActionCtx(null);
+        void qc.invalidateQueries({ queryKey: ["partner-actions"] });
+        void qc.invalidateQueries({ queryKey: ["my-actions"] });
+        void qc.invalidateQueries({ queryKey: ["partner", name] });
+      }} />
     </div>
   );
 }
