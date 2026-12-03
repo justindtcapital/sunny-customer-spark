@@ -1,7 +1,7 @@
 /** Investment facts remain distinct: a financing round does not imply DTC participated. */
 export const INVESTMENT_PHASES = ["Pre-Seed", "Seed", "SAFE", "Series A", "Series B", "Series C", "Series D", "Late Stage", "Exited"] as const;
-export const INVESTMENT_DATE_FIELDS = ["Most Recent Round Date", "Original Investment Date", "Most Recent Investment Date"] as const;
-export const ROUND_FINANCIAL_FIELDS = ["DTC Position @ Last Round Valuation ($k)", "Current Carrying/Book Value ($k)", "Total Invested Capital ($k)", "Post-Money Valuation ($k)", "Total Value ($k)"] as const;
+export const INVESTMENT_DATE_FIELDS = ["Most Recent Round Date", "Original Investment Date"] as const;
+export const ROUND_FINANCIAL_FIELDS = ["Total Invested Capital ($k)"] as const;
 
 export function investmentDate(raw: string): string {
   const v = raw.trim();
