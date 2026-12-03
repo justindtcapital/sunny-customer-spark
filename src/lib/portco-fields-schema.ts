@@ -8,7 +8,7 @@ import { teamMemberFor, CORE_TEAM } from "./user-ownership";
 import { SWD_STATUS_FIELD, SWD_STATUS_OPTIONS } from "./sell-with-dell-status";
 import { SELL_IN_FIELD, SELL_IN_OPTIONS } from "./sell-in-status";
 import { OCTO_FIELD, OCTO_OPTIONS } from "./dell-octo";
-import { INVESTMENT_PHASES, INVESTMENT_DATE_FIELDS, ROUND_FINANCIAL_FIELDS, investmentDate } from "./portco-investment";
+import { INVESTMENT_PHASES, INVESTMENT_DATE_FIELDS, investmentDate } from "./portco-investment";
 
 export type PortcoFieldType = "enum" | "multi_enum" | "number" | "date" | "text";
 export interface PortcoFieldDef { name: string; type: PortcoFieldType; options?: readonly string[] }
@@ -22,7 +22,6 @@ export const PROFILE_FIELD_DEFS: readonly PortcoFieldDef[] = [
   { name: "Lead Investor", type: "enum", options: LEAD_INVESTORS },
   { name: "Company Stage", type: "enum", options: INVESTMENT_PHASES },
   ...INVESTMENT_DATE_FIELDS.map(name => ({ name, type: "date" as const })),
-  ...ROUND_FINANCIAL_FIELDS.map(name => ({ name, type: "number" as const })),
   { name: "GTM Marketing/PMF", type: "enum", options: ["1 - Premature", "2 - Basic", "3 - Moderate", "4 - Proven & Refining", "5 - Mature & Scaleable"] },
   { name: "Sales Maturity", type: "enum", options: ["1 - Founder Led Sales", "2 - Immature / Emerging", "3 - Repeatable / Tooled", "4 - Enterprise Ready", "5 - Mature & Scaling"] },
   { name: "Help / Influence", type: "enum", options: ["Needs", "Wants", "Accepts", "Resists", "n/a"] },

@@ -1,7 +1,6 @@
 /** Investment facts remain distinct: a financing round does not imply DTC participated. */
 export const INVESTMENT_PHASES = ["Pre-Seed", "Seed", "SAFE", "Series A", "Series B", "Series C", "Series D", "Late Stage", "Exited"] as const;
 export const INVESTMENT_DATE_FIELDS = ["Most Recent Round Date", "Original Investment Date"] as const;
-export const ROUND_FINANCIAL_FIELDS = ["Total Invested Capital ($k)"] as const;
 
 export function investmentDate(raw: string): string {
   const v = raw.trim();
@@ -31,7 +30,6 @@ export function roundFieldsFromSource(headers: string[], row: string[]): Record<
     "Most Recent Round Date": investmentDate(get("MR Round Date")),
     "DTC Investment ($M)": invested ? String(Number(invested) / 1000) : "",
     "DTC Ownership": ownership ? String(Number(ownership) / 100) : "",
-    ...Object.fromEntries(ROUND_FINANCIAL_FIELDS.map(f => [f, number(f)])),
   };
 }
 /** Only fills gaps; never fabricates DTC dates or overwrites human-entered facts. */

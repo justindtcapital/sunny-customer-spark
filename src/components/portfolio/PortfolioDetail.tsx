@@ -476,7 +476,6 @@ export function PortfolioDetail({
                         { label: "Company Stage", value: lookup(["Company Stage", "Stage"]) },
                         { label: "Most Recent Round Date", value: lookup(["Most Recent Round Date"]) },
                         { label: "Original Investment Date", value: lookup(["Original Investment Date"]) },
-                        { label: "Total Invested Capital ($k)", value: lookup(["Total Invested Capital ($k)"]) },
                         { label: "Lead Investor", value: lookup(["Lead Investor"]) },
                       ];
                       const hasAny = profile.some((p) => p.value);

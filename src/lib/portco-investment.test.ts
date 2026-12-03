@@ -11,23 +11,22 @@ describe("investment records", () => {
     expect(storedValueFor(def, "")).toBe("");
     expect(storedValueFor(def, "2025-02-20")).toBe("2025-02-20");
   });
-  it("excludes retired investment date and valuation fields while keeping Total Invested Capital", () => {
+  it("excludes retired investment date and valuation fields including total invested capital", () => {
     const retired = [
       "Most Recent Investment Date",
       "DTC Position @ Last Round Valuation ($k)",
       "Current Carrying/Book Value ($k)",
       "Post-Money Valuation ($k)",
       "Total Value ($k)",
+      "Total Invested Capital ($k)",
     ];
     for (const name of retired) {
       expect(PROFILE_FIELD_DEFS.some(d => d.name === name)).toBe(false);
     }
-    expect(PROFILE_FIELD_DEFS.some(d => d.name === "Total Invested Capital ($k)")).toBe(true);
     const f = roundFieldsFromSource(
       ["Total Invested Capital ($k)", "DTC Position @ Last Round Valuation ($k)", "Current Carrying/Book Value ($k)", "Post-Money Valuation ($k)", "Total Value ($k)"],
       ["$15,000", "$20,000", "$18,000", "$100,000", "$61"],
     );
-    expect(f["Total Invested Capital ($k)"]).toBe("15000");
     for (const name of retired) expect(f[name]).toBeUndefined();
   });
   it("preserves existing financial records while filling available gaps", () => {
@@ -37,7 +36,7 @@ describe("investment records", () => {
     const f = roundFieldsFromSource(["Total DTC Invested ($k)", "Ownership % FD", "Total Invested Capital ($k)"], ["$12,500", "6.12%", "$61"]);
     expect(f["DTC Investment ($M)"]).toBe("12.5");
     expect(f["DTC Ownership"]).toBe("0.061200000000000004");
-    expect(f["Total Invested Capital ($k)"]).toBe("61");
+    expect(f["Total Invested Capital ($k)"]).toBeUndefined();
   });
   it("combines phase, round year and original investment year without treating a follow-on round as the original investment", () => {
     const f = { "Company Stage": "Series A", "Most Recent Round Date": "2026-07-02", "Original Investment Date": "2022-02-01" };
