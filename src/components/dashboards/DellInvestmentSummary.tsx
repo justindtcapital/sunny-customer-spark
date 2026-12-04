@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import { formatQuarter, nextQuarter, quarterOf, type DellFilter, type DellMotion, type DellRow } from "@/lib/dell-leverage";
 import {
   cycleInvestmentBulletMotion, editInvestmentBulletText, formatInvestmentMonth, investmentBulletMotions,
-  investmentBulletText, matchesInvestmentMotion, recentDellInvestments,
+  investmentBulletText, matchesInvestmentMotion, recentDellInvestments, toggleRecentInvestment, visibleRecentInvestments,
   type DellInvestmentFact, type InvestmentSection, type RecentDellInvestment,
 } from "@/lib/dell-investment-summary";
 import {
@@ -16,23 +16,25 @@ import {
 } from "@/utils/dell-leverage.functions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 
-const EMPTY_BOX: InvestmentSectionBoxData = { bullets: [], companyNotes: {}, updatedBy: "", updatedAt: "" };
+const EMPTY_BOX: InvestmentSectionBoxData = { bullets: [], companyNotes: {}, hiddenCompanies: [], updatedBy: "", updatedAt: "" };
 
-function MotionDots({ motions, showNeutral = false, fixedWidth = false }: { motions: DellMotion[]; showNeutral?: boolean; fixedWidth?: boolean }) {
+function MotionDots({ motions, showNeutral = false, fixedWidth = false, centered = false }: { motions: DellMotion[]; showNeutral?: boolean; fixedWidth?: boolean; centered?: boolean }) {
+  const topOffset = centered ? "" : "mt-1";
   if (!motions.length) {
     return showNeutral ? (
-      <span aria-hidden="true" className={fixedWidth ? "mt-1.5 inline-flex w-[1.125rem] shrink-0 items-center" : "mt-1.5 inline-flex shrink-0 items-center"}>
+      <span aria-hidden="true" className={fixedWidth ? `${centered ? "" : "mt-1.5"} inline-flex w-[1.125rem] shrink-0 items-center` : `${centered ? "" : "mt-1.5"} inline-flex shrink-0 items-center`}>
         <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" />
       </span>
     ) : null;
   }
   const label = motions.join(" + ");
-  return <span className={fixedWidth ? "mt-1 inline-flex w-[1.125rem] shrink-0 items-center gap-0.5" : "mt-1 inline-flex shrink-0 items-center gap-0.5"} title={label} aria-label={label}>
+  return <span className={fixedWidth ? `${topOffset} inline-flex w-[1.125rem] shrink-0 items-center gap-0.5` : `${topOffset} inline-flex shrink-0 items-center gap-0.5`} title={label} aria-label={label}>
     {motions.includes("Sell-In") && <span className="h-2 w-2 rounded-full bg-[var(--motion-sell-in)]" />}
     {motions.includes("Sell-With") && <span className="h-2 w-2 rounded-full bg-[var(--motion-sell-with)]" />}
   </span>;
@@ -95,8 +97,8 @@ function InvestmentBulletEditor({ items, onChange, rows, label, placeholder, dis
   </div>;
 }
 
-function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, motion, empty, placeholder, allowMotionToggle, recentList, allRecentList }: {
-  title: string; badge?: string; section: InvestmentSection; year: number; saved: InvestmentSectionBoxData; onSaved: () => void;
+function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, rows, motion, empty, placeholder, allowMotionToggle, recentList, allRecentList }: {
+  title: string; badge?: string; section: InvestmentSection; year: number; saved: InvestmentSectionBoxData; loading: boolean; onSaved: (section: InvestmentSection, box: InvestmentSectionBoxData) => void;
   rows: DellRow[]; motion: DellFilter["motion"]; empty: string; placeholder: string; allowMotionToggle: boolean;
   recentList?: RecentDellInvestment[]; allRecentList?: RecentDellInvestment[];
 }) {
@@ -104,11 +106,13 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
   const [editing, setEditing] = useState(false);
   const [bullets, setBullets] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [draftHidden, setDraftHidden] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const openEdit = () => {
     setBullets([...saved.bullets]);
     setNotes({ ...saved.companyNotes });
+    setDraftHidden([...saved.hiddenCompanies]);
     setEditing(true);
   };
 
@@ -116,12 +120,12 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
     setSaving(true);
     try {
       const r = await saveFn({
-        data: { year, section, bullets, ...(section === "recent" ? { companyNotes: notes } : {}) },
+        data: { year, section, bullets, ...(section === "recent" ? { companyNotes: notes, hiddenCompanies: draftHidden } : {}) },
       });
       if (!r.ok) { toast.error(r.error || "Couldn't save summary."); return; }
+      onSaved(section, r.box);
       setEditing(false);
       toast.success(`${title} saved`);
-      onSaved();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't save summary.");
     } finally {
@@ -129,7 +133,12 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
     }
   };
 
-  const hasSaved = saved.bullets.length > 0 || Object.keys(saved.companyNotes).length > 0;
+  const hasSaved = saved.bullets.length > 0 || Object.keys(saved.companyNotes).length > 0 || saved.hiddenCompanies.length > 0;
+  const shownRecent = section === "recent" ? visibleRecentInvestments(recentList ?? [], saved.hiddenCompanies) : [];
+  const includedRecent = section === "recent" && editing ? visibleRecentInvestments(allRecentList ?? [], draftHidden) : [];
+  const excludedRecent = section === "recent" && editing
+    ? (allRecentList ?? []).filter((inv) => draftHidden.includes(inv.companyKey))
+    : [];
 
   return <div className="flex min-w-0 flex-col rounded-lg border border-border bg-card/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
@@ -139,7 +148,9 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
       </div>
     </div>
 
-    {editing ? (
+    {loading && !editing ? (
+      <p className="mt-3 text-xs text-muted-foreground">Loading…</p>
+    ) : editing ? (
       <div className="mt-3 space-y-3">
         <div>
           {section === "recent" && <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Summary</p>}
@@ -149,23 +160,47 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
         {section === "recent" && !!allRecentList?.length && (
           <div className="space-y-1.5 border-t border-border pt-2.5">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{year} Dell-engaged companies</p>
-            <div className="space-y-1.5">
-              {allRecentList.map((inv) => (
-                <div key={inv.companyKey} className="space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <MotionDots motions={inv.motions} />
-                    <span className="font-medium text-foreground">{inv.company}</span>
-                    <span className="text-[11px] text-muted-foreground">
+            {includedRecent.length ? (
+              <div className="space-y-1.5">
+                {includedRecent.map((inv) => (
+                  <div key={inv.companyKey} className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <Checkbox className="h-3 w-3 shrink-0" checked disabled={saving}
+                        aria-label={`Include ${inv.company} in recent investments`}
+                        onCheckedChange={(v) => setDraftHidden((h) => toggleRecentInvestment(h, inv.companyKey, v === true))} />
+                      <MotionDots motions={inv.motions} centered />
+                      <span className="font-medium text-foreground">{inv.company}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {[inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                    <Input value={notes[inv.companyKey] ?? ""} disabled={saving}
+                      onChange={(e) => setNotes((prev) => ({ ...prev, [inv.companyKey]: e.target.value }))}
+                      aria-label={`Summary note for ${inv.company}`}
+                      placeholder={`Optional note for ${inv.company}…`} className="h-7 text-xs" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">No companies selected.</p>
+            )}
+            {!!excludedRecent.length && (
+              <div className="mt-2 border-t border-border pt-2">
+                <p className="mb-1 text-[10px] font-medium text-muted-foreground">Hidden companies</p>
+                {excludedRecent.map((inv) => (
+                  <label key={inv.companyKey} className="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 text-xs text-muted-foreground">
+                    <Checkbox className="h-3 w-3 shrink-0" checked={false} disabled={saving}
+                      aria-label={`Include ${inv.company} in recent investments`}
+                      onCheckedChange={(v) => setDraftHidden((h) => toggleRecentInvestment(h, inv.companyKey, v === true))} />
+                    <MotionDots motions={inv.motions} centered />
+                    <span className="min-w-0 truncate" title={inv.company}>{inv.company}</span>
+                    <span className="shrink-0 text-[11px]">
                       {[inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ")}
                     </span>
-                  </div>
-                  <Input value={notes[inv.companyKey] ?? ""} disabled={saving}
-                    onChange={(e) => setNotes((prev) => ({ ...prev, [inv.companyKey]: e.target.value }))}
-                    aria-label={`Summary note for ${inv.company}`}
-                    placeholder={`Optional note for ${inv.company}…`} className="h-7 text-xs" />
-                </div>
-              ))}
-            </div>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -183,9 +218,9 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
     ) : (
       <div className="mt-3 flex flex-1 flex-col gap-3">
         {section === "recent" && (
-          recentList?.length ? (
+          shownRecent.length ? (
             <ul className="space-y-1.5 text-xs leading-snug text-foreground">
-              {recentList.map((inv) => {
+              {shownRecent.map((inv) => {
                 const note = saved.companyNotes[inv.companyKey];
                 return <li key={inv.companyKey} className="flex items-start gap-2">
                   <MotionDots motions={inv.motions} fixedWidth />
@@ -201,7 +236,11 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
             </ul>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {allRecentList?.length ? "No recent investments for this selection." : `No ${year} investments recorded for companies with Dell workstreams yet.`}
+              {recentList?.length
+                ? "No companies selected."
+                : allRecentList?.length
+                  ? "No recent investments for this selection."
+                  : `No ${year} investments recorded for companies with Dell workstreams yet.`}
             </p>
           )
         )}
@@ -218,7 +257,7 @@ function InvestmentBox({ title, badge, section, year, saved, onSaved, rows, moti
       {!editing && (
         <Tooltip><TooltipTrigger asChild>
           <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 text-muted-foreground/60 hover:text-foreground"
-            aria-label={`Edit ${title}`} disabled={saving} onClick={openEdit}>
+            aria-label={`Edit ${title}`} disabled={saving || loading} onClick={openEdit}>
             <Pencil className="h-3 w-3" />
           </Button>
         </TooltipTrigger><TooltipContent>Edit {title}</TooltipContent></Tooltip>
@@ -245,7 +284,18 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
 
   const allRecent = useMemo(() => recentDellInvestments(rows, facts, year, "Both"), [rows, facts, year]);
   const visibleRecent = useMemo(() => recentDellInvestments(rows, facts, year, motion), [rows, facts, year, motion]);
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["dell-investment-summary", year] });
+  const refresh = (section: InvestmentSection, box: InvestmentSectionBoxData) => {
+    qc.setQueryData<DellInvestmentSummaryData>(["dell-investment-summary", year], (prev) => ({
+      year,
+      recent: prev?.recent ?? EMPTY_BOX,
+      watch: prev?.watch ?? EMPTY_BOX,
+      observations: prev?.observations ?? EMPTY_BOX,
+      error: "",
+      [section]: box,
+    }));
+    void qc.invalidateQueries({ queryKey: ["dell-investment-summary", year] });
+  };
+  const loading = q.isPending && ready && !!email;
 
   return <Card className="border-border"><CardContent className="p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -261,16 +311,16 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
       {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved investment summary couldn't be loaded right now.</p>}
       <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
         <InvestmentBox title="Recent investments" badge={String(year)} section="recent" year={year}
-          saved={q.data?.recent ?? EMPTY_BOX} onSaved={refresh} rows={allRows} motion={motion}
+          saved={q.data?.recent ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}
           empty="No summary bullets yet." placeholder="Summarize 2026 investments in Dell-engaged PortCos…"
           allowMotionToggle recentList={visibleRecent} allRecentList={allRecent} />
         <InvestmentBox title="Investments to watch" badge={nextQtrLabel} section="watch" year={year}
-          saved={q.data?.watch ?? EMPTY_BOX} onSaved={refresh} rows={allRows} motion={motion}
+          saved={q.data?.watch ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}
           empty="No anticipated investments noted yet." placeholder="Add portfolio investments anticipated next quarter relevant to Dell…"
           allowMotionToggle />
-        <InvestmentBox title="Relevant observations" section="observations" year={year}
-          saved={q.data?.observations ?? EMPTY_BOX} onSaved={refresh} rows={allRows} motion={motion}
-          empty="No observations noted yet." placeholder="Add a relevant observation…"
+        <InvestmentBox title="Relevant market observations" section="observations" year={year}
+          saved={q.data?.observations ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}
+          empty="No market observations noted yet." placeholder="Add a relevant market observation…"
           allowMotionToggle={false} />
       </div>
     </div>

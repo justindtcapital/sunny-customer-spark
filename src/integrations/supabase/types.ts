@@ -219,6 +219,7 @@ export type Database = {
           bullets: string[]
           calendar_year: number
           company_notes: NonNullable<Json>
+          hidden_companies: string[]
           id: string
           section: string
           updated_at: string
@@ -229,6 +230,7 @@ export type Database = {
           bullets?: string[]
           calendar_year: number
           company_notes?: NonNullable<Json>
+          hidden_companies?: string[]
           id?: string
           section: string
           updated_at?: string
@@ -238,6 +240,7 @@ export type Database = {
           bullets?: string[]
           calendar_year?: number
           company_notes?: NonNullable<Json>
+          hidden_companies?: string[]
           id?: string
           section?: string
           updated_at?: string

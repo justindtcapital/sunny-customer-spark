@@ -8,7 +8,10 @@ import {
   matchesInvestmentMotion,
   recentDellInvestments,
   sanitizeCompanyNotes,
+  sanitizeHiddenCompanies,
   sanitizeInvestmentBullets,
+  toggleRecentInvestment,
+  visibleRecentInvestments,
 } from "./dell-investment-summary";
 
 describe("dell-investment-summary", () => {
@@ -87,5 +90,22 @@ describe("dell-investment-summary", () => {
   it("formats ISO dates as UTC month/year and sanitizes company notes", () => {
     expect(formatInvestmentMonth("2026-10-30")).toBe("Oct 2026");
     expect(sanitizeCompanyNotes({ "u-1": "  Led   Series B  ", "u-2": "   " })).toEqual({ "u-1": "Led Series B" });
+  });
+
+  it("includes and excludes recent investments via hidden company keys without mutating facts", () => {
+    const items = [
+      { companyKey: "u-halcyon", company: "Halcyon", motions: ["Sell-With" as const], date: "2026-10-26", stage: "Series C" },
+      { companyKey: "u-skan", company: "Skan", motions: ["Sell-In" as const, "Sell-With" as const], date: "2026-05-01", stage: "Series C" },
+      { companyKey: "u-g2rl", company: "G2RL", motions: ["Sell-In" as const], date: "2026-04-30", stage: "Seed" },
+    ];
+    const hidden1 = toggleRecentInvestment([], "u-skan", false);
+    expect(hidden1).toEqual(["u-skan"]);
+    expect(visibleRecentInvestments(items, hidden1).map((x) => x.company)).toEqual(["Halcyon", "G2RL"]);
+
+    const hidden2 = toggleRecentInvestment(hidden1, "u-skan", true);
+    expect(hidden2).toEqual([]);
+    expect(visibleRecentInvestments(items, hidden2).map((x) => x.company)).toEqual(["Halcyon", "Skan", "G2RL"]);
+
+    expect(sanitizeHiddenCompanies([" u-skan ", "", "u-skan", "u-g2rl"])).toEqual(["u-skan", "u-g2rl"]);
   });
 });

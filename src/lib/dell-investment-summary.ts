@@ -178,6 +178,41 @@ export function sanitizeInvestmentBullets(items: string[], max = 20): string[] {
   return out;
 }
 
+/** Excludes companies opted out of Recent investments without altering underlying facts or CRM data. */
+export function visibleRecentInvestments(
+  items: RecentDellInvestment[],
+  hidden: readonly string[],
+): RecentDellInvestment[] {
+  if (!hidden.length) return items;
+  const hiddenSet = new Set(hidden);
+  return items.filter((item) => !hiddenSet.has(item.companyKey));
+}
+
+/** Toggles whether a company is included in Recent investments (included=true removes it from hidden). */
+export function toggleRecentInvestment(
+  hidden: readonly string[],
+  companyKey: string,
+  included: boolean,
+): string[] {
+  return included
+    ? hidden.filter((key) => key !== companyKey)
+    : [...new Set([...hidden, companyKey])];
+}
+
+export function sanitizeHiddenCompanies(keys: readonly string[] | undefined): string[] {
+  if (!keys) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of keys) {
+    const key = raw.trim().slice(0, 200);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 export function sanitizeCompanyNotes(notes: Record<string, string> | undefined): Record<string, string> {
   if (!notes) return {};
   const out: Record<string, string> = {};
