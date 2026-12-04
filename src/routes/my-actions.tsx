@@ -34,7 +34,7 @@ import { canUndoCompletion, completionPlan, dropReminders, restoreReminder, with
 import { ACTION_SORTS, abbreviateTitle, companyKindVisible, sortActions, type ActionSort, type CompanyKind } from "@/lib/action-sort";
 
 type FeedToggles = Record<CompanyKind | "workstreams" | "followups", boolean>;
-const KIND_LABEL: Record<CompanyKind, string> = { portcos: "PortCo", network: "Network", ops: "PortDev Ops" };
+const KIND_LABEL: Record<CompanyKind, string> = { portcos: "PortCo", network: "Network", events: "Events", ops: "PortDev Ops" };
 import { completeHomeNoteFollowUp, fetchHomeMomentum } from "@/utils/home.functions";
 import { updateInteraction, clearContactFollowUpFlag } from "@/utils/sheets.functions";
 import { completeActionFn, listDoneActionsFn, undoActionFn } from "@/utils/actions.functions";
@@ -101,7 +101,7 @@ function MyActionsPage() {
   const [showWs, setShowWs] = useState(true);
   const [showActions, setShowActions] = useState(true);
   const [listSearch, setListSearch] = useState("");
-  const [kindCounts, setKindCounts] = useState<Record<CompanyKind, number>>({ portcos: 0, network: 0, ops: 0 });
+  const [kindCounts, setKindCounts] = useState<Record<CompanyKind, number>>({ portcos: 0, network: 0, events: 0, ops: 0 });
   const { workstreams } = useWorkstreams();
   const priorities = useMemo(() => [...new Set(workstreams.filter((w) => ownerMatches(w.owner, owner)).map((w) => w.workstreamPriority).filter(Boolean))].sort(), [workstreams, owner]);
   const qc = useQueryClient();
@@ -115,7 +115,7 @@ function MyActionsPage() {
   };
   // Changing a filter always shows the to-do feed it filters.
   const toActions = () => { if (tab !== "actions") set({ tab: "actions" }); };
-  const toggles: FeedToggles = { portcos: kinds.includes("portcos"), network: kinds.includes("network"), ops: kinds.includes("ops"), workstreams: showWs, followups: showActions };
+  const toggles: FeedToggles = { portcos: kinds.includes("portcos"), network: kinds.includes("network"), events: kinds.includes("events"), ops: kinds.includes("ops"), workstreams: showWs, followups: showActions };
   const hiddenPriorities = picked.length ? priorities.filter((p) => !picked.includes(p)) : [];
 
   return (
@@ -351,7 +351,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
 
   // Follow-ups owned by the selected person, date-filtered by the calendar.
   const fuAll = useMemo(() => [...(homeData?.reminders || [])].filter((x) => !hidden.has(x.id)).sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999")), [homeData, hidden]);
-  const fuList = useMemo(() => fuAll.filter((x) => (!dateRange || inActionRange(x.due, dateRange)) && hit(x.summary, x.person, x.company, x.details)), [fuAll, dateRange, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fuList = useMemo(() => fuAll.filter((x) => (!dateRange || inActionRange(x.due, dateRange)) && hit(x.summary, x.person, x.company, x.details, x.eventName)), [fuAll, dateRange, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Deep link (?ws=gid): select it, and show completed ones too if that's where it lives.
   useEffect(() => {
@@ -373,7 +373,8 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
     if (toggles.followups) for (const x of fuList) {
       const gid = x.workstreamGid || (x.recordId?.startsWith("ws:") ? x.recordId.slice(3) : "");
       // Network follow-ups sit under the person's company even when linked to a PortCo workstream.
-      const w = gid && filingOf(x).kind !== "network" ? byGid.get(gid) : undefined;
+      const fk = filingOf(x).kind;
+      const w = gid && fk !== "network" && fk !== "events" ? byGid.get(gid) : undefined;
       if (w && toggles.workstreams) linked.set(w.gid, [...(linked.get(w.gid) || []), x]);
       else general.push(x);
     }
@@ -381,10 +382,10 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
     const m = new Map<string, { company: string; kind: CompanyKind; ws: Workstream[]; fu: Reminder[] }>();
     // Keyed by kind too, so a PortCo filed as a Network company never merges with its PortCo group.
     const ensure = (name: string, forced?: CompanyKind) => {
-      const isOps = forced === "ops" || !name.trim() || /^(no portco|no company|portdev ops)$/i.test(name.trim());
+      const isOps = forced === "ops" || (!forced && (!name.trim() || /^(no portco|no company|portdev ops)$/i.test(name.trim())));
       const mk = portcoMatchKey(name);
       const kind: CompanyKind = isOps ? "ops" : forced || (portcoNames.has(mk) ? "portcos" : "network");
-      const key = isOps ? "~ops" : `${kind}:${mk}`;
+      const key = isOps ? "~ops" : kind === "events" ? `events:${name.trim().toLowerCase()}` : `${kind}:${mk}`;
       const g = m.get(key) || { company: isOps ? OPS : (kind === "portcos" && portcoNames.get(mk)) || name.trim(), kind, ws: [] as Workstream[], fu: [] as Reminder[] };
       m.set(key, g); return g;
     };
@@ -400,10 +401,10 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
       .filter((g) => g.ws.length + g.general.length + [...g.linked.values()].flat().length > 0)
       .sort((a, b) => a.company.localeCompare(b.company));
   }, [wsList, fuList, toggles.workstreams, toggles.followups, portcoNames, filings]); // eslint-disable-line react-hooks/exhaustive-deps
-  const groups = useMemo(() => allGroups.filter((g) => companyKindVisible(toggles, g.kind)), [allGroups, toggles.portcos, toggles.network, toggles.ops]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groups = useMemo(() => allGroups.filter((g) => companyKindVisible(toggles, g.kind)), [allGroups, toggles.portcos, toggles.network, toggles.events, toggles.ops]); // eslint-disable-line react-hooks/exhaustive-deps
   const kindCountKey = allGroups.map((g) => `${g.kind}:${g.ws.length + g.general.length + [...g.linked.values()].flat().length}`).join(",");
   useEffect(() => {
-    const c = { portcos: 0, network: 0, ops: 0 };
+    const c = { portcos: 0, network: 0, events: 0, ops: 0 };
     for (const g of allGroups) c[g.kind] += g.ws.length + g.general.length + [...g.linked.values()].flat().length;
     onKindCounts(c);
   }, [kindCountKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -420,7 +421,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
   // Items in the order the list shows them (for "Next action" after completing one).
   const order: Sel[] = useMemo(() => sort !== "portco"
     ? flat.map((it): Sel => it.ws ? { kind: "ws", id: it.ws.gid } : { kind: "fu", id: it.fu!.id })
-    : (["portcos", "network", "ops"] as const).flatMap((k) => groups.filter((g) => g.kind === k).flatMap((g): Sel[] => [
+    : (["portcos", "network", "events", "ops"] as const).flatMap((k) => groups.filter((g) => g.kind === k).flatMap((g): Sel[] => [
       ...g.ws.flatMap((w): Sel[] => [{ kind: "ws", id: w.gid }, ...(g.linked.get(w.gid) || []).map((x): Sel => ({ kind: "fu", id: x.id }))]),
       ...g.general.map((x): Sel => ({ kind: "fu", id: x.id })),
     ])), [flat, groups, sort]);
@@ -575,7 +576,8 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
 
   const fuDetail = (x: Reminder) => {
     const similar = similarFollowUps(x, fuList);
-    const openLink = x.campaignId ? <Link to="/campaigns" search={{ campaign: x.campaignId } as never}>Open campaign <ExternalLink className="ml-1 h-3 w-3" /></Link>
+    const openLink = x.eventUrid ? <Link to="/events" search={{ event: x.eventName || filingOf(x).group } as never}>Open event <ExternalLink className="ml-1 h-3 w-3" /></Link>
+      : x.campaignId ? <Link to="/campaigns" search={{ campaign: x.campaignId } as never}>Open campaign <ExternalLink className="ml-1 h-3 w-3" /></Link>
       : x.source === "Prospecting" ? <Link to="/targeting" search={{ target: x.targetKey } as never}>Open in Prospecting <ExternalLink className="ml-1 h-3 w-3" /></Link>
       : x.email ? <Link to="/crm" search={{ contact: x.email } as never}>Open contact <ExternalLink className="ml-1 h-3 w-3" /></Link> : null;
     const gid = x.workstreamGid || (x.recordId?.startsWith("ws:") ? x.recordId.slice(3) : "");
@@ -588,14 +590,23 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
       .filter(Boolean).map((n) => teamMemberFor(n)?.displayName || n).filter((n) => n !== ownerName);
     const editing = !doneShown && editingId === x.id;
     const company = filingOf(x).group || x.company.split(/\s*,\s*/)[0] || "";
+    const isEvent = !!x.eventUrid;
+    const peopleLabel = people.length > 0
+      ? `${people.join(", ")}${isEvent && x.groupCompany && people.length === 1 ? ` (${x.groupCompany})` : ""}`
+      : "";
     return <div className="space-y-3">
       <div className="flex flex-wrap items-start gap-3">
-        {company && <Logo name={company} />}
+        {isEvent ? (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
+            <CalendarDays className="h-4 w-4" />
+          </span>
+        ) : company ? <Logo name={company} /> : null}
         <div className="min-w-0 flex-1">
           <div className="font-display text-base font-semibold">{x.summary || `Follow up with ${x.person}`}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-            {x.company && <span>{x.company}</span>}
-            {people.length > 0 && <span>· {people.join(", ")}</span>}
+            {isEvent && x.eventName && <span className="font-medium text-foreground">{x.eventName}{x.eventDate ? ` (${x.eventDate})` : ""}</span>}
+            {x.company && <span>{isEvent ? `· ${x.company}` : x.company}</span>}
+            {peopleLabel && <span>· {isEvent ? `with ${peopleLabel}` : peopleLabel}</span>}
             <span className={due.overdue ? "font-semibold text-destructive" : ""}>· {x.due ? `Due ${due.text}${due.overdue ? " (overdue)" : ""}` : "No due date"}</span>
             <span>· Owner: {ownerName || "none"}</span>
             <span>· {x.source}</span>
@@ -606,9 +617,11 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
             sourceKind: "followup", sourceId: x.activityId || x.id,
             ...(x.recordId ? { recordId: x.recordId } : {}),
             ...(gid ? { workstreamGid: gid } : {}),
+            ...(x.eventUrid ? { eventUrid: x.eventUrid } : {}),
             title: x.summary || `Follow-up with ${x.person}`,
             text: [
               x.details || x.originalNote || x.summary,
+              isEvent && x.eventName ? `Event: ${x.eventName}${x.eventDate ? ` (${x.eventDate})` : ""}${x.eventLocation ? ` · ${x.eventLocation}` : ""}${x.eventStatus ? ` · ${x.eventStatus}` : ""}` : "",
               x.origin?.title ? `${x.origin.label}${x.origin.date ? ` (${x.origin.date})` : ""}: ${x.origin.title}` : "",
               x.origin?.text || "",
               parent?.notes ? `Workstream notes: ${parent.notes}` : "",
@@ -616,7 +629,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
             people: x.people || (x.person ? [{ name: x.person, email: x.email || "" }] : []),
             portcos: x.company ? x.company.split(/\s*[,;]\s*/).filter(Boolean) : [],
             tracks: x.tracks, followUpActivityId: x.activityId,
-            focusCompany: parent?.company || company || x.groupCompany || x.company.split(/\s*[,;]\s*/)[0] || undefined,
+            focusCompany: (isEvent ? (x.groupCompany || x.company.split(/\s*[,;]\s*/)[0]) : (parent?.company || company || x.groupCompany || x.company.split(/\s*[,;]\s*/)[0])) || undefined,
             ...(parent?.dellStakeholders ? { stakeholders: parent.dellStakeholders } : {}),
           })}><Sparkles className="mr-1 h-3.5 w-3.5" />Action with V.I.C.</Button>
           <Button size="sm" variant="outline" disabled={!!busy || !canClose(x)} onClick={() => completeNow(x)}><CheckCircle2 className="mr-1 h-3.5 w-3.5" />Mark complete</Button>
@@ -638,7 +651,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
         next={next ? { title: next.summary || `Follow up with ${next.person}`, due: next.due } : undefined}
         onOpenNext={next ? () => { setJustDone(null); setSel({ kind: "fu", id: next.id }); } : undefined} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {!doneShown ? <FilingControl x={x} filing={filingOf(x)} /> : <span />}
+        {!doneShown ? (isEvent ? <span className="text-xs text-muted-foreground">Filed under {x.eventName || company} (Event)</span> : <FilingControl x={x} filing={filingOf(x)} />) : <span />}
         <div className="flex flex-wrap gap-1">
           {openLink && <Button asChild size="sm" variant="ghost" className="h-7">{openLink}</Button>}
           {x.sourceUrl?.startsWith("https://") && <Button asChild size="sm" variant="ghost" className="h-7"><a href={x.sourceUrl} target="_blank" rel="noreferrer">Source <ExternalLink className="ml-1 h-3 w-3" /></a></Button>}
@@ -716,6 +729,11 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
           <Bullet kind="fu" company={company} website={website} />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{abbreviateTitle(full, company, 48)}</span>
           {showCompany && <span className="hidden max-w-[90px] truncate text-[11px] text-muted-foreground sm:inline">{company}</span>}
+          {x.eventUrid && (x.people?.length || x.contactName) ? (
+            <span title={(x.people?.map((p) => p.name || p.email).join(", ") || x.contactName || "")} className="hidden max-w-[110px] shrink-0 truncate rounded border border-border bg-muted/50 px-1.5 py-px text-[10px] text-muted-foreground sm:inline">
+              {x.people?.[0]?.name || x.contactName}
+            </span>
+          ) : null}
           {(() => { const f = filingOf(x); return f.kind === "network" && f.portcoTag && portcoMatchKey(f.portcoTag) !== portcoMatchKey(company) ? <span title={`Tagged ${f.portcoTag}`} className="max-w-[80px] shrink-0 truncate rounded border border-primary/30 bg-primary/5 px-1.5 py-px text-[10px] font-medium text-primary">{f.portcoTag}</span> : null; })()}
           {priChip(priority)}
           {(() => { const d = actionDueLabel(x.due, today); return <span title={d.overdue ? "Overdue" : undefined} className={`shrink-0 text-[11px] tabular-nums ${d.overdue ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{d.text}</span>; })()}
@@ -768,7 +786,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
         list={sort !== "portco" ? flat.map((it) => {
           const website = websites.get(it.company) || "";
           return it.ws ? <div key={it.key}>{wsRow(it.ws, it.company, website, true)}</div> : fuRow(it.fu!, it.company, website, false, true, it.priority);
-        }) : (["portcos", "network", "ops"] as const).filter((k) => groups.some((g) => g.kind === k)).map((k, _i, shown) => (
+        }) : (["portcos", "network", "events", "ops"] as const).filter((k) => groups.some((g) => g.kind === k)).map((k, _i, shown) => (
           <section key={k} className="space-y-1 pb-2">
             {shown.length > 1 && <h2 className="pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{KIND_LABEL[k]}</h2>}
             {groups.filter((g) => g.kind === k).map((g) => {
@@ -780,8 +798,13 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
                   <button onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(g.company)) n.delete(g.company); else n.add(g.company); return n; })}
                     className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-muted/40">
                     {isClosed ? <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
-                    <Logo name={g.company} size="sm" />
+                    {g.kind === "events" ? (
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                      </span>
+                    ) : <Logo name={g.company} size="sm" />}
                     <span className="flex-1 truncate text-sm font-semibold">{g.company}</span>
+                    {g.kind === "events" && <Badge variant="outline" className="h-4 shrink-0 px-1 text-[9px] font-normal">Event</Badge>}
                     <span className="rounded bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">{g.ws.length + fuCount}</span>
                   </button>
                   {!isClosed && <div className="space-y-1 pl-5">

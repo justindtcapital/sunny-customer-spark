@@ -58,7 +58,9 @@ export function NextStepPanel({ x, owner, status, canUndo, onUndo, onScheduled, 
       const gid = x.workstreamGid || (x.recordId?.startsWith("ws:") ? x.recordId.slice(3) : "");
       onScheduled(next && res.nextId ? {
         id: res.nextId, activityId: res.nextId, recordId: priorId, person: people.join(", ") || next.title, company: x.company, owner: x.owner,
-        due: next.date, source: "Notes", summary: next.title, date: new Date().toISOString(), tracks: x.tracks,
+        due: next.date, source: x.eventUrid ? "Event" : "Notes", summary: next.title, date: new Date().toISOString(), tracks: x.tracks,
+        ...(x.people?.length ? { people: x.people } : {}),
+        ...(x.eventUrid ? { eventUrid: x.eventUrid, eventName: x.eventName, eventDate: x.eventDate, eventLocation: x.eventLocation, eventStatus: x.eventStatus } : {}),
         ...(gid ? { workstreamGid: gid } : {}), origin: { label: "Previous step", title: priorTitle, date: today, text: note.trim() },
       } : null, res.logged);
       setSaved({ date: next?.date || "", title: next?.title || "", logged: res.logged });

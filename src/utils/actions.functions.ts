@@ -34,7 +34,7 @@ export const draftFollowUpFn = createServerFn({ method: "POST" })
   });
 
 const completeInput = z.object({
-  sourceKind: z.enum(["note", "activity", "workstream", "followup", "contact", "portco"]),
+  sourceKind: z.enum(["note", "activity", "workstream", "followup", "contact", "portco", "event"]),
   sourceId: z.string().min(1).max(200),
   subject: z.string().max(500),
   recipients: z.array(z.object({ name: z.string().max(200), email: z.string().max(200) })).max(30),
@@ -220,6 +220,7 @@ const interpretInput = z.object({
   sourceId: z.string().max(200).optional(),
   recordId: z.string().max(200).optional(),
   workstreamGid: z.string().max(100).optional(),
+  eventUrid: z.string().max(120).optional(),
   sourceTitle: z.string().max(500),
   sourceText: z.string().max(12000),
   nextSteps: z.array(z.string().max(500)).max(30).optional(),
@@ -250,6 +251,7 @@ export const interpretActionRequestFn = createServerFn({ method: "POST" }).middl
       ...(data.sourceId ? { sourceId: data.sourceId } : {}),
       ...(data.recordId ? { recordId: data.recordId } : {}),
       ...(data.workstreamGid ? { workstreamGid: data.workstreamGid } : {}),
+      ...(data.eventUrid ? { eventUrid: data.eventUrid } : {}),
       ...(data.focusCompany ? { company: data.focusCompany } : {}),
       portcos: data.portcos,
       ...(data.stakeholders ? { stakeholders: data.stakeholders } : {}),
@@ -318,6 +320,7 @@ const contextPeopleInput = z.object({
   sourceId: z.string().max(200).optional(),
   recordId: z.string().max(200).optional(),
   workstreamGid: z.string().max(100).optional(),
+  eventUrid: z.string().max(120).optional(),
   company: z.string().max(200).optional(),
   portcos: z.array(z.string().max(200)).max(30).optional(),
   stakeholders: z.string().max(4000).optional(),
@@ -334,6 +337,7 @@ export const actionContextPeopleFn = createServerFn({ method: "POST" }).middlewa
       ...(data.sourceId ? { sourceId: data.sourceId } : {}),
       ...(data.recordId ? { recordId: data.recordId } : {}),
       ...(data.workstreamGid ? { workstreamGid: data.workstreamGid } : {}),
+      ...(data.eventUrid ? { eventUrid: data.eventUrid } : {}),
       ...(data.company ? { company: data.company } : {}),
       ...(data.portcos?.length ? { portcos: data.portcos } : {}),
       ...(data.stakeholders ? { stakeholders: data.stakeholders } : {}),

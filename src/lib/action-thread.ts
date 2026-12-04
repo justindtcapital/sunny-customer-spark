@@ -47,6 +47,7 @@ export function followUpOrigin(
   if (after) return { label: "Previous step", title: after[1]!, date: day(a.createdAt), text };
   if (a.recordId.startsWith("ws:")) return { label: "Added on the workstream", title: "", date: day(a.createdAt), text };
   if (a.recordId.startsWith("vic:")) return { label: "Created with V.I.C.", title: "", date: day(a.createdAt), text };
+  if (a.recordId.startsWith("event:")) return { label: "Event action", title: "", date: day(a.createdAt), text };
   return { label: "Created", title: "", date: day(a.createdAt), text };
 }
 

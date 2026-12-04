@@ -11,6 +11,7 @@ import { companyDomainMap } from "@/lib/company-domains";
 import { portcoMatchKey } from "@/lib/action-grouping";
 import { workstreamTrail } from "@/lib/workstream-trail";
 import { meetingTitleDefaults } from "@/lib/review-tagging";
+import { buildEventRegisterTimeline, formatEventContextText, parseEventRecordId } from "@/lib/event-actions";
 import {
   contextPeople,
   resolveTaggedRecipients,
@@ -26,6 +27,7 @@ export interface ActionContextRef {
   sourceId?: string;
   recordId?: string;
   workstreamGid?: string;
+  eventUrid?: string;
   company?: string;
   portcos?: string[];
   stakeholders?: string;
@@ -98,6 +100,7 @@ export async function hydrateActionContext(ref: ActionContextRef): Promise<Hydra
 
   let workstreamGid = (ref.workstreamGid || "").trim();
   if (!workstreamGid && ref.sourceId?.startsWith("ws:")) workstreamGid = ref.sourceId.slice(3);
+  let eventUrid = (ref.eventUrid || parseEventRecordId(ref.sourceId) || parseEventRecordId(ref.recordId)).trim();
 
   // Walk up from sourceId / recordId across chained follow-ups to reach the source note or workstream.
   const visited = new Set<string>();
@@ -110,6 +113,11 @@ export async function hydrateActionContext(ref: ActionContextRef): Promise<Hydra
     visited.add(id);
     if (id.startsWith("ws:")) {
       if (!workstreamGid) workstreamGid = id.slice(3);
+      continue;
+    }
+    const parsedEv = parseEventRecordId(id);
+    if (parsedEv) {
+      if (!eventUrid) eventUrid = parsedEv;
       continue;
     }
     if (id.startsWith("contact:")) {
@@ -204,6 +212,41 @@ export async function hydrateActionContext(ref: ActionContextRef): Promise<Hydra
     const history = await personContext({ name: p.name, email: p.email }).catch(() => []);
     if (history.length) {
       noteSections.push(`Recent notes with ${p.name || p.email}:\n${history.slice(0, 4).map((h) => `- ${h.date} ${h.title}: ${h.summary.slice(0, 260)}`).join("\n")}`);
+    }
+  }
+
+  // Hydrate linked Event Planner event (metadata, attendees, and Actions Register log).
+  if (eventUrid) {
+    const { readPlannerEvents, readAttendees, readEventActions } = await import("./event-planner.server");
+    const [plannerEvents, allAttendees, allEventActions] = await Promise.all([
+      readPlannerEvents().catch(() => []),
+      readAttendees().catch(() => []),
+      readEventActions().catch(() => []),
+    ]);
+    const ev = plannerEvents.find((e) => e.urid === eventUrid);
+    const evAttendees = allAttendees.filter((a) => a.eventUrid === eventUrid);
+    const evActions = allEventActions.filter((a) => a.eventUrid === eventUrid);
+    if (ev) {
+      for (const c of ev.portcos) if (c.trim()) companies.add(c.trim());
+      for (const c of ev.partners) if (c.trim()) companies.add(c.trim());
+      for (const a of evAttendees) notePeople.push({ name: a.name, email: a.email });
+      const matchedAct = evActions.find((a) => a.followUpId === ref.sourceId || a.id === ref.sourceId);
+      if (matchedAct) {
+        for (const p of matchedAct.people) taggedPeople.push({ name: p.name, email: p.email, company: p.company });
+      }
+      for (const act of evActions) {
+        for (const p of act.people) notePeople.push({ name: p.name, email: p.email, company: p.company });
+      }
+      const undone = new Set(undoneRaw.split(",").filter(Boolean));
+      const timeline = buildEventRegisterTimeline({
+        eventUrid,
+        actions: evActions,
+        activities,
+        legacyNotes: ev.notes,
+        legacyActionsNeeded: ev.actionsNeeded,
+        undone,
+      });
+      noteSections.push(formatEventContextText(ev, evAttendees, timeline));
     }
   }
 

@@ -33,10 +33,16 @@ import { suppliedFieldsMatch } from "@/lib/import-dedupe";
 import type { BulkOutcome } from "@/lib/bulk-operation";
 import { newLinksOnly, type HistoryLink } from "@/lib/event-history";
 import { planAttendeeWrites, resolveTrackerEvent, trackerPickerEvents } from "@/lib/event-people";
+import { parseTaggedPeopleJson, sanitizeTaggedPeople, type EventActionEntry } from "@/lib/event-actions";
 
 const DEFAULT_TRACKER_ID = "1awv_VNFHvndOfu4DnyrM4PnMPb65UOms-sJym7AlG0M";
 export const EVENTS_TAB = "Events DB";
 export const ATTENDEES_TAB = "Event Attendees";
+export const EVENT_ACTIONS_TAB = "Event Actions";
+export const EVENT_ACTION_HEADERS = [
+  "Action ID", "Event URID", "Event Name", "Date", "Author", "Note", "Tagged People",
+  "FollowUp ID", "FollowUp Title", "FollowUp Due", "FollowUp Owner", "Created At",
+];
 
 export const EVENT_HEADERS = [
   "URID", "Name", "Start", "End", "Location", "Category", "Subcategory", "Status",
@@ -515,6 +521,10 @@ export async function mergeEventsManually(keeper: PlannerEvent, loserUrids: stri
   if (att.some((r, n) => n > 0 && set.has(r[0]))) {
     await writeRange(ATTENDEES_TAB, 2, 0, att.slice(1).map((r) => [set.has(r[0]) ? keeper.urid : r[0] || ""]));
   }
+  const acts = await readTab(EVENT_ACTIONS_TAB, true).catch(() => [] as string[][]);
+  if (acts.some((r, n) => n > 0 && set.has(r[1]))) {
+    await writeRange(EVENT_ACTIONS_TAB, 2, 1, acts.slice(1).map((r) => [set.has(r[1]) ? keeper.urid : r[1] || ""]));
+  }
   cache.delete(EVENTS_TAB);
   return { merged: losers.length };
 }
@@ -579,6 +589,49 @@ export async function removeHistoryLink(targetUrid: string, kind: string, source
   const hit = rows.filter((l) => !l.removedAt && l.targetUrid === targetUrid && l.kind === kind && l.sourceId === sourceId);
   for (const l of hit) await writeRange(HISTORY_TAB, l.row, 10, [[new Date().toISOString()]]);
   return hit.length > 0;
+}
+
+// ── Event Actions Register ("Event Actions" tab; append-only per logged action) ──
+export async function readEventActions(fresh = false): Promise<EventActionEntry[]> {
+  const rows = await readTab(EVENT_ACTIONS_TAB, fresh).catch(() => [] as string[][]);
+  const seen = new Set<string>();
+  const out: EventActionEntry[] = [];
+  for (const r of rows.slice(1)) {
+    const id = (r[0] || "").trim();
+    const eventUrid = (r[1] || "").trim();
+    if (!id || !eventUrid || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      eventUrid,
+      eventName: (r[2] || "").trim(),
+      date: (r[3] || "").trim(),
+      author: (r[4] || "").trim(),
+      note: r[5] || "",
+      people: parseTaggedPeopleJson(r[6]),
+      followUpId: (r[7] || "").trim(),
+      followUpTitle: (r[8] || "").trim(),
+      followUpDue: (r[9] || "").trim(),
+      followUpOwner: (r[10] || "").trim(),
+      createdAt: (r[11] || "").trim(),
+    });
+  }
+  return out;
+}
+
+export async function appendEventAction(entry: EventActionEntry): Promise<EventActionEntry> {
+  await ensureTab(EVENT_ACTIONS_TAB, EVENT_ACTION_HEADERS);
+  const existing = await readEventActions(true);
+  const found = existing.find((x) => x.id === entry.id);
+  if (found) return found;
+  const people = sanitizeTaggedPeople(entry.people);
+  const clean: EventActionEntry = { ...entry, people };
+  await appendRows(EVENT_ACTIONS_TAB, [[
+    clean.id, clean.eventUrid, clean.eventName, clean.date, clean.author, clean.note,
+    people.length ? JSON.stringify(people) : "",
+    clean.followUpId, clean.followUpTitle, clean.followUpDue, clean.followUpOwner, clean.createdAt,
+  ]]);
+  return clean;
 }
 
 // ── One-time PortCo name cleanup (backed up; rewrites only the PortCos cells that change) ──

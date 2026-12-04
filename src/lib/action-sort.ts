@@ -1,10 +1,10 @@
 // Pure helpers for the My Actions feed: which company kinds pass the filter, and list ordering.
 
-export type CompanyKind = "portcos" | "network" | "ops";
+export type CompanyKind = "portcos" | "network" | "events" | "ops";
 
 /** With no company box ticked there is no company restriction — every company's items show. */
 export function companyKindVisible(toggles: Record<CompanyKind, boolean>, kind: CompanyKind): boolean {
-  const any = toggles.portcos || toggles.network || toggles.ops;
+  const any = toggles.portcos || toggles.network || toggles.events || toggles.ops;
   return !any || toggles[kind];
 }
 

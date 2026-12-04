@@ -43,12 +43,18 @@ export interface HomeReminder {
   company: string;
   owner: string;
   due: string;
-  source: "Network" | "Prospecting" | "Campaign" | "Notes";
+  source: "Network" | "Prospecting" | "Campaign" | "Notes" | "Event";
   summary: string;
   email?: string;
   targetKey?: string;
   campaignId?: string;
   activityId?: string;
+  /** Event Planner URID and metadata when this follow-up comes from an event's Actions Register. */
+  eventUrid?: string;
+  eventName?: string;
+  eventDate?: string;
+  eventLocation?: string;
+  eventStatus?: string;
   /** Source record (note id or ws:<gid>) for follow-ups harvested from notes/actions. */
   recordId?: string;
   /** Workstream this follow-up is part of (set via the follow-up editor). */

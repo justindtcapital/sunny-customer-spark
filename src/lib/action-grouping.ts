@@ -90,8 +90,11 @@ export interface FilingInput {
   groupCompany?: string;
   contactName?: string;
   person?: string;
+  /** Event URID / name when this follow-up belongs to an Event Planner event. */
+  eventUrid?: string;
+  eventName?: string;
 }
-export interface Filing { kind: "portcos" | "network" | "ops"; group: string; portcoTag: string; auto: boolean }
+export interface Filing { kind: "portcos" | "network" | "events" | "ops"; group: string; portcoTag: string; auto: boolean }
 
 const OPS_TAG = /^(no portco|no company|portdev ops)$/i;
 
@@ -104,6 +107,9 @@ const OPS_TAG = /^(no portco|no company|portdev ops)$/i;
 export function fileFollowUp(r: FilingInput, portcoName: (name: string) => string, isTeammate: (name: string) => boolean): Filing {
   const tags = (r.company || "").split(/\s*,\s*/).map((t) => t.trim()).filter((t) => t && !OPS_TAG.test(t));
   const portcoTag = tags.map(portcoName).find(Boolean) || "";
+  if (r.eventUrid || r.eventName) {
+    return { kind: "events", group: (r.eventName || "Event").trim(), portcoTag, auto: true };
+  }
   const otherTag = tags.find((t) => !portcoName(t)) || "";
   const personCo = (r.groupCompany || "").trim();
   const personPortco = personCo ? portcoName(personCo) : "";

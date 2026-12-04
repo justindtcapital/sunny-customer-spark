@@ -7,6 +7,8 @@ import { resolveActionContact } from "@/lib/action-grouping";
 import { coreAssignee } from "@/lib/team-next-steps";
 import { applyFollowUpEdit } from "@/lib/follow-up-edit";
 import { followUpOrigin, inheritedWorkstream } from "@/lib/action-thread";
+import { inheritedEventUrid } from "@/lib/event-actions";
+import { trackerEventAsLegacy } from "@/lib/event-views";
 
 const input = z.object({ email: z.string().email(), scope: z.enum(["mine", "team"]) });
 
@@ -15,7 +17,7 @@ export const fetchHomeMomentum = createServerFn({ method: "POST" })
   .inputValidator((data: z.infer<typeof input>) => input.parse(data))
   .handler(async ({ data }) => {
     const sheets = await import("./sheets.server");
-    const { fetchTrackerEvents } = await import("./tracker-events.server");
+    const { readPlannerEvents, readEventActions } = await import("./event-planner.server");
     const store = await import("./portco-store.server");
     const campaignsStore = await import("./campaigns.server");
     const inbox = await import("./notes-inbox.server");
@@ -31,9 +33,16 @@ export const fetchHomeMomentum = createServerFn({ method: "POST" })
     // PortCo people aren't rated, so the homepage pyramid must know who they are.
     const { markPortCoContacts } = await import("@/lib/contact-kind");
     const contacts = markPortCoContacts(rawContacts, companies.map((c) => c.name));
-    const [eventRows, workstreams, campaigns] = await Promise.all([
-      read("Events", fetchTrackerEvents, []), read("Workstreams", () => store.readWorkstreams(), []), read("Campaigns", campaignsStore.listCampaigns, []),
+    const [plannerEvents, eventActions, workstreams, campaigns] = await Promise.all([
+      read("Events", () => readPlannerEvents(), []),
+      read("Event actions", () => readEventActions(), []),
+      read("Workstreams", () => store.readWorkstreams(), []),
+      read("Campaigns", campaignsStore.listCampaigns, []),
     ]);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const eventRows = plannerEvents
+      .map((e) => trackerEventAsLegacy(e, todayIso))
+      .filter((e): e is NonNullable<typeof e> => !!e);
     const uniqueEvents = new Map<string, typeof eventRows[number]>();
     for (const event of eventRows) {
       if (event.gid.startsWith("app-") || event.type === "meeting") continue;
@@ -83,12 +92,57 @@ export const fetchHomeMomentum = createServerFn({ method: "POST" })
     const sources = new Map(records.map((r) => [r.recordId, r.sourceType]));
     const recordById = new Map(records.map((r) => [r.recordId, r]));
     const activityById = new Map(activities.map((a) => [a.activityId, a]));
+    const plannerEventByUrid = new Map(plannerEvents.map((e) => [e.urid, e]));
+    const eventActionByFollowUp = new Map(eventActions.filter((a) => a.followUpId).map((a) => [a.followUpId, a]));
+    const priorActivity = (id: string) => {
+      const p = activityById.get(id);
+      return p ? { recordId: p.recordId } : undefined;
+    };
+    const findChainedEventAction = (actId: string, recId: string) => {
+      const direct = eventActionByFollowUp.get(actId);
+      if (direct) return direct;
+      let id = recId;
+      for (let hop = 0; hop < 6 && id; hop++) {
+        const hit = eventActionByFollowUp.get(id);
+        if (hit) return hit;
+        id = activityById.get(id)?.recordId || "";
+      }
+      return undefined;
+    };
     for (const a of activities) {
-      const assignedOwner = coreAssignee(a.person)?.email || a.owner;
       if (a.track !== "Follow-up" || a.type !== "follow-up" || a.resolved) continue;
       if (!inbox.isRegisteredActivity(sources.get(a.recordId) || "", reviews.get(a.recordId))) continue;
-      reminders.push({ id: a.activityId, activityId: a.activityId, recordId: a.recordId, person: a.person || a.title, company: a.portco, owner: assignedOwner, due: a.date || "", source: "Notes", summary: a.title, sourceUrl: a.sourceUrl, date: a.createdAt || undefined,
-        origin: followUpOrigin(a, recordById.get(a.recordId), activityById.get(a.recordId)) });
+      const evUrid = inheritedEventUrid(a.recordId, priorActivity);
+      const ev = evUrid ? plannerEventByUrid.get(evUrid) : undefined;
+      const evAct = evUrid ? findChainedEventAction(a.activityId, a.recordId) : undefined;
+      const assignedOwner = evUrid ? a.owner : (coreAssignee(a.person)?.email || a.owner);
+      const baseOrigin = followUpOrigin(a, recordById.get(a.recordId), activityById.get(a.recordId));
+      const origin = evUrid && a.recordId.startsWith("event:")
+        ? { ...baseOrigin, label: "Event", title: ev?.name || evAct?.eventName || "Event" }
+        : baseOrigin;
+      const evPeople = evAct?.people?.length ? evAct.people.map((p) => ({ name: p.name, email: p.email })) : undefined;
+      reminders.push({
+        id: a.activityId,
+        activityId: a.activityId,
+        recordId: a.recordId,
+        person: evUrid ? a.person : (a.person || a.title),
+        company: a.portco,
+        owner: assignedOwner,
+        due: a.date || "",
+        source: evUrid ? "Event" : "Notes",
+        summary: a.title,
+        sourceUrl: a.sourceUrl,
+        date: a.createdAt || undefined,
+        origin,
+        ...(evPeople ? { people: evPeople } : {}),
+        ...(evUrid ? {
+          eventUrid: evUrid,
+          eventName: ev?.name || evAct?.eventName || "Event",
+          eventDate: ev?.start || "",
+          eventLocation: ev?.location || "",
+          eventStatus: ev?.dtcStatus || ev?.status || "",
+        } : {}),
+      });
     }
     const recordDates = new Map(records.map((r) => [r.recordId, r.createdAt]));
     const { readFollowUpEdits } = await import("./follow-up-edit.server");

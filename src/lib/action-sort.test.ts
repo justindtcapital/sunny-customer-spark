@@ -3,15 +3,18 @@ import { companyKindVisible, priorityRank, sortActions } from "./action-sort";
 
 describe("companyKindVisible", () => {
   it("shows every company when no company box is ticked", () => {
-    const none = { portcos: false, network: false, ops: false };
+    const none = { portcos: false, network: false, events: false, ops: false };
     expect(companyKindVisible(none, "portcos")).toBe(true);
     expect(companyKindVisible(none, "network")).toBe(true);
+    expect(companyKindVisible(none, "events")).toBe(true);
     expect(companyKindVisible(none, "ops")).toBe(true);
   });
   it("limits to the ticked company kinds otherwise", () => {
-    const only = { portcos: true, network: false, ops: false };
+    const only = { portcos: true, network: false, events: false, ops: false };
     expect(companyKindVisible(only, "portcos")).toBe(true);
     expect(companyKindVisible(only, "network")).toBe(false);
+    expect(companyKindVisible(only, "events")).toBe(false);
+    expect(companyKindVisible({ portcos: false, network: false, events: true, ops: false }, "events")).toBe(true);
   });
 });
 

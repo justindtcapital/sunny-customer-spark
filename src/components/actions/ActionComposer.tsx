@@ -31,12 +31,14 @@ import { canonicalActionNames, withActionPortcos, type ActionTone, type ActionLe
 import { actionDraftKey, readActionDraft, writeActionDraft, outlookHandoff, type CachedActionDraft } from "@/lib/action-draft-cache";
 
 export interface ActionContext {
-  sourceKind: "note" | "activity" | "workstream" | "followup" | "contact" | "portco";
+  sourceKind: "note" | "activity" | "workstream" | "followup" | "contact" | "portco" | "event";
   sourceId: string;
   /** Underlying knowledge record or prior step id so V.I.C. can pull the source note & tagged contacts. */
   recordId?: string;
   /** Linked workstream gid so V.I.C. can pull workstream notes, Dell stakeholders & recent activity. */
   workstreamGid?: string;
+  /** Linked Event Planner URID so V.I.C. can pull event details, attendees, and Actions Register log. */
+  eventUrid?: string;
   title: string;
   text: string;
   nextSteps?: string[];
@@ -62,15 +64,56 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
   const interpret = useServerFn(interpretActionRequestFn);
   const fetchCompanies = useServerFn(fetchReviewCompaniesFn);
   const fetchContextPeople = useServerFn(actionContextPeopleFn);
-  const ctxPeopleKey = (ctx?.people || []).map((p) => `${p.name}|${p.email}`).join(",");
-  const ctxPortcoKey = (ctx?.portcos || []).join(",");
+  // Build common source fields once and reuse them across the context query key, lookup, and V.I.C. interpret call.
+  const sourceFields = useMemo(() => {
+    if (!ctx) return null;
+    return {
+      sourceKind: ctx.sourceKind,
+      sourceId: ctx.sourceId,
+      ...(ctx.recordId ? { recordId: ctx.recordId } : {}),
+      ...(ctx.workstreamGid ? { workstreamGid: ctx.workstreamGid } : {}),
+      ...(ctx.eventUrid ? { eventUrid: ctx.eventUrid } : {}),
+      ...(ctx.focusCompany ? { focusCompany: ctx.focusCompany } : {}),
+      ...(ctx.stakeholders ? { stakeholders: ctx.stakeholders.slice(0, 4000) } : {}),
+      portcos: ctx.portcos,
+      people: ctx.people,
+    };
+  }, [ctx]);
+  const sourceKey = useMemo(
+    () =>
+      sourceFields
+        ? [
+            sourceFields.sourceKind,
+            sourceFields.sourceId,
+            sourceFields.recordId || "",
+            sourceFields.workstreamGid || "",
+            sourceFields.eventUrid || "",
+            sourceFields.focusCompany || "",
+            sourceFields.stakeholders || "",
+            sourceFields.portcos.join(","),
+            sourceFields.people.map((p) => `${p.name}|${p.email}`).join(","),
+          ]
+        : [],
+    [sourceFields],
+  );
   const contextQuery = useQuery({
-    queryKey: ["action-context-people", ctx?.sourceKind || "", ctx?.sourceId || "", ctx?.recordId || "", ctx?.workstreamGid || "", ctx?.focusCompany || "", ctx?.stakeholders || "", ctxPortcoKey, ctxPeopleKey],
-    queryFn: () => fetchContextPeople({ data: {
-      sourceKind: ctx?.sourceKind, sourceId: ctx?.sourceId, recordId: ctx?.recordId, workstreamGid: ctx?.workstreamGid,
-      company: ctx?.focusCompany, portcos: ctx?.portcos, stakeholders: ctx?.stakeholders, people: ctx?.people,
-    } }),
-    enabled: !!ctx, staleTime: 60_000,
+    queryKey: ["action-context-people", ...sourceKey],
+    queryFn: () =>
+      fetchContextPeople({
+        data: {
+          sourceKind: sourceFields?.sourceKind,
+          sourceId: sourceFields?.sourceId,
+          recordId: sourceFields?.recordId,
+          workstreamGid: sourceFields?.workstreamGid,
+          eventUrid: sourceFields?.eventUrid,
+          company: sourceFields?.focusCompany,
+          portcos: sourceFields?.portcos,
+          stakeholders: sourceFields?.stakeholders,
+          people: sourceFields?.people,
+        },
+      }),
+    enabled: !!sourceFields,
+    staleTime: 60_000,
   });
   const companyQuery = useQuery({ queryKey: ["review-company-names"], queryFn: () => fetchCompanies(), staleTime: 60_000, enabled: !!ctx });
   const portcoOptions = useMemo(() => reviewCompanyOptions(companyQuery.data || [], workstreams.map((w) => w.company).filter(Boolean)), [companyQuery.data, workstreams]);
@@ -306,15 +349,19 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
     requestRef.current?.focus();
     try {
       const r = await interpret({ data: {
-        request: text.slice(0, 4000), sourceKind: ctx.sourceKind, sourceId: ctx.sourceId,
-        ...(ctx.recordId ? { recordId: ctx.recordId } : {}),
-        ...(ctx.workstreamGid ? { workstreamGid: ctx.workstreamGid } : {}),
+        request: text.slice(0, 4000),
+        sourceKind: sourceFields?.sourceKind || ctx.sourceKind,
+        sourceId: sourceFields?.sourceId || ctx.sourceId,
+        ...(sourceFields?.recordId ? { recordId: sourceFields.recordId } : {}),
+        ...(sourceFields?.workstreamGid ? { workstreamGid: sourceFields.workstreamGid } : {}),
+        ...(sourceFields?.eventUrid ? { eventUrid: sourceFields.eventUrid } : {}),
         sourceTitle: ctx.title, sourceText: ctx.text.slice(0, 12000),
         ...(ctx.nextSteps?.length ? { nextSteps: ctx.nextSteps.slice(0, 30) } : {}),
         people: to.map((t) => t.name || t.email),
-        ...(ctx.people.length ? { taggedPeople: ctx.people } : {}),
+        ...(sourceFields?.people.length ? { taggedPeople: sourceFields.people } : {}),
         portcos, portcoOptions: portcoOptions.slice(0, 400),
-        senderName: me?.displayName, currentDraft: (mode === "log" ? logNote : body).slice(0, 8000) || undefined, focusCompany: ctx.focusCompany, stakeholders: ctx.stakeholders?.slice(0, 4000) || undefined,
+        senderName: me?.displayName, currentDraft: (mode === "log" ? logNote : body).slice(0, 8000) || undefined,
+        focusCompany: sourceFields?.focusCompany, stakeholders: sourceFields?.stakeholders,
         conversation: previous.slice(-40), tone, length,
       } });
       if (currentSession !== session.current) return;

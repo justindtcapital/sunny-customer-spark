@@ -29,6 +29,8 @@ import { eventReferenceNames } from "@/lib/event-cleanup";
 import { campaignsForEvent, eventPeople } from "@/lib/event-people";
 import { ownerInitials, isClosedStatus } from "@/lib/campaign-results";
 import { CampaignTypeBadge, statusLabel } from "@/components/campaigns/CampaignList";
+import { EventActionsRegister } from "./EventActionsRegister";
+import { ActionComposer, type ActionContext } from "@/components/actions/ActionComposer";
 import { fetchTargets } from "@/utils/sheets.functions";
 import { fetchCampaigns } from "@/utils/campaigns.functions";
 import { Link } from "@tanstack/react-router";
@@ -651,6 +653,8 @@ function EventDetail({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [q, setQ] = useState("");
+  const [vicCtx, setVicCtx] = useState<ActionContext | null>(null);
+  const qc = useQueryClient();
   const e = event;
   const asanaOnly = !!e && e.urid.startsWith("asana:");
   // Prospects and campaigns load lazily (shared caches with the rest of the Events page).
@@ -755,6 +759,15 @@ function EventDetail({
                 {e.asanaGid && <LinkOut href={`https://app.asana.com/0/0/${e.asanaGid}`} label="Asana" />}
                 {/^https?:/.test(e.sourceRef) && e.sourceRef !== e.website && e.sourceRef !== e.lumaUrl && <LinkOut href={e.sourceRef} label="Source page" />}
               </div>
+              {!asanaOnly && (
+                <EventActionsRegister
+                  event={e}
+                  attendees={attendees}
+                  contacts={contacts}
+                  prospects={prospects}
+                  onActionWithVic={setVicCtx}
+                />
+              )}
               {!asanaOnly && e.status === "Confirmed" && (
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/25 px-3 py-2">
                   <Globe className="h-4 w-4 text-primary shrink-0" />
@@ -895,6 +908,15 @@ function EventDetail({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <ActionComposer
+          ctx={vicCtx}
+          onClose={() => setVicCtx(null)}
+          onDone={() => {
+            if (e) void qc.invalidateQueries({ queryKey: ["event-actions", e.urid] });
+            void qc.invalidateQueries({ queryKey: ["my-actions"] });
+            void qc.invalidateQueries({ queryKey: ["home-momentum"] });
+          }}
+        />
       </SheetContent>
     </Sheet>
   );
@@ -1003,8 +1025,6 @@ function InlineEventEditor({ saved, draft, officialPortcos, options, onChange, o
       <Row2 label="Event contact" mark={mark("eventContact")}><DraftInput value={e.eventContact} onChange={(v) => onChange({ eventContact: v })} /></Row2>
       <Row2 label="Website" mark={mark("website")}><DraftInput type="url" value={e.website} onChange={(v) => onChange({ website: v.trim() })} /></Row2>
       <Row2 label="Luma / RSVP" mark={mark("lumaUrl")}><DraftInput type="url" value={e.lumaUrl} onChange={(v) => onChange({ lumaUrl: v.trim() })} /></Row2>
-      <Row2 label="Actions needed" mark={mark("actionsNeeded")}><DraftInput value={e.actionsNeeded} onChange={(v) => onChange({ actionsNeeded: v })} /></Row2>
-      <Row2 label="Notes" mark={mark("notes")}><DraftInput multiline value={e.notes} onChange={(v) => onChange({ notes: v })} /></Row2>
       <div className="pt-1.5 text-[11px] text-muted-foreground">Source</div>
       <div className="pt-1.5 text-[11px] text-muted-foreground break-words">
         {e.source}{e.sourceRef && !/^https?:/.test(e.sourceRef) ? ` · ${e.sourceRef}` : ""}

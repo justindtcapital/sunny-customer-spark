@@ -68,6 +68,10 @@ describe("fileFollowUp", () => {
   it("puts follow-ups with no company and only a teammate under PortDev Ops", () => {
     expect(fileFollowUp({ company: "No PortCo", person: "Chris Falloon" }, portco, team).kind).toBe("ops");
   });
+  it("files event-linked follow-ups under Events grouped by event name while keeping any PortCo tag", () => {
+    expect(fileFollowUp({ company: "Bland", eventUrid: "ev-1", eventName: "RSA 2026", groupCompany: "Palo Alto Networks", contactName: "Sarah Jenkins" }, portco, team))
+      .toEqual({ kind: "events", group: "RSA 2026", portcoTag: "Bland AI", auto: true });
+  });
 });
 
 describe("fileFollowUp after retagging", () => {

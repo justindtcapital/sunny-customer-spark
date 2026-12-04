@@ -7,6 +7,7 @@ import type { CompanyKind } from "@/lib/action-sort";
 export const COMPANY_TOGGLES: { key: CompanyKind; label: string }[] = [
   { key: "portcos", label: "PortCo" },
   { key: "network", label: "Network" },
+  { key: "events", label: "Events" },
   { key: "ops", label: "PortDev Ops" },
 ];
 
@@ -30,7 +31,7 @@ export function priorityShort(p: string) {
   return (m ? m[1]! : p.replace(/^\s*\d+\s*[:.)-]?\s*/, "")).trim();
 }
 
-const chipCls = (on: boolean) => cn("h-7 rounded-md border px-2.5 text-xs font-medium transition-colors",
+const chipCls = (on: boolean) => cn("h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors",
   on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:bg-accent/50");
 
 function Chip({ label, count, on, onClick }: { label: string; count?: number; on: boolean; onClick: () => void }) {
@@ -54,7 +55,7 @@ export function ActionsFilterBar({ view, onView, counts, inbox, onToggleInbox, k
 }) {
   const pri = (priorities.length ? priorities : FALLBACK_PRIORITIES).slice(0, 4);
   const inInbox = view === "inbox";
-  const total = kindCounts.portcos + kindCounts.network + kindCounts.ops;
+  const total = kindCounts.portcos + kindCounts.network + kindCounts.events + kindCounts.ops;
   const toggle = <T,>(list: T[], v: T) => list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
   return (
     <div className="flex min-w-0 flex-1 flex-col justify-center gap-3">
