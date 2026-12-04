@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AlertTriangle, ChevronDown, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
 import { DellQuarterSummary } from "./DellQuarterSummary";
+import { DellInvestmentSummary } from "./DellInvestmentSummary";
 import { draftDellNotesFn, fetchDellLeverageFn, type DellLeverageData } from "@/utils/dell-leverage.functions";
 import { updateWorkstreamFn } from "@/utils/asana.functions";
 import { useAuth } from "@/lib/auth-context";
@@ -396,6 +397,7 @@ export function DellLeverageDashboard() {
   const rows = useMemo(() => filterDellRows(all, filter), [all, filter]);
   const boardRows = useMemo(() => filterDellRows(all, filter, ["stage", "company"]), [all, filter]);
   const motionRows = useMemo(() => filterDellRows(all, filter, ["motion", "stage", "company"]), [all, filter]);
+  const closedFilteredRows = useMemo(() => filterDellRows(all, filter, ["motion", "stage", "company", "bu"]), [all, filter]);
   const listRows = rows;
   const listWorkstreams = useMemo(() => engagementList(listRows).flatMap((g) => g.workstreams), [listRows]);
   const drafts = useNoteDrafts();
@@ -475,6 +477,9 @@ export function DellLeverageDashboard() {
 
     {/* Quarterly summary: Last quarter, Next quarter, and Dollar trending */}
     <DellQuarterSummary rows={all} financialCompanies={q.data.financialCompanies} motion={filter.motion} />
+
+    {/* Relevant investment summary: 2026 Dell-engaged investments, next-quarter watch, and observations */}
+    <DellInvestmentSummary rows={closedFilteredRows} allRows={all} facts={q.data.investmentFacts ?? []} motion={filter.motion} />
 
     {/* Workstream list, narrowed by anything clicked above */}
     <div ref={listRef} className="scroll-mt-4">

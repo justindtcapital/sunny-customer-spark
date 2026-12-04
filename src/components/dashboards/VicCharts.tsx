@@ -113,7 +113,7 @@ export function VicChartBuilder({ dashboard, records, colorFor, loading = false 
   const save = async () => {
     if (!spec || specProblems(spec, dashboard).length) return;
     setSaving(true);
-    const { error } = await supabase.from("dashboard_charts").insert({ dashboard, title: spec.title, prompt: lastPrompt, spec: spec as unknown as Json, created_by: canonicalOwnerName(email) || email || "" });
+    const { error } = await supabase.from("dashboard_charts").insert({ dashboard, title: spec.title, prompt: lastPrompt, spec: spec as unknown as NonNullable<Json>, created_by: canonicalOwnerName(email) || email || "" });
     setSaving(false);
     if (error) { toast.error("Couldn't save the chart"); return; }
     toast.success("Chart saved for the team");

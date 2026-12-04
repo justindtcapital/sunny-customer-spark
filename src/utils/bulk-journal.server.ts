@@ -9,7 +9,7 @@ export interface JournalRun {
   checkpoint: (outcomes: BulkOutcome[]) => Promise<void>;
   step: (name: string) => void;
 }
-const json = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
+const json = (v: unknown): NonNullable<Json> => (JSON.parse(JSON.stringify(v ?? {})) ?? {}) as NonNullable<Json>;
 export const journalClient = createServerOnlyFn(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin;

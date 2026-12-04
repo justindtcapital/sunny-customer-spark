@@ -22,7 +22,7 @@ export const Route = createFileRoute("/api/vic")({
         const last = messages[messages.length - 1];
         if (last?.role === "user") {
           const { error } = await auth.supabase.from("vic_messages").upsert(
-            { thread_id: threadId, user_id: auth.userId, message_id: last.id, role: "user", message: last as unknown as Json },
+            { thread_id: threadId, user_id: auth.userId, message_id: last.id, role: "user", message: last as unknown as NonNullable<Json> },
             { onConflict: "thread_id,message_id" },
           );
           if (error) console.error("[vic] save user message failed", error);
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/api/vic")({
           },
           onFinish: async ({ responseMessage }) => {
             const { error } = await auth.supabase.from("vic_messages").upsert(
-              { thread_id: threadId, user_id: auth.userId, message_id: responseMessage.id, role: "assistant", message: responseMessage as unknown as Json },
+              { thread_id: threadId, user_id: auth.userId, message_id: responseMessage.id, role: "assistant", message: responseMessage as unknown as NonNullable<Json> },
               { onConflict: "thread_id,message_id" },
             );
             if (error) console.error("[vic] save assistant message failed", error);

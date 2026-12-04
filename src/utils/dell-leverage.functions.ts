@@ -6,6 +6,11 @@ import {
   RevenueEntrySchema, RevenueNoteSchema,
   type CompanyRevenue, type CompanyTrendNote, type FinancialCompany, type RevenueTrend,
 } from "@/lib/dell-financial";
+import {
+  InvestmentSectionSchema,
+  type DellInvestmentFact,
+  type InvestmentSection,
+} from "@/lib/dell-investment-summary";
 
 export interface DellLeverageData {
   rows: DellRow[];
@@ -15,6 +20,7 @@ export interface DellLeverageData {
   /** Company website per row company name, for logos. */
   websites: Record<string, string>;
   financialCompanies: FinancialCompany[];
+  investmentFacts: DellInvestmentFact[];
   /** False when the PortCo Change Log couldn't be read. */
   movementAvailable: boolean;
   error: string;
@@ -33,6 +39,7 @@ export const fetchDellLeverageFn = createServerFn({ method: "GET" })
     const { domainCategory } = await import("@/lib/types");
     const { portCoKey } = await import("@/lib/portco-canonical");
     const { financialCompanies } = await import("@/lib/dell-financial");
+    const { buildDellInvestmentFacts } = await import("@/lib/dell-investment-summary");
     const { OCTO_FIELD, octoStatuses } = await import("@/lib/dell-octo");
     try {
       const [workstreams, contacts, companies, log, profiles] = await Promise.all([
@@ -49,10 +56,19 @@ export const fetchDellLeverageFn = createServerFn({ method: "GET" })
       const sites = new Map(companies.map((c) => [portCoKey(c.name || ""), c.website || ""]));
       const websites: Record<string, string> = {};
       for (const r of rows) { const w = sites.get(portCoKey(r.company)); if (w) websites[r.company] = w; }
-      return { rows, websites, financialCompanies: financialCompanies(rows, companies), changes: log ? statusChangesFromLog(log) : [], stakeholdersLinked: !!contacts, movementAvailable: !!log, error: "" };
+      return {
+        rows,
+        websites,
+        financialCompanies: financialCompanies(rows, companies),
+        investmentFacts: buildDellInvestmentFacts(companies, profiles),
+        changes: log ? statusChangesFromLog(log) : [],
+        stakeholdersLinked: !!contacts,
+        movementAvailable: !!log,
+        error: "",
+      };
     } catch (e) {
       console.error("[dell-leverage] read failed", e);
-      return { rows: [], websites: {}, financialCompanies: [], changes: [], stakeholdersLinked: false, movementAvailable: false, error: e instanceof Error ? e.message : String(e) };
+      return { rows: [], websites: {}, financialCompanies: [], investmentFacts: [], changes: [], stakeholdersLinked: false, movementAvailable: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
 
@@ -253,4 +269,101 @@ export const draftDellQuarterSummaryFn = createServerFn({ method: "POST" })
       console.error("[dell-leverage] quarter summary draft failed", e);
       return { positive: [], watch: [], concerning: [], error: e instanceof Error ? e.message : String(e) };
     }
+  });
+
+export interface InvestmentSectionBoxData {
+  bullets: string[];
+  companyNotes: Record<string, string>;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface DellInvestmentSummaryData {
+  year: number;
+  recent: InvestmentSectionBoxData;
+  watch: InvestmentSectionBoxData;
+  observations: InvestmentSectionBoxData;
+  error: string;
+}
+
+const emptyInvestmentBox = (): InvestmentSectionBoxData => ({ bullets: [], companyNotes: {}, updatedBy: "", updatedAt: "" });
+
+const parseCompanyNotes = (raw: unknown): Record<string, string> => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "string" && v.trim()) out[k] = v;
+  }
+  return out;
+};
+
+/** Reads the saved Relevant investment summary (recent, watch, observations) for a calendar year. */
+export const fetchDellInvestmentSummaryFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .inputValidator((data) => z.object({ year: z.number().int().min(2000).max(2100) }).parse(data))
+  .handler(async ({ data, context }): Promise<DellInvestmentSummaryData> => {
+    try {
+      const { data: rows, error } = await context.supabase
+        .from("dell_investment_summaries")
+        .select("section, bullets, company_notes, updated_by, updated_at")
+        .eq("calendar_year", data.year);
+      if (error) throw new Error(error.message);
+      const recent = emptyInvestmentBox();
+      const watch = emptyInvestmentBox();
+      const observations = emptyInvestmentBox();
+      for (const r of rows || []) {
+        const target = r.section === "recent" ? recent : r.section === "watch" ? watch : r.section === "observations" ? observations : null;
+        if (!target) continue;
+        target.bullets = r.bullets || [];
+        target.companyNotes = parseCompanyNotes(r.company_notes);
+        target.updatedBy = r.updated_by || "";
+        target.updatedAt = r.updated_at || "";
+      }
+      return { year: data.year, recent, watch, observations, error: "" };
+    } catch (e) {
+      console.error("[dell-leverage] investment summary read failed", e);
+      return {
+        year: data.year,
+        recent: emptyInvestmentBox(),
+        watch: emptyInvestmentBox(),
+        observations: emptyInvestmentBox(),
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  });
+
+/** Saves one Relevant investment summary box (recent, watch, or observations). */
+export const saveDellInvestmentSummaryFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator((data) => z.object({
+    year: z.number().int().min(2000).max(2100),
+    section: InvestmentSectionSchema,
+    bullets: z.array(z.string().max(400)).max(30),
+    companyNotes: z.record(z.string().max(200), z.string().max(300)).optional(),
+  }).parse(data))
+  .handler(async ({ data, context }): Promise<{ ok: boolean; box: InvestmentSectionBoxData; error: string }> => {
+    const { sanitizeCompanyNotes, sanitizeInvestmentBullets } = await import("@/lib/dell-investment-summary");
+    const { canonicalOwnerName } = await import("@/lib/user-ownership");
+    const bullets = sanitizeInvestmentBullets(data.bullets, 20);
+    const companyNotes = data.section === "recent" ? sanitizeCompanyNotes(data.companyNotes) : {};
+    const updatedBy = canonicalOwnerName(context.teamEmail) || context.teamEmail;
+    const updatedAt = new Date().toISOString();
+    const { error } = await context.supabase
+      .from("dell_investment_summaries")
+      .upsert(
+        {
+          calendar_year: data.year,
+          section: data.section as InvestmentSection,
+          bullets,
+          company_notes: companyNotes,
+          updated_by: updatedBy,
+          updated_at: updatedAt,
+        },
+        { onConflict: "calendar_year,section" },
+      );
+    if (error) {
+      console.error("[dell-leverage] investment summary save failed", error);
+      return { ok: false, box: emptyInvestmentBox(), error: error.message };
+    }
+    return { ok: true, box: { bullets, companyNotes, updatedBy, updatedAt }, error: "" };
   });

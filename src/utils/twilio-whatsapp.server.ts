@@ -192,7 +192,7 @@ export async function handleIncomingWhatsApp(opts: {
         user_id: opts.link.user_id,
         message_id: userMessageId,
         role: "user",
-        message: userUiMsg as unknown as Json,
+        message: userUiMsg as unknown as NonNullable<Json>,
       },
       { onConflict: "thread_id,message_id" },
     );
@@ -256,7 +256,7 @@ export async function handleIncomingWhatsApp(opts: {
         user_id: opts.link.user_id,
         message_id: assistantMsgId,
         role: "assistant",
-        message: { id: assistantMsgId, role: "assistant", parts } as unknown as Json,
+        message: { id: assistantMsgId, role: "assistant", parts } as unknown as NonNullable<Json>,
       },
       { onConflict: "thread_id,message_id" },
     );

@@ -19,7 +19,7 @@ export const inspectBulkOperation = createServerFn({ method: "POST" }).middlewar
     const { inspectRelationshipState } = await import("./relationship-reconciliation.server");
     const { withDeadline } = await import("./request-deadline.server");
     const outcomes = await withDeadline("inspect relationship saved state",40_000,step => { step("reading Network and Prospecting without writes");return inspectRelationshipState(op.input as unknown as import("./relationship-levels.server").RelationshipInput); });
-    const { error:saveError }=await db.from("bulk_operations").update({reconciliation:JSON.parse(JSON.stringify({at:new Date().toISOString(),outcomes,inspectionOnly:true,lockReleased:false})) as Json}).eq("id",op.id);
+    const { error:saveError }=await db.from("bulk_operations").update({reconciliation:JSON.parse(JSON.stringify({at:new Date().toISOString(),outcomes,inspectionOnly:true,lockReleased:false})) as NonNullable<Json>}).eq("id",op.id);
     if(saveError) throw new Error("Saved state was read but inspection evidence could not be recorded; the safety lock remains.");
     return { operationId:op.id,outcomes,active: Boolean(op.execution_token),status:op.status,inspectionOnly:true as const };
   });
@@ -71,7 +71,7 @@ export const reconcileImportOperation = createServerFn({ method: "POST" }).middl
     const saves = outcomes.filter(o=>o.status==="changed").length, missing = outcomes.filter(o=>o.status==="failed").length;
     const summary = `${op.kind}: reconciled — ${saves} saved once · ${missing} not saved · ${outcomes.length-saves-missing} review`;
     const attempts = [...((op.attempts || []) as unknown as BulkOperation["attempts"]), { at:new Date().toISOString(), status:`reconciled by ${context.teamEmail}`, outcomes }];
-    const { data:updated,error:upErr } = await db.from("bulk_operations").update({ ...(midFlight ? { status, summary, outcomes:JSON.parse(JSON.stringify(outcomes)) as Json, execution_token:null } : {}), attempts:JSON.parse(JSON.stringify(attempts)) as Json, reconciliation:JSON.parse(JSON.stringify({ at:new Date().toISOString(), by:context.teamEmail, outcomes, lockReleased:true })) as Json, updated_at:new Date().toISOString() }).eq("id",op.id).eq("status",op.status).eq("updated_at",op.updated_at).select("id");
+    const { data:updated,error:upErr } = await db.from("bulk_operations").update({ ...(midFlight ? { status, summary, outcomes:JSON.parse(JSON.stringify(outcomes)) as NonNullable<Json>, execution_token:null } : {}), attempts:JSON.parse(JSON.stringify(attempts)) as NonNullable<Json>, reconciliation:JSON.parse(JSON.stringify({ at:new Date().toISOString(), by:context.teamEmail, outcomes, lockReleased:true })) as NonNullable<Json>, updated_at:new Date().toISOString() }).eq("id",op.id).eq("status",op.status).eq("updated_at",op.updated_at).select("id");
     if(upErr || !updated?.length) throw new Error("The operation changed while checking; nothing was released. Refresh and check again.");
     const { error:lockErr } = await db.from("bulk_operation_locks").delete().eq("resource","shared-bulk-writes").eq("operation_id",op.id);
     if(lockErr) throw new Error("Results were recorded but the safety lock could not be released. Refresh and check again.");
