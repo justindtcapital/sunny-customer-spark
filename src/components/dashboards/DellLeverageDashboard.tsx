@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronDown, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, ExternalLink, Loader2, Pencil, Sparkles, X } from "lucide-react";
 import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
 import { DellQuarterSummary } from "./DellQuarterSummary";
 import { DellInvestmentSummary } from "./DellInvestmentSummary";
@@ -49,15 +49,24 @@ export function useDellLeverage() {
 }
 
 function Section({ title, sub, children, className = "", right }: { title: string; sub?: string; children: React.ReactNode; className?: string; right?: React.ReactNode }) {
+  const [expanded, setExpanded] = useState(true);
   return <Card className={cn("border-border", className)}><CardContent className="p-5">
-    <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 className="font-display text-base font-semibold text-foreground">{title}</h2>
         {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
       </div>
-      {right}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {right}
+        <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-xs"
+          aria-expanded={expanded} aria-controls="dell-workstreams-content"
+          onClick={() => setExpanded((open) => !open)}>
+          {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          {expanded ? "Hide" : "Show"}
+        </Button>
+      </div>
     </div>
-    <div className="mt-4">{children}</div>
+    <div id="dell-workstreams-content" hidden={!expanded} className="mt-4">{children}</div>
   </CardContent></Card>;
 }
 
