@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addRecentInvestment,
   buildDellInvestmentFacts,
   cycleInvestmentBulletMotion,
   formatInvestmentMonth,
@@ -7,9 +8,12 @@ import {
   investmentBulletText,
   matchesInvestmentMotion,
   recentDellInvestments,
+  removeRecentInvestment,
+  sanitizeAddedCompanies,
   sanitizeCompanyNotes,
   sanitizeHiddenCompanies,
   sanitizeInvestmentBullets,
+  searchInvestmentCompanies,
   toggleRecentInvestment,
   visibleRecentInvestments,
 } from "./dell-investment-summary";
@@ -107,5 +111,55 @@ describe("dell-investment-summary", () => {
     expect(visibleRecentInvestments(items, hidden2).map((x) => x.company)).toEqual(["Halcyon", "Skan", "G2RL"]);
 
     expect(sanitizeHiddenCompanies([" u-skan ", "", "u-skan", "u-g2rl"])).toEqual(["u-skan", "u-g2rl"]);
+  });
+
+  it("allows searching and manually adding any portfolio company to Recent investments without mutating auto-capture", () => {
+    const rows = [
+      { company: "Halcyon", motion: "Sell-With" as const },
+      { company: "OldCo", motion: "Sell-In" as const },
+    ];
+    const facts = buildDellInvestmentFacts(
+      [
+        { name: "Halcyon", urid: "u-halcyon" },
+        { name: "OldCo", urid: "u-old" },
+        { name: "NoDateCo", urid: "u-nodate" },
+        { name: "NonDellCo", urid: "u-nondell" },
+      ],
+      [
+        { urid: "u-halcyon", company: "Halcyon", fields: { "Most Recent Round Date": "2026-10-26", "Company Stage": "Series C" } },
+        { urid: "u-old", company: "OldCo", fields: { "Most Recent Round Date": "2025-11-15", "Company Stage": "Series A" } },
+        { urid: "u-nondell", company: "NonDellCo", fields: { "Most Recent Round Date": "2026-09-01", "Company Stage": "Series A", "DTC Investment ($M)": "10" } },
+      ],
+    );
+
+    // All portfolio companies are searchable (even undated ones) with strictly Dell-safe keys.
+    expect(facts.map((f) => f.company)).toContain("NoDateCo");
+    for (const fact of facts) {
+      expect(Object.keys(fact).sort()).toEqual(["company", "companyKey", "originalDate", "roundDate", "stage"]);
+    }
+
+    // Auto-capture still excludes non-Dell, older, and undated companies.
+    expect(recentDellInvestments(rows, facts, 2026, "Both").map((x) => x.company)).toEqual(["Halcyon"]);
+
+    // Search ranks prefix matches first and marks already-included / hidden states.
+    const hits = searchInvestmentCompanies(facts, rows, 2026, "no", ["u-halcyon"], []);
+    expect(hits.map((h) => h.company)).toEqual(["NoDateCo", "NonDellCo"]);
+    expect(hits[0]).toMatchObject({ companyKey: "u-nodate", alreadyIncluded: false, isHidden: false, isAuto: false });
+
+    // Manually adding a non-Dell company and an older Dell-engaged company includes both in Both view.
+    const addedState = addRecentInvestment([], ["u-halcyon"], "u-nondell", false);
+    const addedState2 = addRecentInvestment(addedState.added, addedState.hidden, "u-old", false);
+    const merged = recentDellInvestments(rows, facts, 2026, "Both", addedState2.added);
+    expect(merged.map((x) => ({ company: x.company, manual: Boolean(x.manual), motions: x.motions }))).toEqual([
+      { company: "Halcyon", manual: false, motions: ["Sell-With"] },
+      { company: "NonDellCo", manual: true, motions: [] },
+      { company: "OldCo", manual: true, motions: ["Sell-In"] },
+    ]);
+    expect(recentDellInvestments(rows, facts, 2026, "Sell-In", addedState2.added).map((x) => x.company)).toEqual(["OldCo"]);
+
+    // Removing a manually added company drops it from added without polluting hidden; removing auto hides it.
+    expect(removeRecentInvestment(addedState2.added, [], "u-nondell", true)).toEqual({ added: ["u-old"], hidden: [] });
+    expect(removeRecentInvestment(["u-halcyon", "u-old"], [], "u-halcyon", false)).toEqual({ added: ["u-old"], hidden: ["u-halcyon"] });
+    expect(sanitizeAddedCompanies([" u-old ", "u-old", ""])).toEqual(["u-old"]);
   });
 });

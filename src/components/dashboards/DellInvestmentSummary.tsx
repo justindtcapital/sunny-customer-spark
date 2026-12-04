@@ -2,12 +2,13 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ChevronDown, ChevronUp, Loader2, Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Pencil, Plus, Search, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { formatQuarter, nextQuarter, quarterOf, type DellFilter, type DellMotion, type DellRow } from "@/lib/dell-leverage";
+import { type DellFilter, type DellMotion, type DellRow } from "@/lib/dell-leverage";
 import {
-  cycleInvestmentBulletMotion, editInvestmentBulletText, formatInvestmentMonth, investmentBulletMotions,
-  investmentBulletText, matchesInvestmentMotion, recentDellInvestments, toggleRecentInvestment, visibleRecentInvestments,
+  addRecentInvestment, cycleInvestmentBulletMotion, editInvestmentBulletText, formatInvestmentMonth,
+  investmentBulletMotions, investmentBulletText, matchesInvestmentMotion, recentDellInvestments,
+  removeRecentInvestment, searchInvestmentCompanies, toggleRecentInvestment, visibleRecentInvestments,
   type DellInvestmentFact, type InvestmentSection, type RecentDellInvestment,
 } from "@/lib/dell-investment-summary";
 import {
@@ -22,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 
-const EMPTY_BOX: InvestmentSectionBoxData = { bullets: [], companyNotes: {}, hiddenCompanies: [], updatedBy: "", updatedAt: "" };
+const EMPTY_BOX: InvestmentSectionBoxData = { bullets: [], companyNotes: {}, hiddenCompanies: [], addedCompanies: [], updatedBy: "", updatedAt: "" };
 
 function MotionDots({ motions, showNeutral = false, fixedWidth = false, centered = false }: { motions: DellMotion[]; showNeutral?: boolean; fixedWidth?: boolean; centered?: boolean }) {
   const topOffset = centered ? "" : "mt-1";
@@ -97,9 +98,9 @@ function InvestmentBulletEditor({ items, onChange, rows, label, placeholder, dis
   </div>;
 }
 
-function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, rows, motion, empty, placeholder, allowMotionToggle, recentList, allRecentList }: {
+function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, rows, recentRows, facts, motion, empty, placeholder, allowMotionToggle, recentList, allRecentList }: {
   title: string; badge?: string; section: InvestmentSection; year: number; saved: InvestmentSectionBoxData; loading: boolean; onSaved: (section: InvestmentSection, box: InvestmentSectionBoxData) => void;
-  rows: DellRow[]; motion: DellFilter["motion"]; empty: string; placeholder: string; allowMotionToggle: boolean;
+  rows: DellRow[]; recentRows?: DellRow[]; facts?: DellInvestmentFact[]; motion: DellFilter["motion"]; empty: string; placeholder: string; allowMotionToggle: boolean;
   recentList?: RecentDellInvestment[]; allRecentList?: RecentDellInvestment[];
 }) {
   const saveFn = useServerFn(saveDellInvestmentSummaryFn);
@@ -107,12 +108,16 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
   const [bullets, setBullets] = useState<string[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [draftHidden, setDraftHidden] = useState<string[]>([]);
+  const [draftAdded, setDraftAdded] = useState<string[]>([]);
+  const [companySearch, setCompanySearch] = useState("");
   const [saving, setSaving] = useState(false);
 
   const openEdit = () => {
     setBullets([...saved.bullets]);
     setNotes({ ...saved.companyNotes });
     setDraftHidden([...saved.hiddenCompanies]);
+    setDraftAdded([...saved.addedCompanies]);
+    setCompanySearch("");
     setEditing(true);
   };
 
@@ -120,7 +125,7 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
     setSaving(true);
     try {
       const r = await saveFn({
-        data: { year, section, bullets, ...(section === "recent" ? { companyNotes: notes, hiddenCompanies: draftHidden } : {}) },
+        data: { year, section, bullets, ...(section === "recent" ? { companyNotes: notes, hiddenCompanies: draftHidden, addedCompanies: draftAdded } : {}) },
       });
       if (!r.ok) { toast.error(r.error || "Couldn't save summary."); return; }
       onSaved(section, r.box);
@@ -133,12 +138,35 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
     }
   };
 
-  const hasSaved = saved.bullets.length > 0 || Object.keys(saved.companyNotes).length > 0 || saved.hiddenCompanies.length > 0;
+  const hasSaved = saved.bullets.length > 0 || Object.keys(saved.companyNotes).length > 0 || saved.hiddenCompanies.length > 0 || saved.addedCompanies.length > 0;
   const shownRecent = section === "recent" ? visibleRecentInvestments(recentList ?? [], saved.hiddenCompanies) : [];
-  const includedRecent = section === "recent" && editing ? visibleRecentInvestments(allRecentList ?? [], draftHidden) : [];
+  const editRecentAll = useMemo(
+    () => (section === "recent" && editing ? recentDellInvestments(recentRows ?? [], facts ?? [], year, "Both", draftAdded) : []),
+    [section, editing, recentRows, facts, year, draftAdded],
+  );
+  const includedRecent = section === "recent" && editing ? visibleRecentInvestments(editRecentAll, draftHidden) : [];
   const excludedRecent = section === "recent" && editing
-    ? (allRecentList ?? []).filter((inv) => draftHidden.includes(inv.companyKey))
+    ? editRecentAll.filter((inv) => !inv.manual && draftHidden.includes(inv.companyKey))
     : [];
+  const searchResults = useMemo(
+    () => (section === "recent" && editing
+      ? searchInvestmentCompanies(facts ?? [], recentRows ?? [], year, companySearch, includedRecent.map((inv) => inv.companyKey), draftHidden)
+      : []),
+    [section, editing, facts, recentRows, year, companySearch, includedRecent, draftHidden],
+  );
+
+  const handleAddCompany = (companyKey: string, isAuto: boolean) => {
+    const next = addRecentInvestment(draftAdded, draftHidden, companyKey, isAuto);
+    setDraftAdded(next.added);
+    setDraftHidden(next.hidden);
+    setCompanySearch("");
+  };
+
+  const handleRemoveCompany = (inv: RecentDellInvestment) => {
+    const next = removeRecentInvestment(draftAdded, draftHidden, inv.companyKey, Boolean(inv.manual));
+    setDraftAdded(next.added);
+    setDraftHidden(next.hidden);
+  };
 
   return <div className="flex min-w-0 flex-col rounded-lg border border-border bg-card/60 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
@@ -157,29 +185,63 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
           <InvestmentBulletEditor items={bullets} onChange={setBullets} rows={rows} label={title}
             placeholder={placeholder} disabled={saving} allowMotionToggle={allowMotionToggle} />
         </div>
-        {section === "recent" && !!allRecentList?.length && (
+        {section === "recent" && (!!facts?.length || !!editRecentAll.length) && (
           <div className="space-y-1.5 border-t border-border pt-2.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{year} Dell-engaged companies</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">CY {year} companies</p>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+              <Input value={companySearch} disabled={saving} onChange={(e) => setCompanySearch(e.target.value)}
+                aria-label="Search portfolio companies to add"
+                placeholder="Search portfolio companies to add…" className="h-7 pl-6 pr-6 text-xs" />
+              {companySearch && (
+                <button type="button" disabled={saving} aria-label="Clear company search" onClick={() => setCompanySearch("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            {companySearch.trim() && (
+              <div className="max-h-44 overflow-y-auto rounded-md border border-border bg-background p-1">
+                {searchResults.length ? searchResults.map((hit) => {
+                  const hitMeta = [hit.stage, formatInvestmentMonth(hit.date)].filter(Boolean).join(" · ");
+                  return (
+                    <button key={hit.companyKey} type="button" disabled={saving || hit.alreadyIncluded}
+                      onClick={() => handleAddCompany(hit.companyKey, hit.isAuto)}
+                      className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-muted disabled:cursor-default disabled:opacity-60">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <MotionDots motions={hit.motions} showNeutral centered />
+                        <span className="truncate font-medium text-foreground">{hit.company}</span>
+                        {hitMeta && <span className="shrink-0 text-[11px] text-muted-foreground">{hitMeta}</span>}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {hit.alreadyIncluded ? "In list" : hit.isHidden ? "Restore" : "+ Add"}
+                      </span>
+                    </button>
+                  );
+                }) : (
+                  <p className="px-1.5 py-1 text-[11px] text-muted-foreground">No matching portfolio companies.</p>
+                )}
+              </div>
+            )}
             {includedRecent.length ? (
               <div className="space-y-1.5">
-                {includedRecent.map((inv) => (
-                  <div key={inv.companyKey} className="space-y-0.5">
-                    <div className="flex items-center gap-1.5 text-xs">
+                {includedRecent.map((inv) => {
+                  const meta = [inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ");
+                  return <div key={inv.companyKey} className="flex flex-col gap-1 2xl:flex-row 2xl:items-center 2xl:justify-between 2xl:gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5 text-xs">
                       <Checkbox className="h-3 w-3 shrink-0" checked disabled={saving}
-                        aria-label={`Include ${inv.company} in recent investments`}
-                        onCheckedChange={(v) => setDraftHidden((h) => toggleRecentInvestment(h, inv.companyKey, v === true))} />
-                      <MotionDots motions={inv.motions} centered />
-                      <span className="font-medium text-foreground">{inv.company}</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {[inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ")}
-                      </span>
+                        aria-label={inv.manual ? `Remove ${inv.company} from recent investments` : `Include ${inv.company} in recent investments`}
+                        onCheckedChange={(v) => { if (v !== true) handleRemoveCompany(inv); }} />
+                      <MotionDots motions={inv.motions} showNeutral centered />
+                      <span className="truncate font-medium text-foreground" title={inv.company}>{inv.company}</span>
+                      {meta && <span className="shrink-0 text-[11px] text-muted-foreground">{meta}</span>}
                     </div>
                     <Input value={notes[inv.companyKey] ?? ""} disabled={saving}
                       onChange={(e) => setNotes((prev) => ({ ...prev, [inv.companyKey]: e.target.value }))}
                       aria-label={`Summary note for ${inv.company}`}
-                      placeholder={`Optional note for ${inv.company}…`} className="h-7 text-xs" />
-                  </div>
-                ))}
+                      placeholder="Add note…" className="h-7 text-xs 2xl:w-44 2xl:shrink-0" />
+                  </div>;
+                })}
               </div>
             ) : (
               <p className="text-[11px] text-muted-foreground">No companies selected.</p>
@@ -192,7 +254,7 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
                     <Checkbox className="h-3 w-3 shrink-0" checked={false} disabled={saving}
                       aria-label={`Include ${inv.company} in recent investments`}
                       onCheckedChange={(v) => setDraftHidden((h) => toggleRecentInvestment(h, inv.companyKey, v === true))} />
-                    <MotionDots motions={inv.motions} centered />
+                    <MotionDots motions={inv.motions} showNeutral centered />
                     <span className="min-w-0 truncate" title={inv.company}>{inv.company}</span>
                     <span className="shrink-0 text-[11px]">
                       {[inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ")}
@@ -222,14 +284,15 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
             <ul className="space-y-1.5 text-xs leading-snug text-foreground">
               {shownRecent.map((inv) => {
                 const note = saved.companyNotes[inv.companyKey];
+                const meta = [inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ");
                 return <li key={inv.companyKey} className="flex items-start gap-2">
-                  <MotionDots motions={inv.motions} fixedWidth />
-                  <div className="min-w-0 flex-1">
-                    <span className="font-medium text-foreground">{inv.company}</span>
-                    <span className="text-muted-foreground">
-                      {" · "}{[inv.stage, formatInvestmentMonth(inv.date)].filter(Boolean).join(" · ")}
+                  <MotionDots motions={inv.motions} showNeutral fixedWidth />
+                  <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span className="min-w-0">
+                      <span className="font-medium text-foreground">{inv.company}</span>
+                      {meta && <span className="text-[11px] text-muted-foreground">{" · "}{meta}</span>}
                     </span>
-                    {note && <p className="mt-0.5 text-foreground">{note}</p>}
+                    {note && <span className="ml-auto max-w-full break-words text-right text-foreground">{note}</span>}
                   </div>
                 </li>;
               })}
@@ -240,7 +303,7 @@ function InvestmentBox({ title, badge, section, year, saved, loading, onSaved, r
                 ? "No companies selected."
                 : allRecentList?.length
                   ? "No recent investments for this selection."
-                  : `No ${year} investments recorded for companies with Dell workstreams yet.`}
+                  : `No CY ${year} investments recorded for companies with Dell workstreams yet.`}
             </p>
           )
         )}
@@ -272,7 +335,6 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
   const { email, ready } = useAuth();
   const qc = useQueryClient();
   const year = useMemo(() => new Date().getUTCFullYear(), []);
-  const nextQtrLabel = useMemo(() => formatQuarter(nextQuarter(quarterOf())), []);
   const [expanded, setExpanded] = useState(true);
 
   const q = useQuery<DellInvestmentSummaryData>({
@@ -282,8 +344,9 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
     staleTime: 60_000,
   });
 
-  const allRecent = useMemo(() => recentDellInvestments(rows, facts, year, "Both"), [rows, facts, year]);
-  const visibleRecent = useMemo(() => recentDellInvestments(rows, facts, year, motion), [rows, facts, year, motion]);
+  const addedCompanies = q.data?.recent.addedCompanies ?? [];
+  const allRecent = useMemo(() => recentDellInvestments(rows, facts, year, "Both", addedCompanies), [rows, facts, year, addedCompanies]);
+  const visibleRecent = useMemo(() => recentDellInvestments(rows, facts, year, motion, addedCompanies), [rows, facts, year, motion, addedCompanies]);
   const refresh = (section: InvestmentSection, box: InvestmentSectionBoxData) => {
     qc.setQueryData<DellInvestmentSummaryData>(["dell-investment-summary", year], (prev) => ({
       year,
@@ -299,7 +362,7 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
 
   return <Card className="border-border"><CardContent className="p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-display text-base font-semibold text-foreground">Relevant investment summary</h2>
+      <h2 className="font-display text-base font-semibold text-foreground">Relevant investment summary - Dell alignment</h2>
       <Button variant="ghost" size="sm" className="ml-auto h-8 gap-1.5 text-xs"
         aria-expanded={expanded} aria-controls="dell-investment-summary-content"
         onClick={() => setExpanded((open) => !open)}>
@@ -310,13 +373,13 @@ export function DellInvestmentSummary({ rows, allRows, facts, motion }: {
     <div id="dell-investment-summary-content" hidden={!expanded}>
       {q.data?.error && <p className="mt-2 text-xs text-muted-foreground">Saved investment summary couldn't be loaded right now.</p>}
       <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <InvestmentBox title="Recent investments" badge={String(year)} section="recent" year={year}
-          saved={q.data?.recent ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}
-          empty="No summary bullets yet." placeholder="Summarize 2026 investments in Dell-engaged PortCos…"
+        <InvestmentBox title="Recent investments" badge={`CY ${year}`} section="recent" year={year}
+          saved={q.data?.recent ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} recentRows={rows} facts={facts} motion={motion}
+          empty="No summary bullets yet." placeholder={`Summarize CY ${year} investments in Dell-engaged PortCos…`}
           allowMotionToggle recentList={visibleRecent} allRecentList={allRecent} />
-        <InvestmentBox title="Investments to watch" badge={nextQtrLabel} section="watch" year={year}
+        <InvestmentBox title="Investments expected" badge={`CY ${year + 1}`} section="watch" year={year}
           saved={q.data?.watch ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}
-          empty="No anticipated investments noted yet." placeholder="Add portfolio investments anticipated next quarter relevant to Dell…"
+          empty="No expected investments noted yet." placeholder={`Add portfolio investments expected in CY ${year + 1} relevant to Dell…`}
           allowMotionToggle />
         <InvestmentBox title="Relevant market observations" section="observations" year={year}
           saved={q.data?.observations ?? EMPTY_BOX} loading={loading} onSaved={refresh} rows={allRows} motion={motion}

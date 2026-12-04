@@ -216,6 +216,7 @@ export type Database = {
       }
       dell_investment_summaries: {
         Row: {
+          added_companies: string[]
           bullets: string[]
           calendar_year: number
           company_notes: NonNullable<Json>
@@ -227,6 +228,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          added_companies?: string[]
           bullets?: string[]
           calendar_year: number
           company_notes?: NonNullable<Json>
@@ -237,6 +239,7 @@ export type Database = {
           updated_by?: string
         }
         Update: {
+          added_companies?: string[]
           bullets?: string[]
           calendar_year?: number
           company_notes?: NonNullable<Json>

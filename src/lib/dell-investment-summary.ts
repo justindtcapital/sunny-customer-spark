@@ -19,6 +19,18 @@ export interface RecentDellInvestment {
   motions: DellMotion[];
   date: string;
   stage: string;
+  manual?: boolean;
+}
+
+export interface SearchableInvestmentCompany {
+  companyKey: string;
+  company: string;
+  motions: DellMotion[];
+  date: string;
+  stage: string;
+  alreadyIncluded: boolean;
+  isHidden: boolean;
+  isAuto: boolean;
 }
 
 export type InvestmentSection = "recent" | "watch" | "observations";
@@ -48,6 +60,19 @@ export function buildDellInvestmentFacts(
   const byKey = new Map(companies.map((c) => [portCoKey(c.name), c]));
   const facts = new Map<string, DellInvestmentFact>();
 
+  for (const c of companies) {
+    const company = (c.name || "").trim();
+    const key = portCoKey(company);
+    if (!key || facts.has(key)) continue;
+    facts.set(key, {
+      companyKey: c.urid || key,
+      company,
+      roundDate: "",
+      originalDate: "",
+      stage: "",
+    });
+  }
+
   for (const profile of profiles) {
     const matched = (profile.urid ? byId.get(profile.urid) : undefined) ?? byKey.get(portCoKey(profile.company));
     const company = (matched?.name || profile.company || "").trim();
@@ -56,7 +81,6 @@ export function buildDellInvestmentFacts(
     const roundDate = safeDate(profile.fields["Most Recent Round Date"]);
     const originalDate = safeDate(profile.fields["Original Investment Date"]);
     const stage = (profile.fields["Company Stage"] || "").trim();
-    if (!roundDate && !originalDate) continue;
     facts.set(key, {
       companyKey: matched?.urid || profile.urid || key,
       company,
@@ -68,13 +92,7 @@ export function buildDellInvestmentFacts(
   return [...facts.values()];
 }
 
-/** Calendar-year investments for portfolio companies with Sell-In and/or Sell-With workstreams. */
-export function recentDellInvestments(
-  rows: Pick<DellRow, "company" | "motion">[],
-  facts: DellInvestmentFact[],
-  year: number,
-  motion: DellFilter["motion"] = "Both",
-): RecentDellInvestment[] {
+function buildMotionMap(rows: Pick<DellRow, "company" | "motion">[]) {
   const motionsByKey = new Map<string, Set<DellMotion>>();
   const nameByKey = new Map<string, string>();
   for (const row of rows) {
@@ -84,28 +102,101 @@ export function recentDellInvestments(
     motionsByKey.get(key)!.add(row.motion);
     if (!nameByKey.has(key)) nameByKey.set(key, row.company);
   }
+  return { motionsByKey, nameByKey };
+}
 
+const latestDate = (...dates: string[]) => dates.filter(Boolean).sort().at(-1) ?? "";
+
+const sortRecentInvestments = (a: RecentDellInvestment, b: RecentDellInvestment) => {
+  if (a.date && b.date) return b.date.localeCompare(a.date) || a.company.localeCompare(b.company);
+  if (a.date) return -1;
+  if (b.date) return 1;
+  return a.company.localeCompare(b.company);
+};
+
+/** Calendar-year investments for Dell-engaged portfolio companies plus any manually added companies. */
+export function recentDellInvestments(
+  rows: Pick<DellRow, "company" | "motion">[],
+  facts: DellInvestmentFact[],
+  year: number,
+  motion: DellFilter["motion"] = "Both",
+  addedCompanies: readonly string[] = [],
+): RecentDellInvestment[] {
+  const { motionsByKey, nameByKey } = buildMotionMap(rows);
+  const addedSet = new Set(addedCompanies);
   const prefix = `${year}-`;
   const out: RecentDellInvestment[] = [];
   for (const fact of facts) {
     const key = portCoKey(fact.company);
     const motionSet = motionsByKey.get(key);
-    if (!motionSet?.size) continue;
-    const dates = [fact.roundDate, fact.originalDate].filter((d) => d.startsWith(prefix)).sort();
-    const date = dates[dates.length - 1];
-    if (!date) continue;
-    const motions = DELL_MOTIONS.filter((m) => motionSet.has(m));
-    if (motion !== "Both" && !motions.includes(motion)) continue;
+    const yearDate = latestDate(
+      fact.roundDate.startsWith(prefix) ? fact.roundDate : "",
+      fact.originalDate.startsWith(prefix) ? fact.originalDate : "",
+    );
+    const isAuto = Boolean(motionSet?.size && yearDate);
+    const isAdded = addedSet.has(fact.companyKey);
+    if (!isAuto && !isAdded) continue;
+    const motions = motionSet ? DELL_MOTIONS.filter((m) => motionSet.has(m)) : [];
+    if (!matchesInvestmentMotion(motions, motion)) continue;
     out.push({
       companyKey: fact.companyKey,
       company: fact.company || nameByKey.get(key) || key,
       motions,
-      date,
+      date: yearDate || latestDate(fact.roundDate, fact.originalDate),
       stage: fact.stage,
+      ...(isAuto ? {} : { manual: true }),
     });
   }
 
-  return out.sort((a, b) => b.date.localeCompare(a.date) || a.company.localeCompare(b.company));
+  return out.sort(sortRecentInvestments);
+}
+
+/** Searches all portfolio companies so teammates can add extra companies to Recent investments. */
+export function searchInvestmentCompanies(
+  facts: DellInvestmentFact[],
+  rows: Pick<DellRow, "company" | "motion">[],
+  year: number,
+  query: string,
+  includedKeys: readonly string[],
+  hiddenKeys: readonly string[],
+  limit = 8,
+): SearchableInvestmentCompany[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const { motionsByKey } = buildMotionMap(rows);
+  const includedSet = new Set(includedKeys);
+  const hiddenSet = new Set(hiddenKeys);
+  const prefix = `${year}-`;
+
+  const matches: SearchableInvestmentCompany[] = [];
+  for (const fact of facts) {
+    const name = fact.company.trim();
+    if (!name || !name.toLowerCase().includes(q)) continue;
+    const motionSet = motionsByKey.get(portCoKey(name));
+    const motions = motionSet ? DELL_MOTIONS.filter((m) => motionSet.has(m)) : [];
+    const yearDate = latestDate(
+      fact.roundDate.startsWith(prefix) ? fact.roundDate : "",
+      fact.originalDate.startsWith(prefix) ? fact.originalDate : "",
+    );
+    matches.push({
+      companyKey: fact.companyKey,
+      company: name,
+      motions,
+      date: yearDate || latestDate(fact.roundDate, fact.originalDate),
+      stage: fact.stage,
+      alreadyIncluded: includedSet.has(fact.companyKey),
+      isHidden: hiddenSet.has(fact.companyKey),
+      isAuto: Boolean(motionSet?.size && yearDate),
+    });
+  }
+
+  return matches
+    .sort((a, b) => {
+      const aStarts = a.company.toLowerCase().startsWith(q) ? 0 : 1;
+      const bStarts = b.company.toLowerCase().startsWith(q) ? 0 : 1;
+      return aStarts - bStarts || a.company.localeCompare(b.company);
+    })
+    .slice(0, limit);
 }
 
 const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -199,6 +290,33 @@ export function toggleRecentInvestment(
     : [...new Set([...hidden, companyKey])];
 }
 
+/** Adds (or restores) a company in Recent investments without altering underlying CRM data. */
+export function addRecentInvestment(
+  added: readonly string[],
+  hidden: readonly string[],
+  companyKey: string,
+  isAuto: boolean,
+): { added: string[]; hidden: string[] } {
+  return {
+    added: isAuto ? [...added] : [...new Set([...added, companyKey])],
+    hidden: hidden.filter((key) => key !== companyKey),
+  };
+}
+
+/** Removes a manually added company or hides an auto-captured company from Recent investments. */
+export function removeRecentInvestment(
+  added: readonly string[],
+  hidden: readonly string[],
+  companyKey: string,
+  isManual: boolean,
+): { added: string[]; hidden: string[] } {
+  const nextAdded = added.filter((key) => key !== companyKey);
+  return {
+    added: nextAdded,
+    hidden: isManual ? [...hidden] : toggleRecentInvestment(hidden, companyKey, false),
+  };
+}
+
 export function sanitizeHiddenCompanies(keys: readonly string[] | undefined): string[] {
   if (!keys) return [];
   const seen = new Set<string>();
@@ -212,6 +330,8 @@ export function sanitizeHiddenCompanies(keys: readonly string[] | undefined): st
   }
   return out;
 }
+
+export const sanitizeAddedCompanies = sanitizeHiddenCompanies;
 
 export function sanitizeCompanyNotes(notes: Record<string, string> | undefined): Record<string, string> {
   if (!notes) return {};

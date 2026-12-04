@@ -127,6 +127,13 @@
       "when": 1796391051262,
       "tag": "0017_add_hidden_companies_to_dell_investment_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796392964080,
+      "tag": "0018_add_added_companies_to_dell_investment_summaries",
+      "breakpoints": true
     }
   ]
 }

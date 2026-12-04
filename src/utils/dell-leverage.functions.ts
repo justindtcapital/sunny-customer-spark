@@ -275,6 +275,7 @@ export interface InvestmentSectionBoxData {
   bullets: string[];
   companyNotes: Record<string, string>;
   hiddenCompanies: string[];
+  addedCompanies: string[];
   updatedBy: string;
   updatedAt: string;
 }
@@ -287,7 +288,7 @@ export interface DellInvestmentSummaryData {
   error: string;
 }
 
-const emptyInvestmentBox = (): InvestmentSectionBoxData => ({ bullets: [], companyNotes: {}, hiddenCompanies: [], updatedBy: "", updatedAt: "" });
+const emptyInvestmentBox = (): InvestmentSectionBoxData => ({ bullets: [], companyNotes: {}, hiddenCompanies: [], addedCompanies: [], updatedBy: "", updatedAt: "" });
 
 const parseCompanyNotes = (raw: unknown): Record<string, string> => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -306,7 +307,7 @@ export const fetchDellInvestmentSummaryFn = createServerFn({ method: "GET" })
     try {
       const { data: rows, error } = await context.supabase
         .from("dell_investment_summaries")
-        .select("section, bullets, company_notes, hidden_companies, updated_by, updated_at")
+        .select("section, bullets, company_notes, hidden_companies, added_companies, updated_by, updated_at")
         .eq("calendar_year", data.year);
       if (error) throw new Error(error.message);
       const recent = emptyInvestmentBox();
@@ -318,6 +319,7 @@ export const fetchDellInvestmentSummaryFn = createServerFn({ method: "GET" })
         target.bullets = r.bullets || [];
         target.companyNotes = parseCompanyNotes(r.company_notes);
         target.hiddenCompanies = r.hidden_companies || [];
+        target.addedCompanies = r.added_companies || [];
         target.updatedBy = r.updated_by || "";
         target.updatedAt = r.updated_at || "";
       }
@@ -343,13 +345,15 @@ export const saveDellInvestmentSummaryFn = createServerFn({ method: "POST" })
     bullets: z.array(z.string().max(400)).max(30),
     companyNotes: z.record(z.string().max(200), z.string().max(300)).optional(),
     hiddenCompanies: z.array(z.string().max(200)).max(200).optional(),
+    addedCompanies: z.array(z.string().max(200)).max(200).optional(),
   }).parse(data))
   .handler(async ({ data, context }): Promise<{ ok: boolean; box: InvestmentSectionBoxData; error: string }> => {
-    const { sanitizeCompanyNotes, sanitizeHiddenCompanies, sanitizeInvestmentBullets } = await import("@/lib/dell-investment-summary");
+    const { sanitizeAddedCompanies, sanitizeCompanyNotes, sanitizeHiddenCompanies, sanitizeInvestmentBullets } = await import("@/lib/dell-investment-summary");
     const { canonicalOwnerName } = await import("@/lib/user-ownership");
     const bullets = sanitizeInvestmentBullets(data.bullets, 20);
     const companyNotes = data.section === "recent" ? sanitizeCompanyNotes(data.companyNotes) : {};
     const hiddenCompanies = data.section === "recent" ? sanitizeHiddenCompanies(data.hiddenCompanies) : [];
+    const addedCompanies = data.section === "recent" ? sanitizeAddedCompanies(data.addedCompanies) : [];
     const updatedBy = canonicalOwnerName(context.teamEmail) || context.teamEmail;
     const updatedAt = new Date().toISOString();
     const { error } = await context.supabase
@@ -361,6 +365,7 @@ export const saveDellInvestmentSummaryFn = createServerFn({ method: "POST" })
           bullets,
           company_notes: companyNotes,
           hidden_companies: hiddenCompanies,
+          added_companies: addedCompanies,
           updated_by: updatedBy,
           updated_at: updatedAt,
         },
@@ -370,5 +375,5 @@ export const saveDellInvestmentSummaryFn = createServerFn({ method: "POST" })
       console.error("[dell-leverage] investment summary save failed", error);
       return { ok: false, box: emptyInvestmentBox(), error: error.message };
     }
-    return { ok: true, box: { bullets, companyNotes, hiddenCompanies, updatedBy, updatedAt }, error: "" };
+    return { ok: true, box: { bullets, companyNotes, hiddenCompanies, addedCompanies, updatedBy, updatedAt }, error: "" };
   });
