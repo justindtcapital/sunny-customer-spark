@@ -1,5 +1,5 @@
 // Quarterly summary for the Dell Leverage Dashboard: three boxes above the workstream list —
-// Last quarter (Positive / Concerns/asks), Next quarter (Things to watch / Concerns/asks),
+// Last quarter (Positive / Concerns), Next quarter (Things to watch / Asks),
 // and Dollar trending (side-by-side Sell-In and Sell-With tables: 25, 26 YTD, trend arrow).
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ChevronDown, ChevronUp, Loader2, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
-  formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, type QuarterKind, type DellRow, type DellFilter,
+  formatQuarter, nextQuarter, parseAsks, quarterOf, recentQuarters, QUARTER_BOX_LABELS, type QuarterKind, type DellRow, type DellFilter,
 } from "@/lib/dell-leverage";
 import {
   draftDellQuarterSummaryFn, fetchDellQuarterSummaryFn, saveDellQuarterSummaryFn,
@@ -30,24 +30,14 @@ type BoxMeta = {
   primaryLabel: string;
   primaryPlaceholder: string;
   primaryTone: string;
+  concernLabel: string;
   concernPlaceholder: string;
 };
 
+/** Category wording comes from QUARTER_BOX_LABELS; only the bullet tone lives here. */
 const META: Record<QuarterKind, BoxMeta> = {
-  past: {
-    title: "Last quarter",
-    primaryLabel: "Positive",
-    primaryPlaceholder: "One bullet per line — new contracts, deployments, growth…",
-    primaryTone: "text-good-foreground",
-    concernPlaceholder: "One request per line — help with stalled progress, introductions, decisions…",
-  },
-  next: {
-    title: "Next quarter",
-    primaryLabel: "Things to watch",
-    primaryPlaceholder: "One bullet per line — contract renewal dates, important pilots, key decisions…",
-    primaryTone: "text-cold-foreground",
-    concernPlaceholder: "One request per line — sponsor introductions, upcoming decisions, support needed…",
-  },
+  past: { ...QUARTER_BOX_LABELS.past, primaryTone: "text-good-foreground" },
+  next: { ...QUARTER_BOX_LABELS.next, primaryTone: "text-cold-foreground" },
 };
 
 function BulletGroup({ label, tone, items, empty, muted, rows, motion }: {
@@ -207,9 +197,9 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
         </div>
         <div>
           <p className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-hot-foreground">
-            Concerns/asks
+            {meta.concernLabel}
           </p>
-          <BulletEditor items={concernItems} onChange={setConcernItems} rows={rows} label={`${meta.title} Concerns/asks`}
+          <BulletEditor items={concernItems} onChange={setConcernItems} rows={rows} label={`${meta.title} ${meta.concernLabel}`}
             disabled={saving || drafting} placeholder={meta.concernPlaceholder} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -226,7 +216,7 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
       <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
         <div className="space-y-3">
           <BulletGroup rows={rows} motion={motion} label={meta.primaryLabel} tone={meta.primaryTone} items={draft.primary} empty="None suggested." muted />
-          <BulletGroup rows={rows} motion={motion} label="Concerns/asks" tone="text-hot-foreground" items={draft.concerning} empty="None suggested." muted />
+          <BulletGroup rows={rows} motion={motion} label={meta.concernLabel} tone="text-hot-foreground" items={draft.concerning} empty="None suggested." muted />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-border pt-2.5">
           <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
@@ -245,7 +235,7 @@ function QuarterBox({ quarter, kind, saved, onSaved, rows, motion }: {
       <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
         <div className="space-y-3">
           <BulletGroup rows={rows} motion={motion} label={meta.primaryLabel} tone={meta.primaryTone} items={savedPrimary} empty={`No ${meta.primaryLabel.toLowerCase()} noted yet.`} />
-          <BulletGroup rows={rows} motion={motion} label="Concerns/asks" tone="text-hot-foreground" items={savedConcern} empty="No requests noted yet." />
+          <BulletGroup rows={rows} motion={motion} label={meta.concernLabel} tone="text-hot-foreground" items={savedConcern} empty={`No ${meta.concernLabel.toLowerCase()} noted yet.`} />
         </div>
       </div>
     )}

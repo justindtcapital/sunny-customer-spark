@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_DELL_FILTER, composeDellNote, formatAsks, parseAsks, sanitizeDellAsks, engagementList, trackIndex, DELL_NOTES_FIELD, EXCLUDED_FIELDS, buHeatmap, closedCounts, companiesAtStage, companyRelationships, sanitizeDellNote, workstreamsOf, companyStageBoard, dellRowsFrom, existingOutcomes, filterDellRows, movementInWindow,
   primaryStage, productCounts, workstreamsMissingDellText, stakeholderMap, statusChangesFromLog, summarizeDell, type DellWorkstreamInput,
-  formatQuarter, nextQuarter, noteBullets, prevQuarter, quarterOf, quarterRange, recentQuarters, sanitizeQuarterBullets, shortPersonName,
+  formatQuarter, nextQuarter, noteBullets, prevQuarter, quarterOf, quarterRange, recentQuarters, sanitizeQuarterBullets, shortPersonName, QUARTER_BOX_LABELS,
 } from "./dell-leverage";
 import type { Contact } from "./types";
 
@@ -309,5 +309,23 @@ describe("quarterly summary and compact presentation helpers", () => {
       headline: "Intro call booked.",
       items: ["Follow-up with ISG next week."],
     });
+  });
+});
+
+describe("quarterly summary category wording", () => {
+  it("keeps concerns in the look-back and asks in the look-forward", () => {
+    expect(QUARTER_BOX_LABELS.past.title).toBe("Last quarter");
+    expect(QUARTER_BOX_LABELS.past.primaryLabel).toBe("Positive");
+    expect(QUARTER_BOX_LABELS.past.concernLabel).toBe("Concerns");
+    expect(QUARTER_BOX_LABELS.next.title).toBe("Next quarter");
+    expect(QUARTER_BOX_LABELS.next.primaryLabel).toBe("Things to watch");
+    expect(QUARTER_BOX_LABELS.next.concernLabel).toBe("Asks");
+  });
+
+  it("never offers the combined concerns/asks category", () => {
+    const labels = Object.values(QUARTER_BOX_LABELS).flatMap((b) => [b.primaryLabel, b.concernLabel]);
+    expect(labels).not.toContain("Concerns/asks");
+    expect(labels.filter((l) => l === "Concerns")).toHaveLength(1);
+    expect(labels.filter((l) => l === "Asks")).toHaveLength(1);
   });
 });

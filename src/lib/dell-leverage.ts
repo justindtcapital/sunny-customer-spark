@@ -531,6 +531,33 @@ export function workstreamsMissingDellText(
 
 export type QuarterKind = "past" | "next";
 
+/**
+ * Category wording for the two quarterly summary boxes. Concerns belong to the look-back
+ * ("Last quarter") and asks belong to the look-forward ("Next quarter") — neither box repeats the other.
+ */
+export const QUARTER_BOX_LABELS: Record<QuarterKind, {
+  title: string;
+  primaryLabel: string;
+  concernLabel: string;
+  primaryPlaceholder: string;
+  concernPlaceholder: string;
+}> = {
+  past: {
+    title: "Last quarter",
+    primaryLabel: "Positive",
+    concernLabel: "Concerns",
+    primaryPlaceholder: "One bullet per line — new contracts, deployments, growth…",
+    concernPlaceholder: "One concern per line — stalled progress, slipped timelines, dropped motions…",
+  },
+  next: {
+    title: "Next quarter",
+    primaryLabel: "Things to watch",
+    concernLabel: "Asks",
+    primaryPlaceholder: "One bullet per line — contract renewal dates, important pilots, key decisions…",
+    concernPlaceholder: "One ask per line — sponsor introductions, decisions needed, support required…",
+  },
+};
+
 const QUARTER_RE = /^(\d{4})-Q([1-4])$/;
 
 export const isQuarterKey = (s: string) => QUARTER_RE.test(s);
