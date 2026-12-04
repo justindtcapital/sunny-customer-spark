@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useServerFn } from "@tanstack/react-start";
@@ -18,6 +18,7 @@ import { updateWorkstreamFn } from "@/utils/asana.functions";
 import { patchWorkstreamCache } from "@/lib/use-workstreams";
 import { sameValue, type FieldChange } from "@/lib/asana-field-payload";
 import { WorkstreamFieldEditor } from "./WorkstreamFieldEditor";
+import { DeleteWorkstreamDialog } from "./DeleteWorkstreamDialog";
 import {
   ChevronDown,
   ChevronRight,
@@ -77,7 +78,7 @@ function FieldGrid({ items }: { items: Array<[string, string]> }) {
 
 type EditKey = keyof Workstream;
 
-function EditView({ w, onSaved, onCancel, inline = false }: { w: Workstream; onSaved: (w: Workstream) => void; onCancel: () => void; inline?: boolean }) {
+function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: Workstream; onSaved: (w: Workstream) => void; onCancel: () => void; onDeleteClick?: () => void; inline?: boolean }) {
   const save = useServerFn(updateWorkstreamFn);
   const qc = useQueryClient();
   const [editingTitle, setEditingTitle] = useState(false);
@@ -162,15 +163,25 @@ function EditView({ w, onSaved, onCancel, inline = false }: { w: Workstream; onS
         <Checkbox checked={completed} onCheckedChange={(c) => setCompleted(c === true)} />
         Mark workstream complete
       </label>
-      <Button size="sm" variant="outline" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle}><Pencil className="h-3.5 w-3.5" />Edit title</Button>
-      {(!inline || Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || completed !== w.completed || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "")) && <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setCompleted(w.completed); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
-          Cancel
-        </Button>
-        <Button size="sm" className="h-7 text-xs" onClick={onSave} disabled={saving || !title.trim()}>
-          {saving && <Loader2 className="h-3 w-3 animate-spin" />} Save{inline ? " changes" : ""}
-        </Button>
-      </div>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle}><Pencil className="h-3.5 w-3.5" />Edit title</Button>
+          {onDeleteClick && (
+            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDeleteClick}
+              className="h-8 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
+              <Trash2 className="h-3.5 w-3.5" />Delete
+            </Button>
+          )}
+        </div>
+        {(!inline || Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || completed !== w.completed || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "")) && <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setCompleted(w.completed); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
+            Cancel
+          </Button>
+          <Button size="sm" className="h-7 text-xs" onClick={onSave} disabled={saving || !title.trim()}>
+            {saving && <Loader2 className="h-3 w-3 animate-spin" />} Save{inline ? " changes" : ""}
+          </Button>
+        </div>}
+      </div>
     </div>
   );
 }
@@ -180,15 +191,18 @@ export function WorkstreamRow({
   showCompany = false,
   showSegment = false,
   defaultOpen = false,
+  allowDelete = false,
 }: {
   w: Workstream;
   showCompany?: boolean;
   showSegment?: boolean;
   defaultOpen?: boolean;
+  allowDelete?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<Workstream | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const w = saved && saved.gid === initial.gid ? saved : initial;
   const program = PROGRAM_FIELDS[w.segment].map(
     ([label, key]) => [label, String(w[key] ?? "")] as [string, string],
@@ -249,6 +263,7 @@ export function WorkstreamRow({
             <EditView
               w={w}
               onCancel={() => setEditing(false)}
+              onDeleteClick={allowDelete ? () => setConfirmDelete(true) : undefined}
               onSaved={(nw) => {
                 setSaved(nw);
                 setEditing(false);
@@ -280,6 +295,14 @@ export function WorkstreamRow({
           </div>
         </div>
       )}
+      {allowDelete && (
+        <DeleteWorkstreamDialog
+          workstream={w}
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          onDeleted={() => { setEditing(false); setOpen(false); }}
+        />
+      )}
     </div>
   );
 }
@@ -289,11 +312,13 @@ function Group({
   items,
   showCompany,
   defaultOpen = true,
+  allowDelete = false,
 }: {
   label: string;
   items: Workstream[];
   showCompany?: boolean;
   defaultOpen?: boolean;
+  allowDelete?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   if (items.length === 0) return null;
@@ -310,7 +335,7 @@ function Group({
           {items.length}
         </span>
       </button>
-      {open && items.map((w) => <WorkstreamRow key={w.gid} w={w} showCompany={showCompany} />)}
+      {open && items.map((w) => <WorkstreamRow key={w.gid} w={w} showCompany={showCompany} allowDelete={allowDelete} />)}
     </div>
   );
 }
@@ -319,9 +344,11 @@ function Group({
 export function WorkstreamGroups({
   workstreams,
   showCompany,
+  allowDelete = false,
 }: {
   workstreams: Workstream[];
   showCompany?: boolean;
+  allowDelete?: boolean;
 }) {
   const { bd, gtm, other, done } = useMemo(() => {
     const open = workstreams.filter((w) => !w.completed);
@@ -338,10 +365,10 @@ export function WorkstreamGroups({
 
   return (
     <div className="space-y-3">
-      <Group label="BD" items={bd} showCompany={showCompany} />
-      <Group label="GTM" items={gtm} showCompany={showCompany} />
-      <Group label="Other" items={other} showCompany={showCompany} />
-      <Group label="Completed" items={done} showCompany={showCompany} defaultOpen={false} />
+      <Group label="BD" items={bd} showCompany={showCompany} allowDelete={allowDelete} />
+      <Group label="GTM" items={gtm} showCompany={showCompany} allowDelete={allowDelete} />
+      <Group label="Other" items={other} showCompany={showCompany} allowDelete={allowDelete} />
+      <Group label="Completed" items={done} showCompany={showCompany} defaultOpen={false} allowDelete={allowDelete} />
     </div>
   );
 }
@@ -373,19 +400,20 @@ export function WorkstreamsPanel({
           <Loader2 className="h-3 w-3 animate-spin" /> Loading workstreams…
         </p>
       ) : (
-        <WorkstreamGroups workstreams={workstreams} />
+        <WorkstreamGroups workstreams={workstreams} allowDelete />
       )}
     </div>
   );
 }
 
 /** Always-open workstream editor for My Actions: fields are directly editable, Save appears once something changes. */
-export function WorkstreamDetail({ w: initial, onSaved }: { w: Workstream; onSaved?: (w: Workstream) => void }) {
+export function WorkstreamDetail({ w: initial, onSaved, onDeleted }: { w: Workstream; onSaved?: (w: Workstream) => void; onDeleted?: (w: Workstream) => void }) {
   const [saved, setSaved] = useState<Workstream | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const w = saved && saved.gid === initial.gid ? saved : initial;
   return (
     <div className="space-y-3">
-      <EditView key={w.rawName} w={w} inline onCancel={() => {}} onSaved={(next) => { setSaved(next); onSaved?.(next); }} />
+      <EditView key={w.rawName} w={w} inline onCancel={() => {}} onDeleteClick={onDeleted ? () => setConfirmDelete(true) : undefined} onSaved={(next) => { setSaved(next); onSaved?.(next); }} />
       {w.notes && (
         <div className="space-y-1">
           <p className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Detail</p>
@@ -396,6 +424,14 @@ export function WorkstreamDetail({ w: initial, onSaved }: { w: Workstream; onSav
         <span>{w.lastActivity ? `Updated ${w.lastActivity}` : ""}</span>
         {w.url && <a href={w.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Asana <ExternalLink className="h-3 w-3" /></a>}
       </div>
+      {onDeleted && (
+        <DeleteWorkstreamDialog
+          workstream={w}
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          onDeleted={onDeleted}
+        />
+      )}
     </div>
   );
 }

@@ -92,3 +92,9 @@ export function upsertWorkstreamList(list: readonly Workstream[] | null, next: W
     ? list.map((w) => (w.gid === next.gid ? next : w))
     : [...list, next];
 }
+
+/** Remove a deleted workstream from a cached list without mutating the original array. */
+export function removeWorkstreamFromList(list: readonly Workstream[] | null, gid: string): Workstream[] {
+  if (!list) return [];
+  return list.filter((w) => w.gid !== gid);
+}

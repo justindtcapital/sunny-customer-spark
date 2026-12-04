@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -28,6 +28,7 @@ import { SWD_STATUS_FIELD } from "@/lib/sell-with-dell-status";
 import { SELL_IN_FIELD } from "@/lib/sell-in-status";
 import { dellStatusTone } from "@/lib/dell-status-tone";
 import { orderedColumns } from "@/lib/column-order";
+import { DeleteWorkstreamDialog } from "./DeleteWorkstreamDialog";
 
 /** Workstream Priority as the same colored pill used on the company page. */
 const renderPriority = (v: string) => <span className={cn("inline-block rounded-full border px-2 py-px text-[11px] font-medium", priorityTone(v))}>{v}</span>;
@@ -78,6 +79,7 @@ export function WorkstreamsTableView({ companyNames, contacts = [], onContactsCh
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ company: "", segment: "GTM" as "GTM" | "BD", name: "" });
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState<Workstream | null>(null);
 
   const list = useMemo(() => workstreams.map((w) => patched[w.gid] || w), [workstreams, patched]);
   const companies = useMemo(() => [...new Set([...companyNames, PORTDEV_OPS, ...list.map((w) => w.company)])].filter(Boolean).sort((a, b) => a.localeCompare(b)), [companyNames, list]);
@@ -217,11 +219,12 @@ export function WorkstreamsTableView({ companyNames, contacts = [], onContactsCh
               {header("Company", "Company", "sticky left-0 z-20")}
               {header("Name", "Workstream")}
               {shown.map((o) => header(o.key, o.label))}
+              <th className="sticky right-0 z-20 w-9 border-b border-l border-border bg-muted/95 px-1 py-1.5" aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={shown.length + 2} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
-            {!loading && rows.length === 0 && <tr><td colSpan={shown.length + 2} className="p-6 text-center text-muted-foreground">No workstreams match these filters.</td></tr>}
+            {loading && <tr><td colSpan={shown.length + 3} className="p-6 text-center text-muted-foreground"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
+            {!loading && rows.length === 0 && <tr><td colSpan={shown.length + 3} className="p-6 text-center text-muted-foreground">No workstreams match these filters.</td></tr>}
             {!loading && rows.map((w) => (
               <tr key={w.gid} className="border-b border-border last:border-0 hover:bg-accent/20">
                 <td className="sticky left-0 z-10 min-w-[150px] border-r border-border bg-card px-2 py-1.5 font-medium text-foreground">{w.company}</td>
@@ -244,11 +247,28 @@ export function WorkstreamsTableView({ companyNames, contacts = [], onContactsCh
                     </td>
                   );
                 })}
+                <td className="sticky right-0 z-10 w-9 border-l border-border bg-card px-1 py-1 text-center">
+                  <Button type="button" size="icon" variant="ghost"
+                    className="h-6 w-6 text-muted-foreground/70 hover:bg-destructive/10 hover:text-destructive"
+                    aria-label={`Delete ${w.name}`} title={`Delete ${w.name}`}
+                    onClick={() => setDeleting(w)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <DeleteWorkstreamDialog
+        workstream={deleting}
+        open={!!deleting}
+        onOpenChange={(open) => { if (!open) setDeleting(null); }}
+        onDeleted={(w) => {
+          setPatched((p) => { const next = { ...p }; delete next[w.gid]; return next; });
+          setDeleting(null);
+        }}
+      />
     </div>
   );
 }

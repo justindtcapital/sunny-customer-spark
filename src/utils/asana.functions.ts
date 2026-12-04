@@ -127,6 +127,20 @@ export const createWorkstreamFn = createServerFn({ method: "POST" })
     }
   });
 
+// Permanently deletes one workstream row from Venture Pulse (logged, Dell statuses re-synced, notes untouched).
+export const deleteWorkstreamFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator((data) => z.object({ gid: z.string().min(1).max(80) }).parse(data))
+  .handler(async ({ data, context }): Promise<{ ok: true; gid: string; company: string; name: string } | { ok: false; error: string }> => {
+    try {
+      const { deleteWorkstream } = await import("./portco-store.server");
+      const res = await deleteWorkstream(data.gid, await editorName(context.teamEmail));
+      return { ok: true, gid: res.gid, company: res.company, name: res.name };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
 // Saves workstream edits in Venture Pulse (only changed fields, conflict-checked, logged).
 export const updateWorkstreamFn = createServerFn({ method: "POST" })
   .middleware([requireTeamAuth])

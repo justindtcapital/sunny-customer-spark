@@ -688,7 +688,9 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
               tracks: ws.segment === "BD" || ws.segment === "GTM" ? [ws.segment] : [],
             })}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>
           </div>
-          <WorkstreamDetail key={ws.gid} w={ws} onSaved={() => { void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }} />
+          <WorkstreamDetail key={ws.gid} w={ws}
+            onSaved={() => { void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }}
+            onDeleted={() => { setSel(null); void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }} />
           {wsGroupFu.length > 0 && <div className="space-y-1 border-t border-border pt-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Follow-ups · {wsGroupFu.length}</div>
             {wsGroupFu.map((x) => (

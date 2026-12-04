@@ -3,7 +3,7 @@
  * Sheets tabs). Replaces Asana as the source of truth: every write lands here, never in Asana.
  * Edits re-read the row fresh, refuse conflicting changes, write only changed cells and log them.
  */
-import { addHeaderColumns, appendSheetRows, colLetters, ensureTab, fetchSheetTab, updateSheetCells } from "./sheets.server";
+import { addHeaderColumns, appendSheetRows, colLetters, deleteSheetRow, ensureTab, fetchSheetTab, updateSheetCells } from "./sheets.server";
 import type { Workstream, WorkstreamSegment } from "@/lib/workstream-parse";
 import type { FieldChange } from "@/lib/asana-field-payload";
 import { PORTDEV_OPS } from "@/lib/portco-import";
@@ -424,4 +424,38 @@ export async function createWorkstream(
     await syncCompanyFromWorkstream({ row: 0, cells }, others, synced, by).catch((e) => console.error("[portco-store] Dell status company sync failed", e));
   }
   return toWorkstream({ row: 0, cells });
+}
+
+export interface DeletedWorkstream {
+  gid: string;
+  company: string;
+  name: string;
+  segment: string;
+  hadDellStatus: boolean;
+}
+
+/** Permanently deletes one workstream row after a fresh identity check, logs it, and re-syncs Dell statuses. */
+export async function deleteWorkstream(gid: string, by: string): Promise<DeletedWorkstream> {
+  const id = gid.trim();
+  if (!id) throw new Error("Workstream ID is required.");
+  const { items } = await workstreamRows(true);
+  const hit = items.find((x) => x.cells["Workstream ID"] === id);
+  if (!hit) throw new Error("That workstream no longer exists — refresh and try again.");
+  const company = hit.cells["Company"] || "";
+  const name = hit.cells["Name"] || "";
+  const segment = hit.cells["Segment"] || "";
+  await deleteSheetRow(WORKSTREAMS_TAB, hit.row);
+  await logChanges("workstream", id, company, by, [
+    { field: "Deleted", before: `${segment} · ${name}`, after: "" },
+  ]);
+  const synced = SYNCED_STATUS
+    .filter(({ field }) => !!(hit.cells[field] || "").trim())
+    .map(({ field, sync }) => ({ field, sync, before: hit.cells[field] || "", after: "" }));
+  if (synced.length) {
+    const others = workstreamsOfCompany(items, hit.cells["PortCo URID"] || "", company).filter((w) => w !== hit);
+    await syncCompanyFromWorkstream(hit, others, synced, by).catch((e) =>
+      console.error("[portco-store] Dell status company sync failed after delete", e),
+    );
+  }
+  return { gid: id, company, name, segment, hadDellStatus: synced.length > 0 };
 }

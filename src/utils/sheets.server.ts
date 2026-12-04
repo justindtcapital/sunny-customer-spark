@@ -551,6 +551,33 @@ export async function addHeaderColumns(tabName: string, startIndex: number, head
   await updateSheetCells(tabName, headers.map((h, i) => ({ range: `${colLetters(startIndex + i)}1`, value: h })), true);
 }
 
+// ── Permanently remove a single data row (1-based; header row 1 is protected) ──
+export async function deleteSheetRow(tabName: string, rowNumber: number): Promise<void> {
+  if (!Number.isInteger(rowNumber) || rowNumber < 2) {
+    throw new Error("Cannot delete the header row or an invalid row number.");
+  }
+  const sheetId = await getSheetId(tabName);
+  if (sheetId == null) throw new Error(`The "${tabName}" tab was not found.`);
+  const spreadsheetId = requireSpreadsheetId();
+  const token = await getAccessToken();
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`;
+  const res = await sheetsFetch(`${base}:batchUpdate`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      requests: [{
+        deleteDimension: {
+          range: { sheetId, dimension: "ROWS", startIndex: rowNumber - 1, endIndex: rowNumber },
+        },
+      }],
+    }),
+  }, { mirrorTab: tabName });
+  if (!res.ok) {
+    throw new Error(`Sheets row delete error for "${tabName}" row ${rowNumber} [${res.status}]: ${await res.text()}`);
+  }
+  cache.delete(tabName);
+}
+
 // ── Update a specific cell in a sheet tab ────────────────────
 export async function updateSheetCell(
   tabName: string,

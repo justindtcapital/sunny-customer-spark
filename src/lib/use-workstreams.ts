@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchPortcoWorkstreamsFn } from "@/utils/asana.functions";
 import type { Workstream } from "@/lib/workstream-parse";
-import { upsertWorkstreamList } from "@/lib/workstream-create";
+import { removeWorkstreamFromList, upsertWorkstreamList } from "@/lib/workstream-create";
 
 let cache: Workstream[] | null = null;
 let inflight: Promise<Workstream[]> | null = null;
@@ -77,6 +77,13 @@ export function patchWorkstreamCache(w: Workstream) {
 /** Add a newly created workstream to the shared cache so every open panel shows it immediately. */
 export function addWorkstreamToCache(w: Workstream) {
   cache = upsertWorkstreamList(cache, w);
+  notify(cache);
+}
+
+/** Remove a deleted workstream from the shared cache so every open panel updates immediately. */
+export function removeWorkstreamFromCache(gid: string) {
+  if (!cache) return;
+  cache = removeWorkstreamFromList(cache, gid);
   notify(cache);
 }
 

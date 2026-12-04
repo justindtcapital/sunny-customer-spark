@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { createWorkstreamFieldDefs, upsertWorkstreamList, validateWorkstreamCreateDraft } from "./workstream-create";
+import { createWorkstreamFieldDefs, removeWorkstreamFromList, upsertWorkstreamList, validateWorkstreamCreateDraft } from "./workstream-create";
 import type { Workstream } from "./workstream-parse";
+import { swdSync } from "./sell-with-dell-status";
+import { sellInSync } from "./sell-in-status";
 
 describe("createWorkstreamFieldDefs", () => {
   it("returns status, priority, and BD program fields without Dell Stakeholders", () => {
@@ -129,5 +131,35 @@ describe("upsertWorkstreamList", () => {
 
     const updated = upsertWorkstreamList(appended, ws("ws-2", "Second updated"));
     expect(updated.map((w) => w.name)).toEqual(["First", "Second updated"]);
+  });
+
+  it("removes a deleted workstream by gid without mutating the original list", () => {
+    const list = [ws("ws-1", "First"), ws("ws-2", "Second")];
+    const next = removeWorkstreamFromList(list, "ws-1");
+    expect(next.map((w) => w.gid)).toEqual(["ws-2"]);
+    expect(list).toHaveLength(2);
+    expect(removeWorkstreamFromList(null, "ws-1")).toEqual([]);
+  });
+
+  it("re-syncs company Dell statuses when a workstream is deleted while keeping sibling statuses", () => {
+    // Last workstream holding a Dell status removes it from the company.
+    expect(
+      sellInSync.companyStatusAfterWorkstreamEdit({
+        company: "2 - Working to Engage",
+        before: "2 - Working to Engage",
+        after: "",
+        otherWorkstreams: [],
+      }),
+    ).toBe("");
+
+    // Sibling workstream holding the same status preserves it on the company.
+    expect(
+      swdSync.companyStatusAfterWorkstreamEdit({
+        company: "1 - Interested, 3 - Engaged / Progressing",
+        before: "1 - Interested",
+        after: "",
+        otherWorkstreams: ["1 - Interested"],
+      }),
+    ).toBe("1 - Interested, 3 - Engaged / Progressing");
   });
 });
