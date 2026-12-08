@@ -59,12 +59,12 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 
 1. Storage for dashboards, allowed viewers and viewer edits.
 2. Viewer sign-in with emailed link, and the rule that keeps viewers out of the rest of the app.
-3. Server-side read for the OCTO dashboard that sends only the approved fields.
-4. Server-side save for OCTO status, limited to the listed viewer, the selected companies and the allowed choices.
-5. The standalone viewer page (desktop and phone).
+3. New OCTO status list and OCTO notes field.
+4. Server-side read (approved fields only) and save (listed viewer, selected companies, allowed fields and choices only).
+5. The standalone viewer page with the team-only pencil.
 6. External dashboards section and Manage panel on the Dashboards page.
-7. Create the "Dell OCTO - Dan Mitchell" dashboard, empty of companies and viewers until you choose them in Manage.
-8. Tests and a signed-in check as a team member and as a non-listed address.
+7. Create Dan's dashboard, empty of companies and viewers until you choose them.
+8. Tests, then checks as a team member and as an address that is not listed.
 
 ## Risks
 
@@ -88,4 +88,4 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 - OCTO notes: new `Dell OCTO Notes` text field in `portco-fields-schema` (PortCo Profiles sheet column), added to the code whitelist of viewer-editable fields for this dashboard kind, length-capped and stored as plain text. `OCTO_OPTIONS` in `src/lib/dell-octo.ts` becomes the 14 new values and the field becomes single-choice; legacy values stay readable (shown as-is, not selectable) until the confirmed remap is applied as a backed-up, logged write.
 - Team UI: the viewer page shows the title pencil only when the session passes `allowedTeamEmail`; title and viewer changes go through team server functions.
 - Team hub UI: `ExternalDashboardsSection` on `dashboards.index.tsx` and a Manage sheet, using team server functions under `requireTeamAuth`.
-- Memory and rules: update the Simple login memory to note that external dashboard viewers use an emailed code on their own page while team sign-in stays Google and password; add an AGENTS.md rule that external dashboards read only through whitelist helpers and viewer-scoped server functions.
+- Memory and rules: update the Simple login memory to note that external dashboard viewers use an emailed sign-in link on their own page while team sign-in stays Google and password; add an AGENTS.md rule that external dashboards read only through whitelist helpers and viewer-scoped server functions.
