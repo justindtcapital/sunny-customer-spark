@@ -12,7 +12,7 @@
 
 1. The viewer opens the link and sees a plain sign-in page asking for their dell.com email.
 2. If the address is on that dashboard's list, a one-time code is emailed to it. Typing the code opens the dashboard. An address that is not on the list gets nothing and sees a neutral "check your email" message, so the page does not reveal who is on the list.
-3. They stay signed in on that device and can sign out from the page.
+3. They stay signed in on that device and can sign out.
 4. Your team can open every external dashboard with the normal team sign-in, to preview what the viewer sees.
 5. If an external viewer tries any other Venture Pulse address, they see a "no access" page instead of the app.
 
@@ -68,7 +68,7 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 ## Risks
 
 - Dell's mail filters may delay or quarantine the code email, which comes from Lovable's default sender. If that happens, the fix is sending from your own domain (dt-capital.net), which needs a one-time email domain setup.
-- The published site must stay reachable without a Lovable login for outside viewers to reach the sign-in page. I will check the current setting during the build and tell you if it needs changing.
+- Outside viewers can only reach the sign-in page if the published site is open to the public; I will check that setting during the build.
 - Replacing the OCTO status choices affects the PortCo profile and Dell Leverage too, and the companies already tagged need a mapping to the new choices; nothing is remapped without your confirmation.
 - OCTO status edits by Dan and by your team go to the same field. A save is refused with a "refresh and try again" message if someone else changed that company's OCTO status in between, rather than overwriting.
 
