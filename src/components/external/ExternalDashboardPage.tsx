@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Pencil } from "lucide-react";
+import { ArrowLeft, Pencil, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,14 +10,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { PortcoLogo } from "@/components/portfolio/PortcoLogo";
-import { EXTERNAL_BRAND, EXTERNAL_LABELS as L, EXTERNAL_RETURN_KEY, TOKEN_PATTERN, type ExternalCompany, type ExternalWorkstream } from "@/lib/external-dashboard";
+import { MOTION_COLOR, RingLogo, StageTrack, StatusBoard, TRACK_LABELS } from "@/components/dashboards/DellStatusVisuals";
+import { DELL_MOTIONS, shortPersonName, type DellStage } from "@/lib/dell-leverage";
+import { cn } from "@/lib/utils";
+import { EXTERNAL_BRAND, EXTERNAL_LABELS as L, EXTERNAL_RETURN_KEY, TOKEN_PATTERN, externalStageBoard, filterExternalCompanies, type ExternalCompany, type ExternalWorkstream } from "@/lib/external-dashboard";
 import { OCTO_FIELD, OCTO_NOTES_FIELD, isCurrentOcto } from "@/lib/dell-octo";
 import { fetchExternalDashboardFn, requestExternalLinkFn, saveExternalFieldFn, type ExternalDashboardView } from "@/utils/external-dashboards.functions";
 import { ManageExternalDashboard } from "./ManageExternalDashboard";
 import dtcLogo from "@/assets/dtc-logo.jpg";
 
-const MOTION_DOT = { "Sell-In": "var(--motion-sell-in)", "Sell-With": "var(--motion-sell-with)" } as const;
 const NONE = "__none";
 
 /** The signed-in, confirmed email on this device (teammate or outside viewer); null when signed out. */
@@ -78,23 +80,23 @@ function SignIn({ token }: { token: string }) {
   </div>;
 }
 
-function StatusCell({ w, motion }: { w: ExternalWorkstream; motion: "Sell-In" | "Sell-With" }) {
-  const m = w.motions.find((x) => x.motion === motion);
-  if (!m) return <span className="text-muted-foreground">—</span>;
-  return <span className="inline-flex items-start gap-1.5">
-    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: MOTION_DOT[motion] }} aria-hidden />
-    <span>{m.statuses.join(", ") || L.notSet}</span>
+function People({ w }: { w: ExternalWorkstream }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!w.stakeholders.length) return <span className="text-[11px] text-muted-foreground">{L.noStakeholders}</span>;
+  const visible = expanded ? w.stakeholders : w.stakeholders.slice(0, 3);
+  const extra = w.stakeholders.length - visible.length;
+  const label = (s: { name: string; title: string }) => s.title ? `${s.name} — ${s.title}` : s.name;
+  return <span className="flex flex-wrap gap-1">
+    {visible.map((s) => <span key={s.name} title={label(s)} className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground">{shortPersonName(s.name)}</span>)}
+    {extra > 0 && <button type="button" onClick={() => setExpanded(true)} title={w.stakeholders.slice(3).map(label).join("\n")}
+      className="rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">+{extra}</button>}
+    {expanded && w.stakeholders.length > 3 && <button type="button" onClick={() => setExpanded(false)} className="rounded-full px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground">Less</button>}
   </span>;
 }
 
-function People({ w }: { w: ExternalWorkstream }) {
-  if (!w.stakeholders.length) return <span className="text-muted-foreground">—</span>;
-  return <ul className="space-y-0.5">{w.stakeholders.map((s) => <li key={s.name}>{s.name}{s.title && <span className="text-muted-foreground">, {s.title}</span>}</li>)}</ul>;
-}
-
 function NoteLines({ w }: { w: ExternalWorkstream }) {
-  if (!w.notes.length) return <span className="text-muted-foreground">—</span>;
-  return <ul className="list-disc space-y-0.5 pl-4">{w.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>;
+  if (!w.notes.length) return null;
+  return <ul className="list-disc space-y-0.5 break-words pl-3.5 text-xs leading-snug text-foreground">{w.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>;
 }
 
 type Save = (input: { company: string; field: string; original: string; value: string }) => Promise<{ ok: boolean; error?: string }>;
@@ -112,72 +114,99 @@ function OctoEditor({ company, options, editable, notesMax, save }: { company: E
     if (!result.ok) setError(result.error || "That couldn't be saved. Please try again.");
     return result.ok;
   }
-  return <div className="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
-    <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground" htmlFor={`octo-${company.key}`}>{L.octoStatus}</Label>
-      {canStatus ? <Select value={legacy ? undefined : company.octoStatus || NONE} disabled={busy} onValueChange={(v) => void run(OCTO_FIELD, company.octoStatus, v === NONE ? "" : v)}>
-        <SelectTrigger id={`octo-${company.key}`} aria-label={`${L.octoStatus} for ${company.company}`} className="h-9"><SelectValue placeholder={legacy ? company.octoStatus : L.notSet} /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE}>{L.notSet}</SelectItem>
-          {options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
-        </SelectContent>
-      </Select> : <p className="text-sm">{company.octoStatus || L.notSet}</p>}
-    </div>
-    <div className="space-y-1">
-      <div className="flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">{L.octoNotes}</span>
-        {canNotes && draft === null && <Button variant="ghost" size="icon" className="h-5 w-5 text-muted-foreground" aria-label={`Edit ${L.octoNotes} for ${company.company}`} onClick={() => setDraft(company.octoNotes)}><Pencil className="h-3 w-3" /></Button>}
+  return <div className="space-y-2">
+    {canStatus ? <Select value={legacy ? undefined : company.octoStatus || NONE} disabled={busy} onValueChange={(v) => void run(OCTO_FIELD, company.octoStatus, v === NONE ? "" : v)}>
+      <SelectTrigger aria-label={`${L.octoStatus} for ${company.company}`} className="h-8 text-xs"><SelectValue placeholder={legacy ? company.octoStatus : L.notSet} /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>{L.notSet}</SelectItem>
+        {options.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+      </SelectContent>
+    </Select> : <span className="inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">{company.octoStatus || L.notSet}</span>}
+    {draft === null
+      ? <div className="relative min-h-8 pb-5">
+        {company.octoNotes
+          ? <p className="whitespace-pre-wrap break-words text-xs leading-snug text-foreground">{company.octoNotes}</p>
+          : canNotes && <p className="text-[11px] text-muted-foreground">{L.octoNotes}</p>}
+        {canNotes && <Button variant="ghost" size="icon" className="absolute bottom-0 right-0 h-4 w-4 p-0 text-muted-foreground/60 hover:text-foreground [&_svg]:size-2.5" aria-label={`Edit ${L.octoNotes} for ${company.company}`} onClick={() => setDraft(company.octoNotes)}><Pencil /></Button>}
       </div>
-      {draft === null
-        ? <p className="whitespace-pre-wrap text-sm text-foreground">{company.octoNotes || <span className="text-muted-foreground">—</span>}</p>
-        : <div className="space-y-2">
-          <Textarea aria-label={`${L.octoNotes} for ${company.company}`} value={draft} maxLength={notesMax} rows={3} onChange={(e) => setDraft(e.target.value)} />
-          <div className="flex items-center gap-2">
-            <Button size="sm" disabled={busy} onClick={async () => { if (await run(OCTO_NOTES_FIELD, company.octoNotes, draft)) setDraft(null); }}>Save</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>Cancel</Button>
-            <span className="text-xs text-muted-foreground">{draft.length}/{notesMax}</span>
-          </div>
-        </div>}
-    </div>
-    {error && <p role="alert" className="text-sm text-destructive md:col-span-2">{error}</p>}
+      : <div className="space-y-1.5">
+        <Textarea autoFocus aria-label={`${L.octoNotes} for ${company.company}`} value={draft} maxLength={notesMax} rows={4} className="text-xs text-foreground" onChange={(e) => setDraft(e.target.value)} />
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" className="h-6 px-2 text-[11px]" disabled={busy} onClick={async () => { if (await run(OCTO_NOTES_FIELD, company.octoNotes, draft)) setDraft(null); }}>Save</Button>
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-muted-foreground" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>Cancel</Button>
+          <span className="text-[10px] text-muted-foreground">{draft.length}/{notesMax}</span>
+        </div>
+      </div>}
+    {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
   </div>;
 }
 
-function CompanyCard({ company, view, save }: { company: ExternalCompany; view: Extract<ExternalDashboardView, { ok: true }>; save: Save }) {
-  return <Card className="border-border"><CardContent className="space-y-4 p-4 sm:p-5">
-    <div className="flex items-center gap-3">
-      <PortcoLogo name={company.company} website={company.website} size="md" />
-      <h2 className="min-w-0 truncate font-display text-lg font-semibold text-foreground">{company.company}</h2>
-    </div>
-    <OctoEditor company={company} options={view.octoOptions} editable={view.editable} notesMax={view.notesMax} save={save} />
-    <div className="hidden md:block">
-      <table className="w-full table-fixed border-collapse text-sm">
-        <thead><tr className="border-b border-border text-left text-xs text-muted-foreground">
-          <th className="w-[22%] py-1.5 pr-3 font-medium">{L.workstream}</th>
-          <th className="w-[15%] py-1.5 pr-3 font-medium">{L.sellIn}</th>
-          <th className="w-[15%] py-1.5 pr-3 font-medium">{L.sellWith}</th>
-          <th className={`${view.showNotes ? "w-[20%]" : "w-[48%]"} py-1.5 pr-3 font-medium`}>{L.stakeholders}</th>
-          {view.showNotes && <th className="py-1.5 font-medium">{L.notes}</th>}
-        </tr></thead>
-        <tbody>{company.workstreams.map((w) => <tr key={w.id} className="border-b border-border/60 align-top last:border-0">
-          <td className="py-2 pr-3 font-medium text-foreground">{w.name}</td>
-          <td className="py-2 pr-3"><StatusCell w={w} motion="Sell-In" /></td>
-          <td className="py-2 pr-3"><StatusCell w={w} motion="Sell-With" /></td>
-          <td className="py-2 pr-3"><People w={w} /></td>
-          {view.showNotes && <td className="py-2"><NoteLines w={w} /></td>}
-        </tr>)}</tbody>
-      </table>
-    </div>
-    <div className="space-y-3 md:hidden">{company.workstreams.map((w) => <div key={w.id} className="space-y-2 rounded-md border border-border p-3 text-sm">
-      <p className="font-medium text-foreground">{w.name}</p>
-      <dl className="space-y-1.5">
-        <div><dt className="text-xs text-muted-foreground">{L.sellIn}</dt><dd><StatusCell w={w} motion="Sell-In" /></dd></div>
-        <div><dt className="text-xs text-muted-foreground">{L.sellWith}</dt><dd><StatusCell w={w} motion="Sell-With" /></dd></div>
-        <div><dt className="text-xs text-muted-foreground">{L.stakeholders}</dt><dd><People w={w} /></dd></div>
-        {view.showNotes && <div><dt className="text-xs text-muted-foreground">{L.notes}</dt><dd><NoteLines w={w} /></dd></div>}
-      </dl>
-    </div>)}</div>
-  </CardContent></Card>;
+type View = Extract<ExternalDashboardView, { ok: true }>;
+const motionsOf = (c: ExternalCompany) => DELL_MOTIONS.filter((m) => c.workstreams.some((w) => w.motions.some((x) => x.motion === m)));
+
+/** The workstream list under the board, laid out like the team's status dashboard: one row per workstream, grouped by company. */
+function WorkstreamTable({ companies, view, selected, onCompany, save }: { companies: ExternalCompany[]; view: View; selected: string | null; onCompany: (c: string) => void; save: Save }) {
+  const widths = view.showNotes ? ["w-[13%]", "w-[16%]", "w-[19%]", "w-[13%]", "w-[19%]", "w-[20%]"] : ["w-[15%]", "w-[20%]", "w-[22%]", "w-[18%]", "w-[25%]"];
+  if (!companies.length) return <p className="py-6 text-center text-xs text-muted-foreground">{L.noMatches}</p>;
+  return <div className="overflow-x-auto">
+    <table className="w-full min-w-[840px] table-fixed text-xs [&_th]:px-2.5 [&_td]:px-2.5 [&_th:first-child]:pl-0 [&_td:first-child]:pl-0 [&_th:last-child]:pr-0 [&_td:last-child]:pr-0">
+      <colgroup>{widths.map((w, i) => <col key={i} className={w} />)}</colgroup>
+      <thead><tr className="text-left align-top text-[11px] uppercase tracking-wide text-muted-foreground">
+        <th className="py-2 font-medium">{L.company}</th>
+        <th className="py-2 font-medium">{L.workstream}</th>
+        <th className="py-2 font-medium">{L.standing}
+          <span className="mt-0.5 flex justify-between text-[9px] normal-case tracking-normal">{TRACK_LABELS.map((l) => <span key={l}>{l}</span>)}</span>
+        </th>
+        <th className="py-2 font-medium">{L.stakeholders}</th>
+        {view.showNotes && <th className="py-2 font-medium">{L.notes}</th>}
+        <th className="py-2 font-medium">{L.octoColumn}</th>
+      </tr></thead>
+      <tbody>{companies.flatMap((c) => c.workstreams.map((w, i) => (
+        <tr key={w.id} className={cn("align-top", i === 0 ? "border-t border-border" : "border-t border-dashed border-border/60")}>
+          <td className="py-3">{i === 0 && <button type="button" onClick={() => onCompany(c.company)} className={cn("flex w-full min-w-0 items-center gap-2 rounded-md text-left hover:underline", selected === c.company && "font-semibold")}>
+            <RingLogo company={c.company} website={c.website} motions={motionsOf(c)} size="sm" />
+            <span className="min-w-0 break-words text-sm font-medium text-foreground">{c.company}</span>
+          </button>}</td>
+          <td className="py-3"><span className="break-words text-sm font-medium text-foreground">{w.name}</span></td>
+          <td className="space-y-2 py-3">{w.motions.map((m) => <StageTrack key={m.motion} motion={m.motion} stage={m.stage} statuses={m.statuses} />)}</td>
+          <td className="py-3"><People w={w} /></td>
+          {view.showNotes && <td className="py-3"><NoteLines w={w} /></td>}
+          {i === 0 && <td className="py-3" rowSpan={c.workstreams.length}><OctoEditor company={c} options={view.octoOptions} editable={view.editable} notesMax={view.notesMax} save={save} /></td>}
+        </tr>
+      )))}</tbody>
+    </table>
+  </div>;
+}
+
+function Dashboard({ view, save }: { view: View; save: Save }) {
+  const [filter, setFilter] = useState<{ stage: DellStage | null; company: string | null }>({ stage: null, company: null });
+  const board = useMemo(() => externalStageBoard(view.companies), [view.companies]);
+  const websites = useMemo(() => Object.fromEntries(view.companies.map((c) => [c.company, c.website])), [view.companies]);
+  const shown = useMemo(() => filterExternalCompanies(view.companies, filter), [view.companies, filter]);
+  const count = shown.reduce((n, c) => n + c.workstreams.length, 0);
+  const active = filter.stage || filter.company;
+  return <div className="space-y-5">
+    <Card className="border-border"><CardContent className="p-4">
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <h2 className="font-display text-base font-semibold text-foreground">{L.boardTitle}</h2>
+        {DELL_MOTIONS.map((m) => <span key={m} className="inline-flex items-center gap-1.5 text-xs text-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ background: MOTION_COLOR[m] }} />{m}</span>)}
+        <span className="text-xs text-muted-foreground">{L.boardHelp}</span>
+      </div>
+      <div className="overflow-x-auto pb-1">
+        <StatusBoard board={board} websites={websites} stage={filter.company ? null : filter.stage} company={filter.company}
+          onStage={(s) => setFilter((f) => ({ company: null, stage: f.stage === s && !f.company ? null : s }))}
+          onCompany={(c) => setFilter((f) => ({ stage: null, company: f.company === c ? null : c }))} />
+      </div>
+    </CardContent></Card>
+    <Card className="border-border"><CardContent className="p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-base font-semibold text-foreground">{L.listTitle} · {count}</h2>
+        {active && <button type="button" onClick={() => setFilter({ stage: null, company: null })} aria-label={`${L.clear} ${active}`}
+          className="inline-flex h-7 items-center gap-1.5 rounded-full border border-primary bg-primary px-3 text-xs text-primary-foreground"><span className="max-w-[14rem] truncate">{active}</span><X className="h-3 w-3 shrink-0" /></button>}
+      </div>
+      <WorkstreamTable companies={shown} view={view} selected={filter.company} onCompany={(c) => setFilter((f) => ({ stage: null, company: f.company === c ? null : c }))} save={save} />
+    </CardContent></Card>
+  </div>;
 }
 
 export function ExternalDashboardPage({ token }: { token: string }) {
@@ -214,12 +243,13 @@ export function ExternalDashboardPage({ token }: { token: string }) {
     <p className="text-sm text-foreground">{view.isError || data?.reason === "error" ? "The dashboard couldn't be loaded. Please try again shortly." : L.unavailable}</p>
   </Shell>;
   return <Shell right={account}>
+    {data.canManage && <Link to="/dashboards" className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />Dashboards</Link>}
     <div className="mb-4 flex items-center gap-2">
       <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">{data.title}</h1>
       {data.canManage && <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" aria-label="Edit dashboard" onClick={() => setManaging(true)}><Pencil className="h-3.5 w-3.5" /></Button>}
     </div>
     {data.companies.length
-      ? <div className="space-y-4">{data.companies.map((c) => <CompanyCard key={c.key} company={c} view={data} save={save} />)}</div>
+      ? <Dashboard view={data} save={save} />
       : <p className="text-sm text-muted-foreground">{L.noCompanies}</p>}
     {data.canManage && managing && <ManageExternalDashboard token={token} onClose={() => setManaging(false)} onSaved={() => void queryClient.invalidateQueries({ queryKey: ["external-dashboard", token] })} />}
   </Shell>;

@@ -3,7 +3,7 @@
  * Everything a viewer receives is built here from an explicit whitelist, so DTC status, priorities,
  * owners, asks, internal notes and unselected companies never reach their page.
  */
-import { sanitizeDellNote, workstreamsOf, type DellMotion, type DellRow } from "./dell-leverage";
+import { DELL_MOTIONS, PIPELINE_STAGES, sanitizeDellNote, workstreamsOf, type BoardCompany, type DellMotion, type DellRow, type DellStage } from "./dell-leverage";
 import { portCoKey } from "./portco-canonical";
 import { OCTO_FIELD, OCTO_NOTES_FIELD, OCTO_OPTIONS } from "./dell-octo";
 
@@ -27,6 +27,15 @@ export const EXTERNAL_LABELS = {
   sellWith: "Sell-With status",
   stakeholders: "Stakeholders",
   notes: "Notes",
+  company: "Company",
+  boardTitle: "Companies by status",
+  boardHelp: "Split ring = both · number = workstreams at that status",
+  listTitle: "Workstreams",
+  standing: "Where it stands",
+  octoColumn: "OCTO status & notes",
+  noMatches: "No workstreams match this selection.",
+  noStakeholders: "None named yet",
+  clear: "Clear",
   octoStatus: "OCTO status",
   octoNotes: "OCTO notes",
   notSet: "Not set",
@@ -55,7 +64,7 @@ export interface ExternalStakeholder { name: string; title: string }
 export interface ExternalWorkstream {
   id: string;
   name: string;
-  motions: Array<{ motion: DellMotion; statuses: string[] }>;
+  motions: Array<{ motion: DellMotion; statuses: string[]; stage: DellStage }>;
   stakeholders: ExternalStakeholder[];
   /** Dell-facing note lines (empty when the dashboard hides notes). */
   notes: string[];
@@ -99,12 +108,34 @@ export function buildOctoView(rows: DellRow[], opts: {
       workstreams: workstreamsOf(open.filter((r) => r.company === company)).map((w) => ({
         id: w.workstreamId,
         name: w.name,
-        motions: w.motions.map((m) => ({ motion: m.motion, statuses: [...m.statuses] })),
+        motions: w.motions.map((m) => ({ motion: m.motion, statuses: [...m.statuses], stage: m.stage })),
         stakeholders: w.stakeholders.map((s) => ({ name: s.name, title: s.title || "" })),
         notes: opts.showNotes ? externalNoteLines(w.engagementNotes) : [],
       })),
     };
   });
+}
+
+/** The viewer's status board: per status, the dashboard's companies with a workstream there (A–Z) and the motions they hold. */
+export function externalStageBoard(companies: ExternalCompany[]): Array<{ stage: DellStage; companies: BoardCompany[]; workstreams: number }> {
+  return PIPELINE_STAGES.map((stage) => {
+    const list: BoardCompany[] = [];
+    for (const c of companies) {
+      const here = c.workstreams.filter((w) => w.motions.some((m) => m.stage === stage));
+      if (!here.length) continue;
+      list.push({ company: c.company, motions: DELL_MOTIONS.filter((mo) => here.some((w) => w.motions.some((m) => m.motion === mo && m.stage === stage))), workstreams: here.length });
+    }
+    list.sort((a, b) => a.company.localeCompare(b.company));
+    return { stage, companies: list, workstreams: list.reduce((n, c) => n + c.workstreams, 0) };
+  });
+}
+
+/** Narrow the viewer's list to a clicked status or company; companies left with no workstreams drop out. */
+export function filterExternalCompanies(companies: ExternalCompany[], f: { stage: DellStage | null; company: string | null }): ExternalCompany[] {
+  return companies
+    .filter((c) => !f.company || c.company === f.company)
+    .map((c) => f.stage ? { ...c, workstreams: c.workstreams.filter((w) => w.motions.some((m) => m.stage === f.stage)) } : c)
+    .filter((c) => c.workstreams.length);
 }
 
 /** Companies the team can put on a dashboard: those with open Dell workstreams, A–Z. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXTERNAL_BRAND, EXTERNAL_LABELS, buildOctoView, canOpenDashboard, isViewerEmail, selectableCompanies, validateViewerEdit, TOKEN_PATTERN } from "./external-dashboard";
+import { EXTERNAL_BRAND, EXTERNAL_LABELS, buildOctoView, canOpenDashboard, externalStageBoard, filterExternalCompanies, isViewerEmail, selectableCompanies, validateViewerEdit, TOKEN_PATTERN } from "./external-dashboard";
 import { OCTO_FIELD, OCTO_NOTES_FIELD } from "./dell-octo";
 import type { DellRow } from "./dell-leverage";
 
@@ -38,7 +38,7 @@ describe("external dashboard access", () => {
 describe("what an external viewer receives", () => {
   const rows = [
     row({}),
-    row({ id: "w1:Sell-With", motion: "Sell-With", statuses: ["Interested"] }),
+    row({ id: "w1:Sell-With", motion: "Sell-With", statuses: ["Interested"], stage: "Interested" }),
     row({ id: "w2:Sell-In", workstreamId: "w2", company: "Hidden Co", name: "Hidden x CSG" }),
     row({ id: "w3:Sell-In", workstreamId: "w3", name: "Old work", completed: true }),
     row({ id: "w4:Sell-In", workstreamId: "w4", name: "Lost work", noSuccess: true }),
@@ -48,7 +48,7 @@ describe("what an external viewer receives", () => {
   it("shows only the selected companies and their open workstreams", () => {
     expect(view.map((c) => c.company)).toEqual(["Acme"]);
     expect(view[0]!.workstreams.map((w) => w.name)).toEqual(["Acme x ISG"]);
-    expect(view[0]!.workstreams[0]!.motions).toEqual([{ motion: "Sell-In", statuses: ["Engaged / Progressing"] }, { motion: "Sell-With", statuses: ["Interested"] }]);
+    expect(view[0]!.workstreams[0]!.motions).toEqual([{ motion: "Sell-In", statuses: ["Engaged / Progressing"], stage: "Engaged / Progressing" }, { motion: "Sell-With", statuses: ["Interested"], stage: "Interested" }]);
   });
 
   it("never carries DTC status, asks, priorities, owners or contact ids", () => {
@@ -87,6 +87,33 @@ describe("what an external viewer can change", () => {
     expect(validateViewerEdit({ ...base, company: "Hidden Co", field: OCTO_FIELD, value: "Active (GTM)" }).ok).toBe(false);
     expect(validateViewerEdit({ ...base, field: OCTO_FIELD, value: "Evaluating" }).ok).toBe(false);
     expect(validateViewerEdit({ ...base, field: OCTO_NOTES_FIELD, value: "x".repeat(1501) }).ok).toBe(false);
+  });
+});
+
+describe("external status board", () => {
+  const view = buildOctoView([
+    row({}),
+    row({ id: "w1:Sell-With", motion: "Sell-With", statuses: ["Interested"], stage: "Interested" }),
+    row({ id: "w5:Sell-In", workstreamId: "w5", name: "Acme x CSG", statuses: ["Interested"], stage: "Interested" }),
+    row({ id: "w6:Sell-With", workstreamId: "w6", company: "Beta", name: "Beta x ISG", motion: "Sell-With", statuses: ["Interested"], stage: "Interested" }),
+  ], { companies: ["acme", "beta"], showNotes: false });
+
+  it("puts each company under every status it has work in, with its motions and workstream count", () => {
+    const board = externalStageBoard(view);
+    expect(board.map((c) => c.stage)).toEqual(["Interested", "Working to Engage", "Engaged / Stalled", "Engaged / Progressing", "Existing"]);
+    expect(board[0]).toEqual({ stage: "Interested", workstreams: 3, companies: [
+      { company: "Acme", motions: ["Sell-In", "Sell-With"], workstreams: 2 },
+      { company: "Beta", motions: ["Sell-With"], workstreams: 1 },
+    ] });
+    expect(board[3]!.companies).toEqual([{ company: "Acme", motions: ["Sell-In"], workstreams: 1 }]);
+    expect(board[1]!.companies).toEqual([]);
+  });
+
+  it("narrows the list to a clicked status or company", () => {
+    const progressing = filterExternalCompanies(view, { stage: "Engaged / Progressing", company: null });
+    expect(progressing.map((c) => [c.company, c.workstreams.map((w) => w.name)])).toEqual([["Acme", ["Acme x ISG"]]]);
+    expect(filterExternalCompanies(view, { stage: null, company: "Beta" }).map((c) => c.company)).toEqual(["Beta"]);
+    expect(filterExternalCompanies(view, { stage: null, company: null })).toHaveLength(2);
   });
 });
 
