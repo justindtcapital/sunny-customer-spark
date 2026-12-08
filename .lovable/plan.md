@@ -37,7 +37,8 @@ His status changes save to the same OCTO status your team sees on the PortCo pro
 ## Private links
 
 - Each dashboard gets its own long random link (for example `/d/k7Qm2xVb9RtLz4HsWp3Ny8`), not a readable name, so links cannot be guessed and one link says nothing about another.
-- The sign-in page and the dashboard carry no Venture Pulse name, logo, menu or links. Before sign-in the page shows only a neutral title and the email box, not the dashboard's name or contents. Search engines are told not to list it.
+- The sign-in page and the dashboard are branded **DTC Venture Pulse** with the DTC box logo already used in the app, and have no menu or links into the app. Before sign-in the page shows only that branding and the email box, not the dashboard's name or contents. Search engines are told not to list it.
+- The word "Dell" appears nowhere in the page's own wording: the sign-in asks for a "work email", and headings read Sell-In status, Sell-With status, Stakeholders, OCTO status and OCTO notes. Status values that contain the word (such as Engaged / Progressing) are unaffected, and notes your team wrote are shown as written, so a note that mentions Dell would still show it.
 - Hiding is not the protection: every other page and every data request is refused for anyone who is not on your team, so knowing the main address gets a viewer nowhere.
 - The link will still begin with crm.dt-capital.net, because that is where the app lives. If you want a different-looking address (for example a separate dt-capital.net subdomain used only for external dashboards), that can be connected afterwards; it is not part of this plan.
 
@@ -75,7 +76,7 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 
 ## Technical details
 
-- Routes: `src/routes/d.$token.tsx` rendered outside the app shell, with its own neutral `head()` (generic title, `robots: noindex`). `AuthGate` in `__root.tsx` returns a bare `<Outlet />` for `/d/*` (like `/auth`), and for any other path first checks the signed-in email with `allowedTeamEmail`; a non-team session renders a no-access screen. First build step verifies how `useAuth().email` treats non-team sessions today and adjusts.
+- Routes: `src/routes/d.$token.tsx` rendered outside the app shell, with its own `head()` ("DTC Venture Pulse" title, `robots: noindex`), `src/assets/dtc-logo.jpg` in the header, and a test that the page's label constants contain no "Dell". `AuthGate` in `__root.tsx` returns a bare `<Outlet />` for `/d/*` (like `/auth`), and for any other path first checks the signed-in email with `allowedTeamEmail`; a non-team session renders a no-access screen. First build step verifies how `useAuth().email` treats non-team sessions today and adjusts.
 - Tables (Lovable Cloud, with grants and RLS in the same migration):
   - `external_dashboards` (token unique, 22+ random URL-safe characters generated server-side, title, audience, kind, config jsonb for selected company URIDs/keys, editable_fields text[], active, created_by, timestamps)
   - `external_dashboard_viewers` (dashboard_id, email lowercase, added_by; unique per dashboard+email; trigger rejects non-dell.com addresses)
