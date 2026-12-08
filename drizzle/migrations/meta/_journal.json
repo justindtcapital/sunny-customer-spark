@@ -134,6 +134,13 @@
       "when": 1796392964080,
       "tag": "0018_add_added_companies_to_dell_investment_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796697975688,
+      "tag": "0019_external_dashboards",
+      "breakpoints": true
     }
   ]
 }

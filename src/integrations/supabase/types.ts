@@ -285,6 +285,130 @@ export type Database = {
         }
         Relationships: []
       }
+      external_dashboard_edits: {
+        Row: {
+          company: string
+          created_at: string
+          dashboard_id: string
+          field: string
+          id: string
+          new_value: string
+          old_value: string
+          viewer_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          company: string
+          created_at?: string
+          dashboard_id: string
+          field: string
+          id?: string
+          new_value?: string
+          old_value?: string
+          viewer_email: string
+        }
+        Update: {
+          company?: string
+          created_at?: string
+          dashboard_id?: string
+          field?: string
+          id?: string
+          new_value?: string
+          old_value?: string
+          viewer_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "external_dashboard_edits_dashboard_id_fkey"
+            columns: ["dashboard_id"]
+            isOneToOne: false
+            referencedRelation: "external_dashboards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      external_dashboard_viewers: {
+        Row: {
+          added_by: string
+          created_at: string
+          dashboard_id: string
+          email: string
+          id: string
+        }
+        ComputedFields: never
+        Insert: {
+          added_by?: string
+          created_at?: string
+          dashboard_id: string
+          email: string
+          id?: string
+        }
+        Update: {
+          added_by?: string
+          created_at?: string
+          dashboard_id?: string
+          email?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "external_dashboard_viewers_dashboard_id_fkey"
+            columns: ["dashboard_id"]
+            isOneToOne: false
+            referencedRelation: "external_dashboards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      external_dashboards: {
+        Row: {
+          active: boolean
+          audience: string
+          companies: string[]
+          created_at: string
+          created_by: string
+          editable_fields: string[]
+          id: string
+          kind: string
+          show_notes: boolean
+          title: string
+          token: string
+          updated_at: string
+          updated_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          audience?: string
+          companies?: string[]
+          created_at?: string
+          created_by?: string
+          editable_fields?: string[]
+          id?: string
+          kind?: string
+          show_notes?: boolean
+          title: string
+          token?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Update: {
+          active?: boolean
+          audience?: string
+          companies?: string[]
+          created_at?: string
+          created_by?: string
+          editable_fields?: string[]
+          id?: string
+          kind?: string
+          show_notes?: boolean
+          title?: string
+          token?: string
+          updated_at?: string
+          updated_by?: string
+        }
+        Relationships: []
+      }
       morning_briefs: {
         Row: {
           brief: NonNullable<Json>

@@ -17,6 +17,7 @@ import { MonthlyEventBars, BroadLegend, plannerDashboardQuery } from "@/componen
 import { monthlyByBroad } from "@/lib/events-dashboard";
 import { Card, CardContent } from "@/components/ui/card";
 import { DellFunnel, useDellLeverage } from "@/components/dashboards/DellLeverageDashboard";
+import { ExternalDashboardsSection } from "@/components/external/ExternalDashboardsSection";
 
 export const Route = createFileRoute("/dashboards/")({
   head: () => ({
@@ -117,6 +118,7 @@ function DashboardsHub() {
           </div> : <Unavailable text={!dell.data && !dell.isError ? "Loading…" : "Dell workstream data unavailable"} />}
         </Tile>
       </div>
+      <ExternalDashboardsSection />
     </div>
   );
 }

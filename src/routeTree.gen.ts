@@ -24,6 +24,7 @@ import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as TargetingRouteImport } from './routes/targeting'
 import { Route as VicRouteImport } from './routes/vic'
 import { Route as ApiVicRouteImport } from './routes/api/vic'
+import { Route as DTokenRouteImport } from './routes/d.$token'
 import { Route as DashboardsIndexRouteImport } from './routes/dashboards.index'
 import { Route as DashboardsDellRouteImport } from './routes/dashboards.dell'
 import { Route as DashboardsEventsRouteImport } from './routes/dashboards.events'
@@ -117,6 +118,11 @@ const VicRoute = VicRouteImport.update({
 const ApiVicRoute = ApiVicRouteImport.update({
   id: '/api/vic',
   path: '/api/vic',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DTokenRoute = DTokenRouteImport.update({
+  id: '/d/$token',
+  path: '/d/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DashboardsIndexRoute = DashboardsIndexRouteImport.update({
@@ -238,6 +244,7 @@ export interface FileRoutesByFullPath {
   '/targeting': typeof TargetingRoute
   '/vic': typeof VicRouteWithChildren
   '/api/vic': typeof ApiVicRoute
+  '/d/$token': typeof DTokenRoute
   '/dashboards/dell': typeof DashboardsDellRoute
   '/dashboards/events': typeof DashboardsEventsRoute
   '/dashboards/network': typeof DashboardsNetworkRoute
@@ -273,6 +280,7 @@ export interface FileRoutesByTo {
   '/signals': typeof SignalsRoute
   '/targeting': typeof TargetingRoute
   '/api/vic': typeof ApiVicRoute
+  '/d/$token': typeof DTokenRoute
   '/dashboards/dell': typeof DashboardsDellRoute
   '/dashboards/events': typeof DashboardsEventsRoute
   '/dashboards/network': typeof DashboardsNetworkRoute
@@ -310,6 +318,7 @@ export interface FileRoutesById {
   '/targeting': typeof TargetingRoute
   '/vic': typeof VicRouteWithChildren
   '/api/vic': typeof ApiVicRoute
+  '/d/$token': typeof DTokenRoute
   '/dashboards/dell': typeof DashboardsDellRoute
   '/dashboards/events': typeof DashboardsEventsRoute
   '/dashboards/network': typeof DashboardsNetworkRoute
@@ -348,6 +357,7 @@ export interface FileRouteTypes {
     | '/targeting'
     | '/vic'
     | '/api/vic'
+    | '/d/$token'
     | '/dashboards/dell'
     | '/dashboards/events'
     | '/dashboards/network'
@@ -383,6 +393,7 @@ export interface FileRouteTypes {
     | '/signals'
     | '/targeting'
     | '/api/vic'
+    | '/d/$token'
     | '/dashboards/dell'
     | '/dashboards/events'
     | '/dashboards/network'
@@ -419,6 +430,7 @@ export interface FileRouteTypes {
     | '/targeting'
     | '/vic'
     | '/api/vic'
+    | '/d/$token'
     | '/dashboards/dell'
     | '/dashboards/events'
     | '/dashboards/network'
@@ -456,6 +468,7 @@ export interface RootRouteChildren {
   TargetingRoute: typeof TargetingRoute
   VicRoute: typeof VicRouteWithChildren
   ApiVicRoute: typeof ApiVicRoute
+  DTokenRoute: typeof DTokenRoute
   DashboardsDellRoute: typeof DashboardsDellRoute
   DashboardsEventsRoute: typeof DashboardsEventsRoute
   DashboardsNetworkRoute: typeof DashboardsNetworkRoute
@@ -580,6 +593,13 @@ declare module '@tanstack/react-router' {
       path: '/api/vic'
       fullPath: '/api/vic'
       preLoaderRoute: typeof ApiVicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/d/$token': {
+      id: '/d/$token'
+      path: '/d/$token'
+      fullPath: '/d/$token'
+      preLoaderRoute: typeof DTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboards/': {
@@ -746,6 +766,7 @@ const rootRouteChildren: RootRouteChildren = {
   TargetingRoute: TargetingRoute,
   VicRoute: VicRouteWithChildren,
   ApiVicRoute: ApiVicRoute,
+  DTokenRoute: DTokenRoute,
   DashboardsDellRoute: DashboardsDellRoute,
   DashboardsEventsRoute: DashboardsEventsRoute,
   DashboardsNetworkRoute: DashboardsNetworkRoute,

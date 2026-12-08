@@ -11,6 +11,7 @@ import { FilterOptionsProvider } from "@/lib/filter-options-context";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { teamProfile } from "@/lib/user-ownership";
 import { LoginScreen } from "@/components/login-screen";
+import { ExternalReturn } from "@/components/external/ExternalReturn";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { VicButton } from "@/components/vic/VicPanel";
@@ -115,11 +116,12 @@ function RootComponent() {
 function AuthGate() {
   const { email, ready } = useAuth();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  if (pathname === "/auth") return <Outlet />;
+  // External dashboards (/d/<private link>) stand alone: their own sign-in, no app shell or links.
+  if (pathname === "/auth" || pathname.startsWith("/d/")) return <Outlet />;
 
   // Avoid flashing the login screen before the stored session is read.
   if (!ready) return null;
-  if (!email) return <LoginScreen />;
+  if (!email) return <><ExternalReturn /><LoginScreen /></>;
 
   return (
     <FilterOptionsProvider>

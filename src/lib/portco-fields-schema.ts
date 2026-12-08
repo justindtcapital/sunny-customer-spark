@@ -7,7 +7,7 @@ import { LEAD_INVESTORS } from "./portco-import";
 import { teamMemberFor, CORE_TEAM } from "./user-ownership";
 import { SWD_STATUS_FIELD, SWD_STATUS_OPTIONS } from "./sell-with-dell-status";
 import { SELL_IN_FIELD, SELL_IN_OPTIONS } from "./sell-in-status";
-import { OCTO_FIELD, OCTO_OPTIONS } from "./dell-octo";
+import { OCTO_FIELD, OCTO_NOTES_FIELD, OCTO_OPTIONS } from "./dell-octo";
 import { INVESTMENT_PHASES, INVESTMENT_DATE_FIELDS, investmentDate } from "./portco-investment";
 
 export type PortcoFieldType = "enum" | "multi_enum" | "number" | "date" | "text";
@@ -29,7 +29,9 @@ export const PROFILE_FIELD_DEFS: readonly PortcoFieldDef[] = [
   { name: SWD_STATUS_FIELD, type: "multi_enum", options: SWD_STATUS_OPTIONS },
   // The company holds every Sell-In stage its workstreams are at (each workstream has one).
   { name: SELL_IN_FIELD, type: "multi_enum", options: SELL_IN_OPTIONS },
-  { name: OCTO_FIELD, type: "multi_enum", options: OCTO_OPTIONS },
+  // One OCTO choice per company; retired values stay readable in the cell until remapped.
+  { name: OCTO_FIELD, type: "enum", options: OCTO_OPTIONS },
+  { name: OCTO_NOTES_FIELD, type: "text" },
   { name: "Dell Channel Aligned", type: "multi_enum", options: ["Dell OEM", "Dell CSS", "Dell ETC", "Dell Services", "Dell DP3", "Dell GTO"] },
   { name: "Last Pitch Reviewed", type: "date" },
   { name: "Sales Momentum", type: "text" },
