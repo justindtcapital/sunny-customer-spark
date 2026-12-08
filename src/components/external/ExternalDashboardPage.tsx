@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Pencil, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Pencil, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -180,6 +180,7 @@ function WorkstreamTable({ companies, view, selected, onCompany, save }: { compa
 
 function Dashboard({ view, save }: { view: View; save: Save }) {
   const [filter, setFilter] = useState<{ stage: DellStage | null; company: string | null }>({ stage: null, company: null });
+  const [boardOpen, setBoardOpen] = useState(true);
   const board = useMemo(() => externalStageBoard(view.companies), [view.companies]);
   const websites = useMemo(() => Object.fromEntries(view.companies.map((c) => [c.company, c.website])), [view.companies]);
   const shown = useMemo(() => filterExternalCompanies(view.companies, filter), [view.companies, filter]);
@@ -187,12 +188,15 @@ function Dashboard({ view, save }: { view: View; save: Save }) {
   const active = filter.stage || filter.company;
   return <div className="space-y-5">
     <Card className="border-border"><CardContent className="p-4">
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <h2 className="font-display text-base font-semibold text-foreground">{L.boardTitle}</h2>
         {DELL_MOTIONS.map((m) => <span key={m} className="inline-flex items-center gap-1.5 text-xs text-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ background: MOTION_COLOR[m] }} />{m}</span>)}
         <span className="text-xs text-muted-foreground">{L.boardHelp}</span>
+        <Button variant="ghost" size="sm" className="ml-auto h-8 gap-1.5 text-xs" aria-expanded={boardOpen} aria-controls="external-status-board" onClick={() => setBoardOpen((o) => !o)}>
+          {boardOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}{boardOpen ? "Hide" : "Show"}
+        </Button>
       </div>
-      <div className="overflow-x-auto pb-1">
+      <div id="external-status-board" hidden={!boardOpen} className="mt-3 overflow-x-auto pb-1">
         <StatusBoard board={board} websites={websites} stage={filter.company ? null : filter.stage} company={filter.company}
           onStage={(s) => setFilter((f) => ({ company: null, stage: f.stage === s && !f.company ? null : s }))}
           onCompany={(c) => setFilter((f) => ({ stage: null, company: f.company === c ? null : c }))} />
