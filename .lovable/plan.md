@@ -11,7 +11,7 @@
 ## How a viewer gets in
 
 1. The viewer opens the link and sees a plain sign-in page asking for their dell.com email.
-2. If the address is on that dashboard's list, a one-time code is emailed to it. Typing the code opens the dashboard. An address that is not on the list gets nothing and sees a neutral "check your email" message, so the page does not reveal who is on the list.
+2. If the address is on that dashboard's list, a sign-in link is emailed to it. Clicking the link opens the dashboard. (Correction to my earlier note: a typed code needs emails sent from your own domain, which is not set up; the link gives the same proof of ownership and can be switched to a code later.) An address that is not on the list gets nothing and sees a neutral "check your email" message, so the page does not reveal who is on the list.
 3. They stay signed in on that device and can sign out.
 4. Your team can open every external dashboard with the normal team sign-in, to preview what the viewer sees.
 5. If an external viewer tries any other Venture Pulse address, they see a "no access" page instead of the app.
@@ -26,7 +26,8 @@ Shown, read-only:
 - Dell-facing notes for each workstream, the same wording shown on Dell Leverage (asks are left out)
 
 Editable by Dan:
-- **OCTO status** per company, as a dropdown. The choices will be Dan's updated list once you paste it; until then the current four stay (Evaluating, Proof of life, Internal use - AI-4, ISV ecosystem). When the new list arrives I will show you how each company's current status maps to it before anything is changed.
+- **OCTO status** per company, as a one-choice dropdown using Dan's list from your screenshot, in this order: New (logged), New (tracking), Exploratory (questionnaire), Exploratory (defining fit), Exploratory (investment), Exploratory (negotiation), Active (recommended), Active (solution), Active (GTM), Active (DTC), Active (AI for), Active (other), Passed (no fit), Passed (check back). The screenshot is two cropped pieces, so tell me if any choice sits between Active (DTC) and Active (AI for).
+- The new list replaces the current four choices everywhere (PortCo profile, Dell Leverage filter and pills). Companies tagged today keep showing their old value until you confirm a mapping; I will list them with a suggested new value for your yes or no, and change nothing before that.
 - **OCTO notes** per company: an open text box where he summarizes status, actions or the current state of his reviews. Saved only when he clicks Save.
 
 Never sent to his page: DTC status, priorities, owners, internal notes, asks, investment figures, contact details of stakeholders, and any company you did not select.
@@ -57,9 +58,9 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 ## Build order
 
 1. Storage for dashboards, allowed viewers and viewer edits.
-2. Viewer sign-in with emailed code, and the rule that keeps viewers out of the rest of the app.
+2. Viewer sign-in with emailed link, and the rule that keeps viewers out of the rest of the app.
 3. Server-side read for the OCTO dashboard that sends only the approved fields.
-4. Server-side save for OCTO status, limited to the listed viewer, the selected companies and the four allowed values.
+4. Server-side save for OCTO status, limited to the listed viewer, the selected companies and the allowed choices.
 5. The standalone viewer page (desktop and phone).
 6. External dashboards section and Manage panel on the Dashboards page.
 7. Create the "Dell OCTO - Dan Mitchell" dashboard, empty of companies and viewers until you choose them in Manage.
@@ -67,9 +68,9 @@ New kinds of external dashboards are built on request, one purposeful layout at 
 
 ## Risks
 
-- Dell's mail filters may delay or quarantine the code email, which comes from Lovable's default sender. If that happens, the fix is sending from your own domain (dt-capital.net), which needs a one-time email domain setup.
+- Dell's mail filters may delay, quarantine or pre-open the sign-in email, which comes from Lovable's default sender. If that happens, the fix is sending from your own domain (dt-capital.net), which needs a one-time email domain setup.
 - Outside viewers can only reach the sign-in page if the published site is open to the public; I will check that setting during the build.
-- Replacing the OCTO status choices affects the PortCo profile and Dell Leverage too, and the companies already tagged need a mapping to the new choices; nothing is remapped without your confirmation.
+- Some companies carry two OCTO statuses today; the new list allows one, so those need your pick during the mapping.
 - OCTO status edits by Dan and by your team go to the same field. A save is refused with a "refresh and try again" message if someone else changed that company's OCTO status in between, rather than overwriting.
 
 ## Technical details
@@ -81,10 +82,10 @@ New kinds of external dashboards are built on request, one purposeful layout at 
   - `external_dashboard_edits` (dashboard_id, viewer_email, company_key, field, old_value, new_value, created_at)
   - Policies: team members (`is_team_member()`) read/write the first two and read the third. Viewers get no direct table access; all viewer reads and writes go through server functions.
 - Access: new `requireExternalViewer` middleware on top of `requireSupabaseAuth`: confirmed email, and either a team email or an `@dell.com` address present in that dashboard's viewer list, with the dashboard active. Checked on every read and save, never only in the page.
-- Sign-in: `requestExternalCodeFn(token, email)` checks the viewer list server-side and only then triggers the email one-time code (`signInWithOtp`, `shouldCreateUser: true`); always returns the same neutral response. The page verifies with `verifyOtp`. First step confirms the default auth email carries the 6-digit code; if it only carries a link, the link returns to the same `/d/$token` page.
+- Sign-in: `requestExternalLinkFn(token, email)` checks the viewer list server-side and only then sends the built-in magic link (`signInWithOtp`, `shouldCreateUser: true`, `emailRedirectTo` the same `/d/$token` page); always returns the same neutral response. Built-in auth emails carry a link, not a code; a typed code would need custom auth emails on a verified sender domain.
 - Read: `fetchExternalDashboardFn(token)` reuses `readWorkstreams`, `readProfiles`, `buildContacts`, `dellRowsFrom`, then maps through a new pure whitelist helper `src/lib/external-dashboard.ts` (company, logo domain, workstream name, motion, statuses, stakeholder name/title, octoStatuses, and engagementNotes passed through sanitizeDellNote when the dashboard's config enables notes, as this one does). Unit tests assert that dtcStatus, asks, internal notes, owners and unselected companies never appear.
 - Save: `saveExternalFieldFn(token, company, field, values)` validates field against the dashboard's `editable_fields` and a code whitelist (only `OCTO_FIELD` and the OCTO notes field for this kind), company against the dashboard's selection, values against `OCTO_OPTIONS`; then calls the existing `saveProfileFields` with a fresh read and conflict check, `by` set to the viewer's email, and writes an `external_dashboard_edits` row. Tests cover: unlisted viewer refused, unselected company refused, other field refused, invalid value refused.
-- OCTO notes: new `Dell OCTO Notes` text field in `portco-fields-schema` (PortCo Profiles sheet column), added to the code whitelist of viewer-editable fields for this dashboard kind, length-capped and stored as plain text. OCTO options stay in `src/lib/dell-octo.ts`; the new list replaces `OCTO_OPTIONS` there, with legacy values kept readable until remapped.
+- OCTO notes: new `Dell OCTO Notes` text field in `portco-fields-schema` (PortCo Profiles sheet column), added to the code whitelist of viewer-editable fields for this dashboard kind, length-capped and stored as plain text. `OCTO_OPTIONS` in `src/lib/dell-octo.ts` becomes the 14 new values and the field becomes single-choice; legacy values stay readable (shown as-is, not selectable) until the confirmed remap is applied as a backed-up, logged write.
 - Team UI: the viewer page shows the title pencil only when the session passes `allowedTeamEmail`; title and viewer changes go through team server functions.
 - Team hub UI: `ExternalDashboardsSection` on `dashboards.index.tsx` and a Manage sheet, using team server functions under `requireTeamAuth`.
 - Memory and rules: update the Simple login memory to note that external dashboard viewers use an emailed code on their own page while team sign-in stays Google and password; add an AGENTS.md rule that external dashboards read only through whitelist helpers and viewer-scoped server functions.
