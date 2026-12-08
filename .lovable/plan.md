@@ -23,13 +23,12 @@ Shown, read-only:
 - Each Dell workstream: name, Sell-In or Sell-With (purple and orange dots as on Dell Leverage)
 - Dell status for each workstream (Sell-In Status / Sell With Dell Status)
 - Dell stakeholders, by name and title only
+- Dell-facing notes for each workstream, the same wording shown on Dell Leverage (asks are left out)
 
 Editable by Dan:
 - **OCTO status** per company: Evaluating, Proof of life, Internal use - AI-4, ISV ecosystem. It allows more than one choice, as today, because some companies already carry two.
 
-Never sent to his page: DTC status, priorities, owners, internal notes, investment figures, contact details of stakeholders, and any company you did not select.
-
-Dell-facing notes and asks: included or left out according to your answer to the open question; left out unless you say otherwise.
+Never sent to his page: DTC status, priorities, owners, internal notes, asks, investment figures, contact details of stakeholders, and any company you did not select.
 
 His changes save to the same OCTO status your team sees on the PortCo profile and Dell Leverage, and each change is recorded with his name and the time in the existing change history. Completed and No Success workstreams are hidden, as on Dell Leverage.
 
@@ -70,7 +69,7 @@ New kinds of external dashboards are built on request, one purposeful layout at 
   - Policies: team members (`is_team_member()`) read/write the first two and read the third. Viewers get no direct table access; all viewer reads and writes go through server functions.
 - Access: new `requireExternalViewer` middleware on top of `requireSupabaseAuth`: confirmed email, and either a team email or an `@dell.com` address present in that dashboard's viewer list, with the dashboard active. Checked on every read and save, never only in the page.
 - Sign-in: `requestExternalCodeFn(slug, email)` checks the viewer list server-side and only then triggers the email one-time code (`signInWithOtp`, `shouldCreateUser: true`); always returns the same neutral response. The page verifies with `verifyOtp`. First step confirms the default auth email carries the 6-digit code; if it only carries a link, the link returns to the same `/external/$slug` page.
-- Read: `fetchExternalDashboardFn(slug)` reuses `readWorkstreams`, `readProfiles`, `buildContacts`, `dellRowsFrom`, then maps through a new pure whitelist helper `src/lib/external-dashboard.ts` (company, logo domain, workstream name, motion, statuses, stakeholder name/title, octoStatuses; notes/asks only if enabled in config). Unit tests assert that dtcStatus, engagement notes (when disabled), owners and unselected companies never appear.
+- Read: `fetchExternalDashboardFn(slug)` reuses `readWorkstreams`, `readProfiles`, `buildContacts`, `dellRowsFrom`, then maps through a new pure whitelist helper `src/lib/external-dashboard.ts` (company, logo domain, workstream name, motion, statuses, stakeholder name/title, octoStatuses, and engagementNotes passed through sanitizeDellNote when the dashboard's config enables notes, as this one does). Unit tests assert that dtcStatus, asks, internal notes, owners and unselected companies never appear.
 - Save: `saveExternalFieldFn(slug, company, field, values)` validates field against the dashboard's `editable_fields` and a code whitelist (only `OCTO_FIELD` for this kind), company against the dashboard's selection, values against `OCTO_OPTIONS`; then calls the existing `saveProfileFields` with a fresh read and conflict check, `by` set to the viewer's email, and writes an `external_dashboard_edits` row. Tests cover: unlisted viewer refused, unselected company refused, other field refused, invalid value refused.
 - Team UI: `ExternalDashboardsSection` on `dashboards.index.tsx` and a Manage sheet, using team server functions under `requireTeamAuth`.
 - Memory and rules: update the Simple login memory to note that external dashboard viewers use an emailed code on their own page while team sign-in stays Google and password; add an AGENTS.md rule that external dashboards read only through whitelist helpers and viewer-scoped server functions.
