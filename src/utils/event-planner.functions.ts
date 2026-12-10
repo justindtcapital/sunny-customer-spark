@@ -8,19 +8,24 @@ export const fetchPlannerFn = createServerFn({ method: "GET" }).handler(async ()
   const { canonicalEventPortcos } = await import("@/lib/event-portcos");
   const { effectiveCategory, plannerCategories } = await import("@/lib/event-planner");
   try {
-    const [raw, attendees, historyLinks, officialPortcos, partnerCategories] = await Promise.all([
+    const [raw, attendees, historyLinks, officialPortcos, partnerCategories, exitedPortcos] = await Promise.all([
       readPlannerEvents(), readAttendees(), activeHistoryLinks().catch(() => [] as HistoryLink[]),
       officialPortcoNames().catch(() => [] as string[]),
       readPlannerPartners().catch(() => [] as PlannerPartnerCategory[]),
+      // Exit status lives in PortCo Profiles; the Events dashboard measures coverage against active companies only.
+      (async () => {
+        const [{ loadSignalPortfolio }, { isExitedSignalCompany }] = await Promise.all([import("./signal-company.server"), import("@/lib/signal-company")]);
+        return (await loadSignalPortfolio()).filter(isExitedSignalCompany).map((c) => c.name.trim()).filter(Boolean);
+      })().catch(() => [] as string[]),
     ]);
     // Show official PortCo spellings even for rows edited directly in the spreadsheet.
     // The primary partner owns partner-row categories (retired fixed partner categories read as Other).
     const cats = plannerCategories(partnerCategories);
     const events = raw.map((e) => ({ ...e, ...effectiveCategory(e, cats), portcos: canonicalEventPortcos(e.portcos, officialPortcos).portcos }));
-    return { events, attendees, historyLinks, officialPortcos: [...officialPortcos].sort((x, y) => x.localeCompare(y)), partnerCategories, error: "" };
+    return { events, attendees, historyLinks, officialPortcos: [...officialPortcos].sort((x, y) => x.localeCompare(y)), partnerCategories, exitedPortcos, error: "" };
   } catch (e) {
     console.error("[event-planner] read failed", e);
-    return { events: [] as PlannerEvent[], attendees: [] as PlannerAttendee[], historyLinks: [] as HistoryLink[], officialPortcos: [] as string[], partnerCategories: [] as PlannerPartnerCategory[], error: (e as Error).message };
+    return { events: [] as PlannerEvent[], attendees: [] as PlannerAttendee[], historyLinks: [] as HistoryLink[], officialPortcos: [] as string[], partnerCategories: [] as PlannerPartnerCategory[], exitedPortcos: [] as string[], error: (e as Error).message };
   }
 });
 

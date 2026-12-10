@@ -428,3 +428,9 @@ export function portcosWithoutEvents(events: PlannerEvent[], officialPortcos: st
   const named = new Set(events.flatMap((e) => (e.portcos ?? []).map((p) => p.trim().toLowerCase())));
   return officialPortcos.filter((p) => p.trim() && !named.has(p.trim().toLowerCase())).sort((a, b) => a.localeCompare(b));
 }
+
+/** The PortCo list coverage is measured against: official names minus exited companies. */
+export function activePortcos(officialPortcos: string[], exitedPortcos: string[]): string[] {
+  const exited = new Set(exitedPortcos.map((p) => p.trim().toLowerCase()));
+  return officialPortcos.filter((p) => !exited.has(p.trim().toLowerCase()));
+}

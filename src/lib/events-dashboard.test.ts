@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audienceBreakdown, dimKey, eventViewOf, eventViewRelevant, followUpSummary, portcosWithoutEvents, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { activePortcos, audienceBreakdown, dimKey, eventViewOf, eventViewRelevant, followUpSummary, portcosWithoutEvents, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -160,5 +160,12 @@ describe("tile views", () => {
     expect(a.repeat).toEqual([{ label: "Ann", value: 2 }]);
     expect(a.perKind).toEqual([{ label: "Network", value: 2 }]);
     expect(a.people).toBe(1);
+  });
+
+  it("measures coverage against active companies only", () => {
+    const active = activePortcos(["VAST Data", "MavenAGI", "Gone Co"], ["gone co "]);
+    expect(active).toEqual(["VAST Data", "MavenAGI"]);
+    const m = eventKeyMetrics(list, [], today, active);
+    expect(m.coverage).toMatchObject({ covered: 1, total: 2, rate: 0.5 });
   });
 });

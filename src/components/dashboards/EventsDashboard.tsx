@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { VicChartBuilder } from "@/components/dashboards/VicCharts";
 import {
-  eventChartRecords, eventKeyMetrics, attendeeIndex, audienceBreakdown, countBy, dimKey, eventCity, eventMonthKey, eventType,
+  activePortcos, eventChartRecords, eventKeyMetrics, attendeeIndex, audienceBreakdown, countBy, dimKey, eventCity, eventMonthKey, eventType,
   eventViewRelevant, eventWindows, followUpSummary, hasPartner, portcosWithoutEvents, sumBy, type EventView,
 } from "@/lib/events-dashboard";
 import type { PlannerEvent } from "@/lib/event-planner";
@@ -209,7 +209,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
   const [statuses, setStatuses] = useState<string[]>([...DASHBOARD_STATUSES]);
   const toggleStatus = (st: string) => setStatuses((cur) => (cur.includes(st) ? cur.filter((x) => x !== st) : [...cur, st]));
   const attendees = data?.attendees ?? [];
-  const official = data?.officialPortcos ?? [];
+  const official = useMemo(() => activePortcos(data?.officialPortcos ?? [], data?.exitedPortcos ?? []), [data?.officialPortcos, data?.exitedPortcos]);
   const inCategory = useMemo(() => (data?.events ?? []).filter((event) => !category || broadCategory(event) === category), [data?.events, category]);
   const statusEvents = useMemo(() => (data?.events ?? []).filter((event) => statuses.includes(dtcStatusOf(event, today))), [data?.events, statuses, today]);
   const events = useMemo(() => statusEvents.filter((event) => !category || broadCategory(event) === category), [statusEvents, category]);
@@ -268,7 +268,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       const named = both.filter((e) => (e.portcos ?? []).some((p) => officialSet.has(p.trim().toLowerCase())));
       return [
         { kind: "bars", id: "portco", title: "Events per PortCo", bars: countBy(both, (e) => (e.portcos ?? []).filter((p) => officialSet.has(p.trim().toLowerCase()))) },
-        { kind: "list", id: "portco-none", title: "PortCos with no events", rows: portcosWithoutEvents(both, official).map((p) => ({ id: p, primary: p })), empty: "Every PortCo is on at least one event." },
+        { kind: "list", id: "portco-none", title: "Active PortCos with no events", rows: portcosWithoutEvents(both, official).map((p) => ({ id: p, primary: p })), empty: "Every active PortCo is on at least one event." },
         { kind: "bars", id: "portco-domain", title: "PortCo events per domain", bars: countBy(named, (e) => e.sectors ?? []) },
         { kind: "bars", id: "portco-category", title: "PortCo events per category", bars: tallyBroad(named), colorFor: broadColor },
         { kind: "bars", id: "portco-per-event", title: "PortCos per event", bars: named.map((e) => ({ label: e.name, value: e.portcos.length })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) },
@@ -315,7 +315,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
   const tiles: { view: EventView; value: string | number; hint: string }[] = [
     { view: "completed", value: wait(metrics.past.completed), hint: categoryLine },
     { view: "partners", value: wait(partnerAll.length), hint: `events with ${partnerNames.size} partner${partnerNames.size === 1 ? "" : "s"} · ${windows.past.filter(hasPartner).length} done, ${windows.ahead.filter(hasPartner).length} ahead` },
-    { view: "portcos", value: wait(pct(metrics.coverage.rate)), hint: `${metrics.coverage.covered} of ${metrics.coverage.total} PortCos on an event` },
+    { view: "portcos", value: wait(pct(metrics.coverage.rate)), hint: `${metrics.coverage.covered} of ${metrics.coverage.total} active PortCos on an event` },
     { view: "attendees", value: wait(metrics.past.attendees.toLocaleString()), hint: avg },
     { view: "planning", value: wait(metrics.planning.total), hint: `${metrics.planning.confirmed} confirmed · ${metrics.planning.considering} considering · ${metrics.planning.potential} potential` },
     { view: "followup", value: followUps.isError ? "—" : followUps.isLoading || isLoading ? "…" : pct(follow.rate),
