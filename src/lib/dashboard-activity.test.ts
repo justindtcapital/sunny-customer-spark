@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDetails, computeScopeActivity } from "./dashboard-activity";
+import { activityDetails, computeScopeActivity, seriesCount, seriesWindow, sortActivityDetails } from "./dashboard-activity";
 import type { Contact } from "./types";
 
 const contact = (over: Partial<Contact>): Contact =>
@@ -20,11 +20,43 @@ describe("records behind the activity bars", () => {
     ],
     { acme: [{ id: "e", date: "2026-10-20", name: "Summit", type: "conference" }] },
     now,
+    {
+      workstreams: [
+        { companyKey: "acme", name: "Storage pilot", segment: "BD", status: "Working", priority: "Medium", owner: "Julia Beech", lastActivity: "2026-11-15" },
+        { companyKey: "acme", name: "Old motion", segment: "GTM", status: "Stalled", priority: "High", owner: "Chris Falloon", lastActivity: "2026-11-03" },
+        { companyKey: "acme", name: "Never touched", segment: "GTM", status: "Not set", priority: "", owner: "", lastActivity: "" },
+        { companyKey: "other", name: "Out of view", segment: "BD", status: "Working", priority: "High", owner: "", lastActivity: "2026-11-15" },
+      ],
+      touches: [
+        { track: "GTM", companyKey: "acme", name: "Pitch review", date: "2026-11-20", owner: "Shane Earley" },
+        { track: "BD", companyKey: "acme", name: "Buyer call", date: "2026-11-21" },
+        { track: "BD", companyKey: "acme", name: "Undated" },
+        { track: "BD", companyKey: "other", name: "Out of view", date: "2026-11-21" },
+      ],
+    },
   );
   it("lists exactly the records each bar counts", () => {
-    for (const series of ["introductions", "connections", "interactions", "events"] as const) {
-      for (const m of a.monthly) expect(activityDetails(a.details, series, m.month)).toHaveLength(m[series]);
+    for (const series of ["introductions", "events", "workstreams", "activity"] as const) {
+      for (const m of a.monthly) expect(activityDetails(a.details, series, m.month)).toHaveLength(seriesCount(m, series));
     }
+  });
+  it("counts a workstream in the month of its most recent activity", () => {
+    const nov = a.monthly.find((m) => m.month === "2026-11")!;
+    expect(nov.workstreams).toBe(2);
+    expect(a.workstreams).toEqual({ all: 3, ttm: 2, t90: 2 });
+    expect(activityDetails(a.details, "workstreams", "2026-11").map((d) => d.title)).toEqual(["Storage pilot", "Old motion"]);
+  });
+  it("stacks go-to-market and business development activity in one chart", () => {
+    const nov = a.monthly.find((m) => m.month === "2026-11")!;
+    expect([nov.gtm, nov.bd]).toEqual([1, 1]);
+    expect(seriesCount(nov, "activity")).toBe(2);
+    expect(seriesWindow(a, "activity")).toEqual({ all: 3, ttm: 2, t90: 2 });
+  });
+  it("sorts the list by priority or owner, leaving rows without one last", () => {
+    const ws = activityDetails(a.details, "workstreams", null);
+    expect(sortActivityDetails(ws, "priority").map((d) => d.title)).toEqual(["Old motion", "Storage pilot"]);
+    expect(sortActivityDetails(ws, "owner").map((d) => d.title)).toEqual(["Old motion", "Storage pilot"]);
+    expect(sortActivityDetails(activityDetails(a.details, "activity", null), "owner").map((d) => d.title)).toEqual(["Pitch review", "Buyer call"]);
   });
   it("names the person and company for an introduction, and the event for an event", () => {
     expect(activityDetails(a.details, "introductions", "2026-10")).toEqual([

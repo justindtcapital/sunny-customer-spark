@@ -16,10 +16,11 @@ import { ActivityCharts } from "@/components/dashboard/ActivityCharts";
 import { ActivityDetailPane, type ActivitySelection } from "@/components/dashboard/ActivityDetailPane";
 import { PortcoFilterNav, type FilterGroup } from "@/components/dashboard/PortcoFilterNav";
 import { PortcoKpis, WorkstreamInventory } from "@/components/dashboard/PortcoKpis";
-import { PortcoFlowColumns } from "@/components/dashboard/PortcoFlowColumns";
 import { ConnectMailboxButton } from "@/components/knowledge/ConnectMailboxButton";
 import { computeScopeActivity } from "@/lib/dashboard-activity";
 import { useWorkstreams } from "@/lib/use-workstreams";
+import { workstreamBarStatus } from "@/lib/workstream-parse";
+import { canonicalOwnerName } from "@/lib/user-ownership";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
 import { DEFAULT_EXCLUSIONS, sameFacets, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
 import { useAsanaActivities } from "@/lib/use-activities";
@@ -216,16 +217,31 @@ function DashboardPage() {
           : `${points.length} of ${allPoints.length} companies`;
 
   const scopeKeys = useMemo(() => new Set(scope.map((p) => p.key)), [scope]);
-  const activity = useMemo(
-    () => computeScopeActivity(scopeKeys, contacts, eventsByPortco),
-    [scopeKeys, contacts, eventsByPortco],
-  );
   const scopeWorkstreams = useMemo(
     () => ownedWorkstreams.filter((w) => scopeKeys.has(w.companyKey)),
     [ownedWorkstreams, scopeKeys],
   );
   const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
   const { activities: portdevActivities, loading: activitiesLoading } = useAsanaActivities();
+  const activity = useMemo(
+    () =>
+      computeScopeActivity(scopeKeys, contacts, eventsByPortco, new Date(), {
+        workstreams: scopeWorkstreams.map((w) => ({
+          companyKey: w.companyKey,
+          name: w.name || w.rawName,
+          segment: w.segment,
+          status: workstreamBarStatus(w),
+          priority: w.workstreamPriority,
+          owner: canonicalOwnerName(w.owner) || w.owner,
+          lastActivity: w.lastActivity,
+        })),
+        touches: portdevActivities.map((a) => {
+          const owner = canonicalOwnerName(a.owner || "") || a.owner;
+          return { track: a.track, companyKey: portCoKey(a.company || ""), name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
+        }),
+      }),
+    [scopeKeys, contacts, eventsByPortco, scopeWorkstreams, portdevActivities],
+  );
   const coverage = useMemo(
     () =>
       portdevCoverage(
@@ -273,7 +289,7 @@ function DashboardPage() {
             PortCo Dashboard
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Filter on the left, click a company in the chart, and the numbers on the right and the lists below follow.
+            Filter on the left, click a company in the chart, and the numbers on the right and the activity below follow.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -366,32 +382,26 @@ function DashboardPage() {
           </div>
         </div>
 
-        <div className="min-w-0 lg:col-span-2 xl:col-span-1">
-          <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} twoUp selected={activitySelection} onSelect={setActivitySelection} />
-        </div>
-        <div className="relative lg:col-span-2 xl:col-span-1">
-          <div className="xl:absolute xl:inset-x-0 xl:bottom-0 xl:top-7">
-            <ActivityDetailPane
-              activity={activity}
-              selection={activitySelection}
-              onSelect={setActivitySelection}
-              nameOf={(key) => portcoNames[key] || key}
-              websiteOf={(key) => websiteByPortco[key] || ""}
-              onOpenCompany={setDetailKey}
-            />
+        {/* Activity: the four charts stacked on the left, the numbers and records behind the clicked one on the right. */}
+        <div className="grid min-w-0 grid-cols-1 gap-5 lg:col-span-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div className="min-w-0">
+            <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} selected={activitySelection} onSelect={setActivitySelection} />
+          </div>
+          <div className="relative min-w-0">
+            <div className="xl:absolute xl:inset-x-0 xl:bottom-0 xl:top-7">
+              <ActivityDetailPane
+                activity={activity}
+                selection={activitySelection}
+                onSelect={setActivitySelection}
+                loading={activitySelection.series === "workstreams" ? workstreamsLoading : activitySelection.series === "activity" ? activitiesLoading : false}
+                nameOf={(key) => portcoNames[key] || key}
+                websiteOf={(key) => websiteByPortco[key] || ""}
+                onOpenCompany={setDetailKey}
+              />
+            </div>
           </div>
         </div>
       </div>
-
-      <PortcoFlowColumns
-        workstreams={scopeWorkstreams}
-        workstreamsLoading={workstreamsLoading}
-        keys={scopeKeys}
-        websiteOf={(key) => websiteByPortco[key] || ""}
-        scopeLabel={scopeLabel}
-        showCompany={!selected}
-        onOpenCompany={setDetailKey}
-      />
 
       <Dialog open={enlarged} onOpenChange={setEnlarged}>
         <DialogContent className="max-h-[92vh] w-[95vw] max-w-[1400px] overflow-y-auto sm:max-w-[1400px]">

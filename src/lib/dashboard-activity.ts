@@ -13,6 +13,7 @@
 import type { Contact, PortfolioEvent } from "@/lib/types";
 import { portCoKey } from "@/lib/portco-canonical";
 import { parseToIsoDate } from "@/lib/sheet-date";
+import { priorityRank } from "@/lib/action-owners";
 
 export interface Windowed {
   all: number;
@@ -29,9 +30,35 @@ export interface MonthlyPoint {
   interactions: number;
   events: number;
   connections: number;
+  /** Workstreams whose most recent activity falls in the month. */
+  workstreams: number;
+  /** Go-to-market and business development activities, stacked in one chart. */
+  gtm: number;
+  bd: number;
 }
 
-export type ActivitySeries = "introductions" | "connections" | "interactions" | "events";
+/** The four PortDev charts. "activity" is GTM and BD activity together. */
+export type ActivitySeries = "introductions" | "events" | "workstreams" | "activity";
+
+/** A workstream in view, dated by its most recent activity. */
+export interface ScopeWorkstream {
+  companyKey: string;
+  name: string;
+  segment: string;
+  status: string;
+  priority: string;
+  owner: string;
+  lastActivity: string;
+}
+
+/** A logged GTM or BD activity. */
+export interface ScopeTouch {
+  track: "BD" | "GTM";
+  companyKey: string;
+  name: string;
+  date?: string;
+  owner?: string;
+}
 
 /** One record behind a bar in the monthly charts (trailing 12 months only). */
 export interface ActivityDetail {
@@ -44,6 +71,35 @@ export interface ActivityDetail {
   sub: string;
   /** Portfolio company the record belongs to, when there is one. */
   companyKey?: string;
+  /** GTM or BD, for workstreams and activities. */
+  track?: string;
+  owner?: string;
+  /** Workstream priority. */
+  priority?: string;
+}
+
+export type ActivityDetailSort = "newest" | "owner" | "priority";
+
+/** Reorders an already newest-first list; rows without an owner or priority go last. */
+export function sortActivityDetails(items: ActivityDetail[], sort: ActivityDetailSort): ActivityDetail[] {
+  if (sort === "newest") return items;
+  const key = (d: ActivityDetail) => (sort === "owner" ? d.owner || "" : d.priority || "");
+  return [...items].sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    if (!ka || !kb) return ka === kb ? 0 : ka ? -1 : 1;
+    return sort === "owner" ? ka.localeCompare(kb) : priorityRank(ka) - priorityRank(kb);
+  });
+}
+
+/** Height of one bar. */
+export function seriesCount(point: MonthlyPoint, series: ActivitySeries): number {
+  return series === "activity" ? point.gtm + point.bd : point[series];
+}
+
+/** 90-day, 12-month and all-time totals for one chart. */
+export function seriesWindow(a: ScopeActivity, series: ActivitySeries): Windowed {
+  if (series !== "activity") return a[series];
+  return { all: a.gtm.all + a.bd.all, ttm: a.gtm.ttm + a.bd.ttm, t90: a.gtm.t90 + a.bd.t90 };
 }
 
 /** Records for one chart, optionally one month, newest first. */
@@ -58,6 +114,10 @@ export interface ScopeActivity {
   connections: Windowed;
   interactions: Windowed;
   events: Windowed;
+  /** Counted by most recent activity; "all" is every workstream in view, dated or not. */
+  workstreams: Windowed;
+  gtm: Windowed;
+  bd: Windowed;
   monthly: MonthlyPoint[];
   /** Every record counted in `monthly`, so each bar can list what is behind it. */
   details: ActivityDetail[];
@@ -109,6 +169,7 @@ export function computeScopeActivity(
   contacts: Contact[],
   eventsByPortco: Record<string, PortfolioEvent[]>,
   now: Date = new Date(),
+  portdev: { workstreams?: ScopeWorkstream[]; touches?: ScopeTouch[] } = {},
 ): ScopeActivity {
   const nowMs = now.getTime();
   const ttmFrom = nowMs - 365 * 24 * 3600 * 1000;
@@ -118,6 +179,9 @@ export function computeScopeActivity(
   const connections = emptyWindowed();
   const interactions = emptyWindowed();
   const events = emptyWindowed();
+  const workstreams = emptyWindowed();
+  const gtm = emptyWindowed();
+  const bd = emptyWindowed();
 
   // 12 rolling months, oldest first.
   const buckets = new Map<string, MonthlyPoint>();
@@ -133,17 +197,26 @@ export function computeScopeActivity(
       interactions: 0,
       events: 0,
       connections: 0,
+      workstreams: 0,
+      gtm: 0,
+      bd: 0,
     });
   }
   const details: ActivityDetail[] = [];
-  const addMonthly = (t: number | null, field: ActivitySeries, title: string, sub: string, companyKey?: string) => {
+  type Counted = "introductions" | "connections" | "interactions" | "events" | "workstreams" | "gtm" | "bd";
+  const addMonthly = (
+    t: number | null, field: Counted, title: string, sub: string, companyKey?: string,
+    extra: Pick<ActivityDetail, "track" | "owner" | "priority"> = {},
+  ) => {
     if (t === null) return;
     const b = buckets.get(monthKey(t));
     if (!b) return;
     b[field] += 1;
+    // Connections and interactions are still counted for other pages but have no chart here.
+    if (field === "connections" || field === "interactions") return;
     details.push({
-      series: field, month: b.month, date: new Date(t).toISOString().slice(0, 10),
-      title: title.trim() || "Unnamed", sub: sub.trim(), ...(companyKey ? { companyKey } : {}),
+      series: field === "gtm" || field === "bd" ? "activity" : field, month: b.month, date: new Date(t).toISOString().slice(0, 10),
+      title: title.trim() || "Unnamed", sub: sub.trim(), ...(companyKey ? { companyKey } : {}), ...extra,
     });
   };
 
@@ -211,11 +284,37 @@ export function computeScopeActivity(
     addMonthly(e.t, "events", e.name, e.keys.length === 1 ? "" : `${e.keys.length} portfolio companies`, e.keys[0]);
   }
 
+  const parts = (...v: (string | undefined)[]) => v.map((x) => (x || "").trim()).filter(Boolean);
+  for (const w of portdev.workstreams || []) {
+    if (!keys.has(w.companyKey)) continue;
+    const t = ms(w.lastActivity || "");
+    bump(workstreams, t, ttmFrom, t90From);
+    const [track] = parts(w.segment === "Other" ? "" : w.segment);
+    const [owner] = parts(w.owner);
+    const [priority] = parts(w.priority);
+    addMonthly(t, "workstreams", w.name, parts(track, w.status, priority, owner).join(" · "), w.companyKey, {
+      ...(track ? { track } : {}), ...(owner ? { owner } : {}), ...(priority ? { priority } : {}),
+    });
+  }
+  for (const a of portdev.touches || []) {
+    if (!keys.has(a.companyKey)) continue;
+    const t = ms(a.date || "");
+    const isGtm = a.track === "GTM";
+    bump(isGtm ? gtm : bd, t, ttmFrom, t90From);
+    const [owner] = parts(a.owner);
+    addMonthly(t, isGtm ? "gtm" : "bd", a.name || "Untitled activity", parts(a.track, owner).join(" · "), a.companyKey, {
+      track: a.track, ...(owner ? { owner } : {}),
+    });
+  }
+
   return {
     introductions,
     connections,
     interactions,
     events,
+    workstreams,
+    gtm,
+    bd,
     monthly: order.map((k) => buckets.get(k)!),
     details,
   };

@@ -1,73 +1,110 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CompanyLogo } from "@/components/dashboard/WorkstreamSummary";
-import { activityDetails, type ActivitySeries, type ScopeActivity } from "@/lib/dashboard-activity";
+import { ACTIVITY_SERIES } from "@/components/dashboard/ActivityCharts";
+import {
+  activityDetails, seriesCount, seriesWindow, sortActivityDetails,
+  type ActivityDetailSort, type ActivitySeries, type ScopeActivity,
+} from "@/lib/dashboard-activity";
 
 export interface ActivitySelection { series: ActivitySeries; month: string | null }
 
-const ROWS: [ActivitySeries, string][] = [
-  ["introductions", "Introductions"],
-  ["connections", "New connections"],
-  ["interactions", "Interactions"],
-  ["events", "Events"],
-];
 const MAX_ROWS = 200;
 const HEAD = "text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
 
-/** Activity totals on top; below, the people, companies or events behind the chart (or bar) that was clicked. */
-export function ActivityDetailPane({ activity, selection, onSelect, nameOf, websiteOf, onOpenCompany }: {
+function Tile({ label, value, sub, strong }: { label: string; value: number; sub?: string | undefined; strong?: boolean }) {
+  return (
+    <div className={`min-w-0 rounded-md border px-2.5 py-2 ${strong ? "border-primary/50 bg-accent" : "border-border"}`}>
+      <p className={`truncate ${HEAD}`}>{label}</p>
+      <p className="mt-0.5 font-display text-xl font-semibold leading-none tabular-nums text-foreground">{value}</p>
+      {sub && <p className="mt-1 truncate text-[10px] tabular-nums text-muted-foreground">{sub}</p>}
+    </div>
+  );
+}
+
+/** Numbers for the chart (and month) that was clicked on top; below, the records behind them. */
+export function ActivityDetailPane({ activity, selection, onSelect, loading = false, nameOf, websiteOf, onOpenCompany }: {
   activity: ScopeActivity;
   selection: ActivitySelection;
   onSelect: (next: ActivitySelection) => void;
+  /** Workstreams or activities are still arriving. */
+  loading?: boolean;
   nameOf: (companyKey: string) => string;
   websiteOf: (companyKey: string) => string;
   onOpenCompany: (companyKey: string) => void;
 }) {
-  const items = useMemo(() => activityDetails(activity.details, selection.series, selection.month), [activity.details, selection]);
-  const label = ROWS.find(([k]) => k === selection.series)?.[1] ?? "";
-  const monthLabel = selection.month ? activity.monthly.find((m) => m.month === selection.month)?.label : null;
+  const [sort, setSort] = useState<ActivityDetailSort>("newest");
+  const newest = useMemo(() => activityDetails(activity.details, selection.series, selection.month), [activity.details, selection]);
+  const canSort = { owner: newest.some((d) => d.owner), priority: newest.some((d) => d.priority) };
+  const activeSort: ActivityDetailSort = sort !== "newest" && canSort[sort] ? sort : "newest";
+  const items = useMemo(() => sortActivityDetails(newest, activeSort), [newest, activeSort]);
+
+  const label = ACTIVITY_SERIES.find((s) => s.key === selection.series)?.label ?? "";
+  const isActivity = selection.series === "activity";
+  const window = seriesWindow(activity, selection.series);
+  const split = (k: "t90" | "ttm" | "all") => (isActivity ? `${activity.gtm[k]} GTM · ${activity.bd[k]} BD` : undefined);
+  const point = selection.month ? activity.monthly.find((m) => m.month === selection.month) : undefined;
+
   return (
     <Card className="flex h-full min-h-0 flex-col border-border">
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-        <div className="space-y-0.5 border-b border-border p-3">
-          <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 px-1.5 pb-1">
-            <span className={HEAD}>Activity</span>
-            {["90d", "12mo", "All"].map((h) => <span key={h} className={`w-10 text-right ${HEAD}`}>{h}</span>)}
+        <div className="space-y-2 border-b border-border p-3">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Chart shown in this pane">
+            {ACTIVITY_SERIES.map((s) => {
+              const on = s.key === selection.series;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onSelect({ series: s.key, month: null })}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${on ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-accent/50 hover:text-foreground"}`}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
           </div>
-          {ROWS.map(([key, name]) => {
-            const w = activity[key];
-            const on = selection.series === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onSelect({ series: key, month: null })}
-                className={`grid w-full grid-cols-[1fr_auto_auto_auto] items-baseline gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-accent/50 ${on ? "bg-accent" : ""}`}
-              >
-                <span className={`truncate ${on ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{name}</span>
-                <span className="w-10 text-right font-semibold tabular-nums text-foreground">{w.t90}</span>
-                <span className="w-10 text-right font-semibold tabular-nums text-foreground">{w.ttm}</span>
-                <span className="w-10 text-right tabular-nums text-muted-foreground">{w.all}</span>
-              </button>
-            );
-          })}
+          <div className={`grid gap-2 ${point ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+            {point && (
+              <Tile strong label={point.label} value={seriesCount(point, selection.series)} sub={isActivity ? `${point.gtm} GTM · ${point.bd} BD` : undefined} />
+            )}
+            <Tile label="90 days" value={window.t90} sub={split("t90")} />
+            <Tile label="12 months" value={window.ttm} sub={split("ttm")} />
+            <Tile label="All time" value={window.all} sub={split("all")} />
+          </div>
         </div>
-        <div className="flex items-baseline justify-between gap-2 border-b border-border px-3 py-2">
-          <h3 className="min-w-0 truncate font-display text-sm font-semibold text-foreground">
-            {label} <span className="ml-1 text-xs font-normal tabular-nums text-muted-foreground">{items.length}</span>
-          </h3>
-          {monthLabel ? (
-            <button type="button" onClick={() => onSelect({ series: selection.series, month: null })} className="shrink-0 text-[11px] font-medium text-primary hover:underline">
-              {monthLabel} · show all 12 months
-            </button>
-          ) : (
-            <span className="shrink-0 text-[11px] text-muted-foreground">Last 12 months</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h3 className="truncate font-display text-sm font-semibold text-foreground">
+              {label} <span className="ml-1 text-xs font-normal tabular-nums text-muted-foreground">{items.length}</span>
+            </h3>
+            {point ? (
+              <button type="button" onClick={() => onSelect({ series: selection.series, month: null })} className="shrink-0 text-[11px] font-medium text-primary hover:underline">
+                {point.label} · show all 12 months
+              </button>
+            ) : (
+              <span className="shrink-0 text-[11px] text-muted-foreground">Last 12 months</span>
+            )}
+          </div>
+          {(canSort.owner || canSort.priority) && (
+            <Select value={activeSort} onValueChange={(v) => setSort(v as ActivityDetailSort)}>
+              <SelectTrigger className="h-7 w-[130px] shrink-0 text-[11px]" aria-label="Sort the list"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Newest first</SelectItem>
+                {canSort.priority && <SelectItem value="priority">By priority</SelectItem>}
+                {canSort.owner && <SelectItem value="owner">By owner</SelectItem>}
+              </SelectContent>
+            </Select>
           )}
         </div>
         <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto xl:max-h-none" aria-label={`${label} details`} role="region">
-          {items.length === 0 ? (
-            <p className="px-3 py-6 text-xs text-muted-foreground">Nothing recorded{monthLabel ? ` in ${monthLabel}` : " in the last 12 months"}.</p>
+          {loading && items.length === 0 ? (
+            <p className="flex items-center gap-2 px-3 py-6 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading…</p>
+          ) : items.length === 0 ? (
+            <p className="px-3 py-6 text-xs text-muted-foreground">Nothing recorded{point ? ` in ${point.label}` : " in the last 12 months"}.</p>
           ) : (
             <ul className="divide-y divide-border">
               {items.slice(0, MAX_ROWS).map((d, i) => {
@@ -78,7 +115,7 @@ export function ActivityDetailPane({ activity, selection, onSelect, nameOf, webs
                       <CompanyLogo name={company || d.title} website={d.companyKey ? websiteOf(d.companyKey) : ""} />
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-medium text-foreground">{d.title}</span>
+                      <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{d.title}</span>
                       <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
                         <span className="tabular-nums">{d.date}</span>{d.sub ? ` · ${d.sub}` : ""}
                       </span>
@@ -99,7 +136,7 @@ export function ActivityDetailPane({ activity, selection, onSelect, nameOf, webs
             </ul>
           )}
           {items.length > MAX_ROWS && (
-            <p className="px-3 py-2 text-[11px] text-muted-foreground">Showing the newest {MAX_ROWS} of {items.length}. Click a bar to see one month.</p>
+            <p className="px-3 py-2 text-[11px] text-muted-foreground">Showing the first {MAX_ROWS} of {items.length}. Click a bar to see one month.</p>
           )}
         </div>
       </CardContent>
