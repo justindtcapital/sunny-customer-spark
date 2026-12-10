@@ -10,16 +10,16 @@ import { OCTO_FIELD, OCTO_NOTES_FIELD, OCTO_OPTIONS } from "./dell-octo";
 export const EXTERNAL_BRAND = "DTC Venture Pulse";
 export const OCTO_KIND = "octo-workstreams";
 export const OCTO_NOTES_MAX = 1500;
-/** Device key remembering which private link a viewer asked to open (used after the emailed link returns). */
-export const EXTERNAL_RETURN_KEY = "vp-external-return";
+/** Device key prefix remembering the work email a viewer typed for one private link. */
+export const EXTERNAL_VIEWER_KEY = "vp-external-viewer:";
 
 /** Every word the viewer page shows around the data; a test keeps the company name "Dell" out of it. */
 export const EXTERNAL_LABELS = {
   signInTitle: "Sign in to continue",
-  signInHelp: "Enter your work email and we'll send you a sign-in link.",
+  signInHelp: "Enter your work email to open this dashboard.",
   email: "Work email",
-  sendLink: "Send sign-in link",
-  linkSent: "If this address has access, a sign-in link is on its way. Open it on this device.",
+  enter: "Continue",
+  refused: "That address doesn't have access to this dashboard. Check the spelling and try again.",
   unavailable: "This dashboard is not available for this account.",
   signOut: "Sign out",
   workstream: "Workstream",
@@ -58,6 +58,16 @@ export function canOpenDashboard(input: { email: string; isTeam: boolean; active
   if (input.isTeam) return true;
   const email = normalizeViewerEmail(input.email);
   return input.active && isViewerEmail(email) && input.viewers.map(normalizeViewerEmail).includes(email);
+}
+
+export interface ExternalCaller { email: string; teamEmail: string | null }
+/**
+ * Who a request may be: the signed-in person first (the only way to be treated as the team),
+ * then the address typed on the entry form, which is only ever an outside viewer.
+ */
+export function callerCandidates(session: ExternalCaller | null, typed: string | null | undefined): ExternalCaller[] {
+  const typedEmail = normalizeViewerEmail(typed);
+  return [...(session ? [session] : []), ...(typedEmail ? [{ email: typedEmail, teamEmail: null }] : [])];
 }
 
 export interface ExternalStakeholder { name: string; title: string }

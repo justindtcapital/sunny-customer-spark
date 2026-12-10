@@ -1,11 +1,12 @@
 /**
  * External dashboards, server side. Outside viewers have no table access at all: every read and
- * write for them goes through here with the privileged client, after the caller's verified email
- * has been checked against that one dashboard's viewer list.
+ * write for them goes through here with the privileged client, after the address they typed (or a
+ * teammate's signed-in session) has been checked against that one dashboard's viewer list.
  */
 import { getRequest } from "@tanstack/react-start/server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { buildOctoView, canOpenDashboard, normalizeViewerEmail, type ExternalCompany } from "@/lib/external-dashboard";
+import { buildOctoView, callerCandidates, canOpenDashboard, normalizeViewerEmail, type ExternalCaller, type ExternalCompany } from "@/lib/external-dashboard";
+import { allowedTeamEmail } from "@/lib/team-access";
 import { OCTO_FIELD, OCTO_NOTES_FIELD } from "@/lib/dell-octo";
 
 export interface ExternalDashboardRow {
@@ -25,12 +26,27 @@ export async function dashboardByToken(token: string): Promise<{ dashboard: Exte
   return { dashboard: data, viewers: (viewers.data || []).map((v) => normalizeViewerEmail(v.email)) };
 }
 
-/** The dashboard this caller may open, or null (unknown link, switched off, or not on its list). */
-export async function dashboardForCaller(token: string, caller: { email: string; teamEmail: string | null }) {
+/** The signed-in, email-confirmed person behind this request, if any (teammates previewing or managing). */
+async function sessionCaller(): Promise<ExternalCaller | null> {
+  const header = getRequest().headers.get("authorization") || "";
+  const jwt = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (jwt.split(".").length !== 3) return null;
+  const { data, error } = await supabaseAdmin.auth.getUser(jwt);
+  const email = normalizeViewerEmail(data.user?.email);
+  if (error || !email || !data.user?.email_confirmed_at) return null;
+  return { email, teamEmail: allowedTeamEmail(email) };
+}
+
+/**
+ * The dashboard this request may open and who it is opened as, or null (unknown link, switched
+ * off, or not on its list). A typed address is only ever an outside viewer, never the team.
+ */
+export async function dashboardForRequest(token: string, typedEmail: string | undefined) {
   const found = await dashboardByToken(token);
   if (!found) return null;
-  const allowed = canOpenDashboard({ email: caller.email, isTeam: !!caller.teamEmail, active: found.dashboard.active, viewers: found.viewers });
-  return allowed ? found : null;
+  const caller = callerCandidates(await sessionCaller(), typedEmail)
+    .find((c) => canOpenDashboard({ email: c.email, isTeam: !!c.teamEmail, active: found.dashboard.active, viewers: found.viewers }));
+  return caller ? { ...found, caller } : null;
 }
 
 /** The OCTO dashboard's companies, built from the same reads as Dell Leverage and then whitelisted. */
@@ -61,27 +77,4 @@ export async function recordViewerEdit(edit: { dashboardId: string; email: strin
     dashboard_id: edit.dashboardId, viewer_email: edit.email, company: edit.company, field: edit.field, old_value: edit.before, new_value: edit.after,
   });
   if (error) console.error("[external-dashboard] edit log failed", error.message);
-}
-
-/** This site's own address for the emailed link; an Origin header is trusted only when it names this host. */
-function siteOrigin(): string {
-  const request = getRequest();
-  const own = new URL(request.url);
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || own.host;
-  const origin = request.headers.get("origin");
-  if (origin) { try { if (new URL(origin).host === host) return new URL(origin).origin; } catch { /* fall through */ } }
-  return `${host.startsWith("localhost") ? "http" : "https"}://${host}`;
-}
-
-/**
- * Email a sign-in link, but only to an address allowed on this dashboard. Nothing is returned,
- * so the page can answer the same way whether or not the address is listed.
- */
-export async function sendViewerLink(token: string, rawEmail: string, teamEmail: string | null): Promise<void> {
-  const email = normalizeViewerEmail(rawEmail);
-  const found = await dashboardByToken(token);
-  if (!found) return;
-  if (!canOpenDashboard({ email, isTeam: !!teamEmail, active: found.dashboard.active, viewers: found.viewers })) return;
-  const { error } = await supabaseAdmin.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: `${siteOrigin()}/d/${token}` } });
-  if (error) console.error("[external-dashboard] sign-in link failed", error.message);
 }

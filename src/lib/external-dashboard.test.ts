@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXTERNAL_BRAND, EXTERNAL_LABELS, buildOctoView, canOpenDashboard, externalStageBoard, filterExternalCompanies, isViewerEmail, selectableCompanies, validateViewerEdit, TOKEN_PATTERN } from "./external-dashboard";
+import { EXTERNAL_BRAND, EXTERNAL_LABELS, buildOctoView, callerCandidates, canOpenDashboard, externalStageBoard, filterExternalCompanies, isViewerEmail, selectableCompanies, validateViewerEdit, TOKEN_PATTERN } from "./external-dashboard";
 import { OCTO_FIELD, OCTO_NOTES_FIELD } from "./dell-octo";
 import type { DellRow } from "./dell-leverage";
 
@@ -22,6 +22,15 @@ describe("external dashboard access", () => {
 
   it("always lets the team in to preview and manage", () => {
     expect(canOpenDashboard({ email: "chrisf@dt-capital.net", isTeam: true, active: false, viewers: [] })).toBe(true);
+  });
+
+  it("never treats a typed address as the team, even a teammate's", () => {
+    const typed = callerCandidates(null, " Julia.Beech@Dell.com ");
+    expect(typed).toEqual([{ email: "julia.beech@dell.com", teamEmail: null }]);
+    expect(canOpenDashboard({ email: typed[0]!.email, isTeam: !!typed[0]!.teamEmail, active: true, viewers: ["dan.mitchell@dell.com"] })).toBe(false);
+    const session = { email: "julia.beech@dell.com", teamEmail: "julia.beech@dell.com" };
+    expect(callerCandidates(session, "dan.mitchell@dell.com")[0]).toBe(session);
+    expect(callerCandidates(null, "")).toEqual([]);
   });
 
   it("accepts exact dell.com addresses only", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, ChevronDown, ChevronUp, Pencil, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,30 +13,38 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MOTION_COLOR, RingLogo, StageTrack, StatusBoard, TRACK_LABELS } from "@/components/dashboards/DellStatusVisuals";
 import { DELL_MOTIONS, shortPersonName, type DellStage } from "@/lib/dell-leverage";
 import { cn } from "@/lib/utils";
-import { EXTERNAL_BRAND, EXTERNAL_LABELS as L, EXTERNAL_RETURN_KEY, TOKEN_PATTERN, externalStageBoard, filterExternalCompanies, type ExternalCompany, type ExternalWorkstream } from "@/lib/external-dashboard";
+import { EXTERNAL_BRAND, EXTERNAL_LABELS as L, EXTERNAL_VIEWER_KEY, TOKEN_PATTERN, externalStageBoard, filterExternalCompanies, type ExternalCompany, type ExternalWorkstream } from "@/lib/external-dashboard";
 import { OCTO_FIELD, OCTO_NOTES_FIELD, isCurrentOcto } from "@/lib/dell-octo";
-import { fetchExternalDashboardFn, requestExternalLinkFn, saveExternalFieldFn, type ExternalDashboardView } from "@/utils/external-dashboards.functions";
+import { fetchExternalDashboardFn, saveExternalFieldFn, type ExternalDashboardView } from "@/utils/external-dashboards.functions";
 import { ManageExternalDashboard } from "./ManageExternalDashboard";
 import dtcLogo from "@/assets/dtc-logo.jpg";
 
 const NONE = "__none";
 
-/** The signed-in, confirmed email on this device (teammate or outside viewer); null when signed out. */
-function useViewerSession() {
-  const [state, setState] = useState<{ ready: boolean; email: string | null }>({ ready: false, email: null });
+/**
+ * Who is opening the page on this device: a signed-in teammate's session and/or the work email an
+ * outside viewer typed for this link (remembered here so they aren't asked again).
+ */
+function useViewer(token: string) {
+  const [state, setState] = useState<{ ready: boolean; session: string | null; typed: string }>({ ready: false, session: null, typed: "" });
   useEffect(() => {
     let active = true;
     const refresh = async () => {
-      const { data } = await supabase.auth.getUser();
-      if (active) setState({ ready: true, email: data.user?.email_confirmed_at ? data.user.email || null : null });
+      const { data } = await supabase.auth.getSession();
+      const typed = localStorage.getItem(EXTERNAL_VIEWER_KEY + token) || "";
+      if (active) setState({ ready: true, session: data.session?.user.email || null, typed });
     };
     void refresh();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED"].includes(event)) setTimeout(() => void refresh(), 0);
     });
     return () => { active = false; subscription.unsubscribe(); };
-  }, []);
-  return state;
+  }, [token]);
+  const setTyped = (email: string) => {
+    if (email) localStorage.setItem(EXTERNAL_VIEWER_KEY + token, email); else localStorage.removeItem(EXTERNAL_VIEWER_KEY + token);
+    setState((s) => ({ ...s, typed: email }));
+  };
+  return { ...state, setTyped };
 }
 
 function Brand() {
@@ -53,15 +61,11 @@ function Shell({ children, right }: { children: React.ReactNode; right?: React.R
   </div>;
 }
 
-function SignIn({ token }: { token: string }) {
+function SignIn({ refused, onEnter }: { refused: boolean; onEnter: (email: string) => void }) {
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
-  const request = useServerFn(requestExternalLinkFn);
-  const send = useMutation({ mutationFn: (value: string) => request({ data: { token, email: value } }), onSettled: () => setSent(true) });
   function submit(event: FormEvent) {
     event.preventDefault();
-    localStorage.setItem(EXTERNAL_RETURN_KEY, token);
-    send.mutate(email.trim());
+    onEnter(email.trim().toLowerCase());
   }
   return <div className="flex min-h-screen items-center justify-center bg-background px-4">
     <Card className="w-full max-w-sm border-border"><CardContent className="space-y-5 p-6">
@@ -72,9 +76,9 @@ function SignIn({ token }: { token: string }) {
       </div>
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2"><Label htmlFor="viewer-email">{L.email}</Label>
-          <Input id="viewer-email" type="email" autoComplete="email" value={email} onChange={(e) => { setEmail(e.target.value); setSent(false); }} required /></div>
-        {sent && <p role="status" className="text-sm text-muted-foreground">{L.linkSent}</p>}
-        <Button type="submit" className="w-full" disabled={send.isPending}>{send.isPending ? "Please wait…" : L.sendLink}</Button>
+          <Input id="viewer-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+        {refused && <p role="alert" className="text-sm text-destructive">{L.refused}</p>}
+        <Button type="submit" className="w-full">{L.enter}</Button>
       </form>
     </CardContent></Card>
   </div>;
@@ -214,23 +218,35 @@ function Dashboard({ view, save }: { view: View; save: Save }) {
 }
 
 export function ExternalDashboardPage({ token }: { token: string }) {
-  const session = useViewerSession();
+  const viewer = useViewer(token);
   const queryClient = useQueryClient();
   const fetchView = useServerFn(fetchExternalDashboardFn);
   const saveField = useServerFn(saveExternalFieldFn);
   const [managing, setManaging] = useState(false);
+  const [refused, setRefused] = useState(false);
   const valid = TOKEN_PATTERN.test(token);
-  const key = ["external-dashboard", token, session.email];
-  const view = useQuery({ queryKey: key, queryFn: () => fetchView({ data: { token } }), enabled: valid && session.ready && !!session.email, staleTime: 60_000, retry: false });
+  const typed = viewer.typed || undefined;
+  const key = ["external-dashboard", token, viewer.session, viewer.typed];
+  const view = useQuery({ queryKey: key, queryFn: () => fetchView({ data: { token, email: typed } }), enabled: valid && viewer.ready && !!(viewer.session || viewer.typed), staleTime: 60_000, retry: false });
+  const data = view.data;
+  // A typed address that isn't on this dashboard's list goes back to the entry form with a message.
+  const turnedAway = !!viewer.typed && !viewer.session && !!data && !data.ok && data.reason === "unavailable";
+  useEffect(() => {
+    if (!turnedAway) return;
+    setRefused(true);
+    viewer.setTyped("");
+  }, [turnedAway]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function signOut() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
+    setRefused(false);
+    viewer.setTyped("");
+    if (viewer.session) await supabase.auth.signOut();
   }
   const save: Save = async (input) => {
     try {
-      const result = await saveField({ data: { token, ...input } });
+      const result = await saveField({ data: { token, email: typed, ...input } });
       await queryClient.invalidateQueries({ queryKey: ["external-dashboard", token] });
       return result.ok ? { ok: true } : { ok: false, error: result.error };
     } catch {
@@ -238,11 +254,11 @@ export function ExternalDashboardPage({ token }: { token: string }) {
     }
   };
 
-  if (!session.ready) return null;
-  if (!session.email || !valid) return <SignIn token={token} />;
-  const account = <div className="flex items-center gap-3"><span className="max-w-[45vw] truncate text-sm text-muted-foreground">{session.email}</span><Button variant="ghost" size="sm" onClick={() => void signOut()}>{L.signOut}</Button></div>;
+  if (!viewer.ready) return null;
+  if (!valid || turnedAway || !(viewer.session || viewer.typed)) return <SignIn refused={refused} onEnter={(email) => { setRefused(false); viewer.setTyped(email); }} />;
+  const shownEmail = data?.ok ? data.viewerEmail : viewer.session || viewer.typed;
+  const account = <div className="flex items-center gap-3"><span className="max-w-[45vw] truncate text-sm text-muted-foreground">{shownEmail}</span><Button variant="ghost" size="sm" onClick={() => void signOut()}>{L.signOut}</Button></div>;
   if (view.isPending) return <Shell right={account}><p className="text-sm text-muted-foreground">Loading…</p></Shell>;
-  const data = view.data;
   if (!data || !data.ok) return <Shell right={account}>
     <p className="text-sm text-foreground">{view.isError || data?.reason === "error" ? "The dashboard couldn't be loaded. Please try again shortly." : L.unavailable}</p>
   </Shell>;

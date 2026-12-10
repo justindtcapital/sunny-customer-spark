@@ -1,43 +1,32 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireTeamAuth } from "./team-auth";
-import { requireVerifiedEmail } from "./external-auth";
 import { TOKEN_PATTERN, OCTO_NOTES_MAX, isViewerEmail, normalizeViewerEmail, validateViewerEdit, type ExternalCompany } from "@/lib/external-dashboard";
 import { OCTO_FIELD, OCTO_NOTES_FIELD, OCTO_OPTIONS } from "@/lib/dell-octo";
-import { allowedTeamEmail } from "@/lib/team-access";
 import { portCoKey } from "@/lib/portco-canonical";
 
 const Token = z.string().regex(TOKEN_PATTERN);
 
-/** Public: ask for a sign-in link. Always answers the same, whether or not the address is allowed. */
-export const requestExternalLinkFn = createServerFn({ method: "POST" })
-  .inputValidator((d) => z.object({ token: Token, email: z.string().trim().email().max(200) }).parse(d))
-  .handler(async ({ data }): Promise<{ ok: true }> => {
-    try {
-      const { sendViewerLink } = await import("./external-dashboards.server");
-      await sendViewerLink(data.token, data.email, allowedTeamEmail(data.email));
-    } catch (e) {
-      console.error("[external-dashboard] link request failed", e);
-    }
-    return { ok: true };
-  });
+const TypedEmail = z.string().trim().max(200).optional();
 
 export type ExternalDashboardView =
   | { ok: false; reason: "unavailable" | "error" }
   | { ok: true; title: string; canManage: boolean; viewerEmail: string; showNotes: boolean; editable: string[]; octoOptions: string[]; notesMax: number; companies: ExternalCompany[] };
 
-/** One external dashboard for its verified viewer (or the team): whitelisted fields only. */
+/**
+ * One external dashboard for a named viewer (by the work email they typed) or a signed-in teammate:
+ * whitelisted fields only. No email check — the private link plus a listed address is the key.
+ */
 export const fetchExternalDashboardFn = createServerFn({ method: "POST" })
-  .middleware([requireVerifiedEmail])
-  .inputValidator((d) => z.object({ token: Token }).parse(d))
-  .handler(async ({ data, context }): Promise<ExternalDashboardView> => {
-    const { dashboardForCaller, readOctoView } = await import("./external-dashboards.server");
+  .inputValidator((d) => z.object({ token: Token, email: TypedEmail }).parse(d))
+  .handler(async ({ data }): Promise<ExternalDashboardView> => {
+    const { dashboardForRequest, readOctoView } = await import("./external-dashboards.server");
     try {
-      const found = await dashboardForCaller(data.token, context);
+      const found = await dashboardForRequest(data.token, data.email);
       if (!found) return { ok: false, reason: "unavailable" };
       const companies = await readOctoView(found.dashboard);
       return {
-        ok: true, title: found.dashboard.title, canManage: !!context.teamEmail, viewerEmail: context.email, showNotes: found.dashboard.show_notes,
+        ok: true, title: found.dashboard.title, canManage: !!found.caller.teamEmail, viewerEmail: found.caller.email, showNotes: found.dashboard.show_notes,
         editable: found.dashboard.editable_fields, octoOptions: [...OCTO_OPTIONS], notesMax: OCTO_NOTES_MAX, companies,
       };
     } catch (e) {
@@ -48,15 +37,14 @@ export const fetchExternalDashboardFn = createServerFn({ method: "POST" })
 
 /** Save one viewer edit (OCTO status or OCTO notes) for a company on this dashboard; nothing else can be written. */
 export const saveExternalFieldFn = createServerFn({ method: "POST" })
-  .middleware([requireVerifiedEmail])
   .inputValidator((d) => z.object({
-    token: Token, company: z.string().min(1).max(200), field: z.enum([OCTO_FIELD, OCTO_NOTES_FIELD]),
+    token: Token, email: TypedEmail, company: z.string().min(1).max(200), field: z.enum([OCTO_FIELD, OCTO_NOTES_FIELD]),
     original: z.string().max(OCTO_NOTES_MAX + 200), value: z.string().max(OCTO_NOTES_MAX + 200),
   }).parse(d))
-  .handler(async ({ data, context }): Promise<{ ok: true; value: string } | { ok: false; error: string; conflict?: boolean }> => {
-    const { dashboardForCaller, readOctoView, recordViewerEdit } = await import("./external-dashboards.server");
+  .handler(async ({ data }): Promise<{ ok: true; value: string } | { ok: false; error: string; conflict?: boolean }> => {
+    const { dashboardForRequest, readOctoView, recordViewerEdit } = await import("./external-dashboards.server");
     try {
-      const found = await dashboardForCaller(data.token, context);
+      const found = await dashboardForRequest(data.token, data.email);
       if (!found) return { ok: false, error: "This dashboard is not available for this account." };
       const check = validateViewerEdit({ field: data.field, value: data.value, company: data.company, editableFields: found.dashboard.editable_fields, companies: found.dashboard.companies });
       if (!check.ok) return check;
@@ -65,9 +53,10 @@ export const saveExternalFieldFn = createServerFn({ method: "POST" })
       if (!company) return { ok: false, error: "That company isn't on this dashboard." };
       const { saveProfileFields } = await import("./portco-store.server");
       const { teamMemberFor } = await import("@/lib/user-ownership");
-      const by = context.teamEmail ? teamMemberFor(context.teamEmail)?.displayName || context.teamEmail : `${context.email} (external dashboard)`;
+      const caller = found.caller;
+      const by = caller.teamEmail ? teamMemberFor(caller.teamEmail)?.displayName || caller.teamEmail : `${caller.email} (external dashboard)`;
       await saveProfileFields({ company: company.company, changes: [{ field: data.field, original: data.original, value: check.value }] }, by);
-      if (data.original.trim() !== check.value) await recordViewerEdit({ dashboardId: found.dashboard.id, email: context.email, company: company.company, field: data.field, before: data.original.trim(), after: check.value });
+      if (data.original.trim() !== check.value) await recordViewerEdit({ dashboardId: found.dashboard.id, email: caller.email, company: company.company, field: data.field, before: data.original.trim(), after: check.value });
       return { ok: true, value: check.value };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

@@ -11,7 +11,6 @@ import { FilterOptionsProvider } from "@/lib/filter-options-context";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { teamProfile } from "@/lib/user-ownership";
 import { LoginScreen } from "@/components/login-screen";
-import { ExternalReturn } from "@/components/external/ExternalReturn";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { VicButton } from "@/components/vic/VicPanel";
@@ -121,7 +120,7 @@ function AuthGate() {
 
   // Avoid flashing the login screen before the stored session is read.
   if (!ready) return null;
-  if (!email) return <><ExternalReturn /><LoginScreen /></>;
+  if (!email) return <LoginScreen />;
 
   return (
     <FilterOptionsProvider>
