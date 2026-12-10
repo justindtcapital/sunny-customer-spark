@@ -23,7 +23,7 @@ import { useWorkstreams } from "@/lib/use-workstreams";
 import { workstreamBarStatus } from "@/lib/workstream-parse";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
-import { DEFAULT_EXCLUSIONS, sameFacets, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
+import { DEFAULT_EXCLUSIONS, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
 import { usePortdevActivities } from "@/lib/use-activities";
 import { touchCompanies } from "@/lib/portdev-touches";
 import { isSharedEmailDomain } from "@/lib/company-domains";
@@ -138,7 +138,6 @@ function DashboardPage() {
 
   const [view, setView] = useState<"maturity" | "ownership">("ownership");
   const [facets, setFacets] = useState<PortcoFacets>(EMPTY_FACETS);
-  const [exclusions, setExclusions] = useState<PortcoFacets>(EMPTY_FACETS);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -191,11 +190,7 @@ function DashboardPage() {
     () => allPoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, DEFAULT_EXCLUSIONS)),
     [allPoints, profileFieldsByPortco],
   );
-  // Choices someone X-ed out leave the page the same way.
-  const points = useMemo(
-    () => livePoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, exclusions)),
-    [livePoints, profileFieldsByPortco, exclusions],
-  );
+  const points = livePoints;
   const options = useMemo(() => facetOptions(livePoints, profileFieldsByPortco), [livePoints, profileFieldsByPortco]);
   const { workstreams: allWorkstreams, loading: workstreamsLoading } = useWorkstreams();
   const ownedWorkstreams = useMemo(
@@ -308,11 +303,6 @@ function DashboardPage() {
         setFacets((f) => ({ ...f, [key]: next }));
         setSelectedKey(null);
       },
-      excluded: exclusions[key],
-      onExclude: (next: string[]) => {
-        setExclusions((f) => ({ ...f, [key]: next }));
-        setSelectedKey(null);
-      },
     })),
     { id: "owners", label: "Action owner", options: ACTION_OWNERS.map((o) => ({ value: o.name })), selected: owners, onChange: setOwners },
   ];
@@ -372,10 +362,9 @@ function DashboardPage() {
         <div className="xl:row-span-2 xl:self-start">
         <PortcoFilterNav
           groups={groups}
-          canClear={hasActiveFacets(facets) || owners.length > 0 || !sameFacets(exclusions, EMPTY_FACETS)}
+          canClear={hasActiveFacets(facets) || owners.length > 0}
           onClear={() => {
             setFacets(EMPTY_FACETS);
-            setExclusions(EMPTY_FACETS);
             if (owners.length) setOwners([]);
             setSelectedKey(null);
           }}

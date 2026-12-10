@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_EXCLUSIONS, EMPTY_FACETS, nextFacetState, facetOptions, isActiveWorkstream, isDellWorkstream, matchesFacets, portcoKpis, portdevCoverage, sortWorkstreams } from "./portco-dashboard";
+import { DEFAULT_EXCLUSIONS, EMPTY_FACETS, facetOptions, isActiveWorkstream, isDellWorkstream, matchesFacets, portcoKpis, portdevCoverage, sortWorkstreams } from "./portco-dashboard";
 
 const point = (key: string, over: Partial<{ stage: string; investor: string; sectors: string[]; priority: string }> = {}) => ({
   key, name: key.toUpperCase(), stage: "Series A", investor: "Nina", sectors: ["Security"], priority: "2 - Nurture", ...over,
@@ -32,10 +32,9 @@ describe("PortCo dashboard filters", () => {
     expect(matchesFacets(point("a", { priority: "Exited" }), fields, EMPTY_FACETS, DEFAULT_EXCLUSIONS)).toBe(false);
     expect(matchesFacets(point("a", { stage: "Exited" }), fields, EMPTY_FACETS, EMPTY_FACETS)).toBe(true);
   });
-  it("lets an excluded choice win over a ticked one, and cycles empty, ticked, excluded", () => {
+  it("lets an excluded choice win over a ticked one", () => {
     const both = point("a", { sectors: ["Security", "Data"] });
     expect(matchesFacets(both, fields, { ...EMPTY_FACETS, domains: ["Security"] }, { ...EMPTY_FACETS, domains: ["Data"] })).toBe(false);
-    expect([nextFacetState("off"), nextFacetState("on"), nextFacetState("excluded")]).toEqual(["on", "excluded", "off"]);
   });
   it("lists Exited at the bottom of the priorities", () => {
     const opts = facetOptions([point("a", { priority: "Exited" }), point("b", { priority: "3 - Back-Burner" }), point("c", { priority: "1 - Needle Mover" })], {});

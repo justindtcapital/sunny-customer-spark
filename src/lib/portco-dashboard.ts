@@ -25,12 +25,6 @@ export const EMPTY_FACETS: PortcoFacets = { phases: [], roundYears: [], original
 /** Always left out of the PortCo dashboard: exited companies are not reported on there. */
 export const DEFAULT_EXCLUSIONS: PortcoFacets = { ...EMPTY_FACETS, phases: ["Exited"], priorities: ["Exited"] };
 
-/** Click order for a three-way choice: empty → ticked → excluded → empty. */
-export type FacetState = "off" | "on" | "excluded";
-export function nextFacetState(state: FacetState): FacetState {
-  return state === "off" ? "on" : state === "on" ? "excluded" : "off";
-}
-
 export interface FacetOption { value: string; count: number }
 
 type FacetPoint = Pick<MatrixPoint, "key" | "stage" | "investor" | "sectors" | "priority">;
