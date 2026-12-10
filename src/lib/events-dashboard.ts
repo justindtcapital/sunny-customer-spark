@@ -239,3 +239,80 @@ export function eventsInRollingScope(events: PlannerEvent[], today: string, mont
 export function eventsPerPartner(events: PlannerEvent[]): Bar[] {
   return tally(events, (e) => [e.partners?.[0]?.trim() || "No partner"]);
 }
+
+// ── Key metrics pane ────────────────────────────────────────────────
+export interface EventKeyMetrics {
+  /** Completed events in the six months back plus the current month. */
+  past: { completed: number; attendees: number; perCategory: Bar[]; perCity: Bar[]; perDomain: Bar[] };
+  /** Events still ahead (today or later) inside the window, by DTC status. */
+  planning: { confirmed: number; considering: number; potential: number; total: number };
+  /** Official PortCos named on at least one event in the window. */
+  coverage: { covered: number; total: number; rate: number | null; past: number; upcoming: number };
+  /** Average recorded attendees per completed event: this window's past months vs the six months before. */
+  attendeeGrowth: { recent: number | null; prior: number | null; rate: number | null };
+  /** Attendee rows marked Attended out of all rows (invited, registered, attended) on completed events. */
+  conversion: { attended: number; invited: number; rate: number | null };
+}
+
+const who = (a: Pick<PlannerAttendee, "email" | "name">) => (a.email || a.name || "").trim().toLowerCase();
+
+/** Headline numbers for the Events dashboard; events are already narrowed to the chosen categories. */
+export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttendee[], today: string, officialPortcos: string[] = []): EventKeyMetrics {
+  const months = rollingMonths(today);
+  const windowKeys = new Set(months.map((m) => m.key));
+  const pastKeys = new Set(months.slice(0, 7).map((m) => m.key));
+  const priorKeys = new Set(rollingMonths(`${months[0]?.key ?? today.slice(0, 7)}-01`).slice(0, 6).map((m) => m.key));
+
+  const all = new Map<string, Set<string>>();
+  const came = new Map<string, Set<string>>();
+  const attended = new Map<string, Set<string>>();
+  for (const a of attendees) {
+    const id = who(a);
+    if (!id) continue;
+    const add = (map: Map<string, Set<string>>) => { if (!map.has(a.eventUrid)) map.set(a.eventUrid, new Set()); map.get(a.eventUrid)!.add(id); };
+    add(all);
+    if (a.status !== "Invited") add(came);
+    if (a.status === "Attended") add(attended);
+  }
+  const headcount = (e: PlannerEvent) => Math.max(e.networkCount || 0, came.get(e.urid)?.size ?? 0);
+
+  const completed = events.filter((e) => _dtcStatusOf(e, today) === "Completed");
+  const past = completed.filter((e) => pastKeys.has(eventMonthKey(e) ?? ""));
+  const prior = completed.filter((e) => priorKeys.has(eventMonthKey(e) ?? ""));
+  const ahead = events.filter((e) => windowKeys.has(eventMonthKey(e) ?? "") && (e.end || e.start) >= today);
+  const count = (status: string) => ahead.filter((e) => _dtcStatusOf(e, today) === status).length;
+  const confirmed = count("Confirmed"), considering = count("Considering"), potential = count("Potential");
+
+  const average = (list: PlannerEvent[]) => {
+    const counts = list.map(headcount).filter((n) => n > 0);
+    return counts.length ? counts.reduce((a, b) => a + b, 0) / counts.length : null;
+  };
+  const recentAvg = average(past), priorAvg = average(prior);
+
+  const official = new Set(officialPortcos.map((p) => p.trim().toLowerCase()).filter(Boolean));
+  const named = (list: PlannerEvent[]) => {
+    const set = new Set<string>();
+    for (const e of list) for (const p of e.portcos ?? []) { const k = p.trim().toLowerCase(); if (official.has(k)) set.add(k); }
+    return set;
+  };
+  const planned = ahead.filter((e) => _dtcStatusOf(e, today) !== "Declined");
+  const pastSet = named(past), upcomingSet = named(planned);
+  const covered = new Set([...pastSet, ...upcomingSet]).size;
+
+  let invitedRows = 0, attendedRows = 0;
+  for (const e of past) { invitedRows += all.get(e.urid)?.size ?? 0; attendedRows += attended.get(e.urid)?.size ?? 0; }
+
+  return {
+    past: {
+      completed: past.length,
+      attendees: past.reduce((n, e) => n + headcount(e), 0),
+      perCategory: tally(past, (e) => [broadCategory(e)]),
+      perCity: tally(past, (e) => [eventCity(e.location)]),
+      perDomain: tally(past, (e) => e.sectors ?? []),
+    },
+    planning: { confirmed, considering, potential, total: confirmed + considering + potential },
+    coverage: { covered, total: official.size, rate: official.size ? covered / official.size : null, past: pastSet.size, upcoming: upcomingSet.size },
+    attendeeGrowth: { recent: recentAvg, prior: priorAvg, rate: recentAvg != null && priorAvg ? (recentAvg - priorAvg) / priorAvg : null },
+    conversion: { attended: attendedRows, invited: invitedRows, rate: invitedRows ? attendedRows / invitedRows : null },
+  };
+}

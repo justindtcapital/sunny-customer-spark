@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventBreakdowns, eventCity, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -72,5 +72,38 @@ describe("partner categories on the dashboard", () => {
     const rows = monthlyByType(events, 2026, types);
     expect(rows[2]["Vation Briefings"]).toBe(1);
     expect(types.find((t) => t.name === "Vation Briefings")?.color).toBe("amber");
+  });
+});
+
+describe("event key metrics", () => {
+  const today = "2026-12-10";
+  const list = [
+    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", portcos: ["VAST Data"], location: "Austin, TX", networkCount: 0 }),
+    ev("older", "2026-03-05", "Other", { dtcStatus: "Completed", networkCount: 2 }),
+    ev("next", "2027-02-01", "Other", { dtcStatus: "Confirmed", portcos: ["MavenAGI"] }),
+    ev("maybe", "2027-03-01", "Other", { dtcStatus: "Potential" }),
+    ev("no", "2027-03-02", "Other", { dtcStatus: "Declined", portcos: ["Akka"] }),
+  ];
+  const people = [
+    { eventUrid: "done", email: "a@x.com", status: "Attended" },
+    { eventUrid: "done", email: "b@x.com", status: "Attended" },
+    { eventUrid: "done", email: "c@x.com", status: "Registered" },
+    { eventUrid: "done", email: "d@x.com", status: "Invited" },
+  ] as never;
+  const m = eventKeyMetrics(list, people, today, ["VAST Data", "MavenAGI", "Akka", "Other Co"]);
+
+  it("splits completed history from what is still being planned", () => {
+    expect(m.past.completed).toBe(1);
+    expect(m.past.attendees).toBe(3);
+    expect(m.planning).toEqual({ confirmed: 1, considering: 0, potential: 1, total: 2 });
+  });
+  it("counts PortCo coverage over official companies, never declined events", () => {
+    expect(m.coverage).toEqual({ covered: 2, total: 4, rate: 0.5, past: 1, upcoming: 1 });
+  });
+  it("measures conversion as attended out of everyone invited", () => {
+    expect(m.conversion).toEqual({ attended: 2, invited: 4, rate: 0.5 });
+  });
+  it("compares average attendees with the six months before", () => {
+    expect(m.attendeeGrowth).toEqual({ recent: 3, prior: 2, rate: 0.5 });
   });
 });
