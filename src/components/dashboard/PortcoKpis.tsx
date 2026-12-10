@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { PortcoKpis as Kpis } from "@/lib/portco-dashboard";
+import type { CoverageRate, PortcoKpis as Kpis, PortdevCoverage } from "@/lib/portco-dashboard";
 
 const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
 
@@ -17,8 +17,11 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 /** Coverage for the companies currently in view (or the one selected): conviction rate, workstream counts, white space. */
-export function PortcoKpis({ kpis, single, loading, onSelectCompany }: {
+export function PortcoKpis({ kpis, coverage, coverageLoading, single, loading, onSelectCompany }: {
   kpis: Kpis;
+  /** Companies in view with BD, GTM or event activity in the trailing 12 months. */
+  coverage: PortdevCoverage;
+  coverageLoading: boolean;
   /** One company is selected: cohort rates don't apply. */
   single: boolean;
   loading: boolean;
@@ -30,13 +33,21 @@ export function PortcoKpis({ kpis, single, loading, onSelectCompany }: {
   const mix = [`GTM ${seg.GTM}`, `BD ${seg.BD}`, seg.Other ? `Other ${seg.Other}` : ""].filter(Boolean).join(" · ");
   return (
     <div className="space-y-3 border-b border-border pb-3">
-      <p className={LABEL}>Coverage</p>
+      <div className="flex items-baseline justify-between gap-2">
+        <p className={LABEL}>PortDev coverage</p>
+        <p className="text-[11px] text-muted-foreground">{single ? "Activity in the last 12 months" : "Companies active, last 12 months"}</p>
+      </div>
+      <div className="grid grid-cols-3 gap-3">
+        {([["BD", coverage.bd], ["GTM", coverage.gtm], ["Events", coverage.events]] as [string, CoverageRate][]).map(([label, c]) => (
+          <Tile
+            key={label}
+            label={label}
+            value={coverageLoading && label !== "Events" ? "…" : single ? (c.covered ? "Yes" : "None") : pct(c.rate)}
+            {...(!single && !(coverageLoading && label !== "Events") ? { sub: `${c.covered} of ${coverage.companies}` } : {})}
+          />
+        ))}
+      </div>
       <div className="grid grid-cols-2 gap-3">
-        {!single && (
-          <div className="col-span-2">
-            <Tile label="Conviction rate" value={pct(kpis.coverageRate)} sub={`${kpis.covered} of ${kpis.companies} companies with an active workstream`} />
-          </div>
-        )}
         <Tile label="Active workstreams" value={String(kpis.activeWorkstreams)} sub={mix} />
         <Tile label="Dell workstreams" value={String(kpis.dellWorkstreams)} sub="Sell-In or Sell-With" />
       </div>

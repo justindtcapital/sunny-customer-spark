@@ -116,10 +116,6 @@ export interface PortcoKpis {
   statusCounts: [string, number][];
   /** Companies with at least one active workstream. */
   covered: number;
-  /** covered / companies, or null when no companies are in view. */
-  coverageRate: number | null;
-  /** Needle Mover companies, and how many of them have an active workstream. */
-  highConviction: { total: number; engaged: number; rate: number | null };
   /** Companies in view with no active workstream, A–Z. */
   whiteSpace: { key: string; name: string }[];
 }
@@ -131,8 +127,6 @@ export function portcoKpis(points: Pick<MatrixPoint, "key" | "name" | "priority"
   const inView = workstreams.filter((w) => keys.has(w.companyKey));
   const active = inView.filter(isActiveWorkstream);
   const coveredKeys = new Set(active.map((w) => w.companyKey));
-  const needle = points.filter((p) => /needle/i.test(p.priority || ""));
-  const engaged = needle.filter((p) => coveredKeys.has(p.key)).length;
   const statuses = new Map<string, number>();
   for (const w of active) {
     const s = workstreamBarStatus(w);
@@ -148,13 +142,54 @@ export function portcoKpis(points: Pick<MatrixPoint, "key" | "name" | "priority"
     activeBySegment: seg,
     statusCounts: [...statuses.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
     covered: coveredKeys.size,
-    coverageRate: points.length ? coveredKeys.size / points.length : null,
-    highConviction: { total: needle.length, engaged, rate: needle.length ? engaged / needle.length : null },
     whiteSpace: points
       .filter((p) => !coveredKeys.has(p.key))
       .map((p) => ({ key: p.key, name: p.name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
+}
+
+// ─── PortDev coverage ───────────────────────────────────────────────
+
+export interface CoverageRate {
+  /** Companies in view with at least one dated record in the window. */
+  covered: number;
+  /** covered / companies in view, or null when no companies are in view. */
+  rate: number | null;
+}
+export interface PortdevCoverage {
+  companies: number;
+  bd: CoverageRate;
+  gtm: CoverageRate;
+  events: CoverageRate;
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Share of the companies in view with BD activity, GTM activity, or an event dated in
+ * the trailing 12 months. Undated and future-dated records never count.
+ */
+export function portdevCoverage(
+  keys: Set<string>,
+  activities: { track: "BD" | "GTM"; date?: string; companyKey: string }[],
+  eventsByCompany: Record<string, { date: string }[]>,
+  now: number = Date.now(),
+): PortdevCoverage {
+  const from = now - 365 * DAY_MS;
+  const inWindow = (iso?: string) => {
+    const t = iso ? Date.parse(iso) : NaN;
+    return Number.isFinite(t) && t >= from && t <= now;
+  };
+  const bd = new Set<string>();
+  const gtm = new Set<string>();
+  for (const a of activities) {
+    if (keys.has(a.companyKey) && inWindow(a.date)) (a.track === "GTM" ? gtm : bd).add(a.companyKey);
+  }
+  let events = 0;
+  for (const key of keys) if ((eventsByCompany[key] || []).some((e) => inWindow(e.date))) events += 1;
+  const rate = (covered: number): CoverageRate => ({ covered, rate: keys.size ? covered / keys.size : null });
+  return { companies: keys.size, bd: rate(bd.size), gtm: rate(gtm.size), events: rate(events) };
 }
 
 // ─── Workstream ordering ────────────────────────────────────────────

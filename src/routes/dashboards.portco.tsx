@@ -20,7 +20,8 @@ import { ConnectMailboxButton } from "@/components/knowledge/ConnectMailboxButto
 import { computeScopeActivity } from "@/lib/dashboard-activity";
 import { useWorkstreams } from "@/lib/use-workstreams";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
-import { EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, type PortcoFacets } from "@/lib/portco-dashboard";
+import { EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
+import { useAsanaActivities } from "@/lib/use-activities";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { portCoKey } from "@/lib/portco-canonical";
@@ -211,6 +212,16 @@ function DashboardPage() {
     [ownedWorkstreams, scopeKeys],
   );
   const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
+  const { activities: portdevActivities, loading: activitiesLoading } = useAsanaActivities();
+  const coverage = useMemo(
+    () =>
+      portdevCoverage(
+        scopeKeys,
+        portdevActivities.map((a) => ({ track: a.track, companyKey: portCoKey(a.company || ""), ...(a.date ? { date: a.date } : {}) })),
+        eventsByPortco,
+      ),
+    [scopeKeys, portdevActivities, eventsByPortco],
+  );
 
   const groups: FilterGroup[] = [
     ...FACET_LABELS.map(([key, label]) => ({
@@ -328,7 +339,7 @@ function DashboardPage() {
             onOpenCompany={setDetailKey}
             below={<WorkstreamInventory kpis={kpis} loading={workstreamsLoading} />}
           >
-            <PortcoKpis kpis={kpis} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
+            <PortcoKpis kpis={kpis} coverage={coverage} coverageLoading={activitiesLoading} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
           </MatrixStatsPanel>
         </div>
       </div>

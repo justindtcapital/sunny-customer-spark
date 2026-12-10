@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FACETS, facetOptions, isActiveWorkstream, isDellWorkstream, matchesFacets, portcoKpis, sortWorkstreams } from "./portco-dashboard";
+import { EMPTY_FACETS, facetOptions, isActiveWorkstream, isDellWorkstream, matchesFacets, portcoKpis, portdevCoverage, sortWorkstreams } from "./portco-dashboard";
 
 const point = (key: string, over: Partial<{ stage: string; investor: string; sectors: string[]; priority: string }> = {}) => ({
   key, name: key.toUpperCase(), stage: "Series A", investor: "Nina", sectors: ["Security"], priority: "2 - Nurture", ...over,
@@ -37,10 +37,28 @@ describe("PortCo dashboard measures", () => {
     expect(k.activeWorkstreams).toBe(2);
     expect(k.completedWorkstreams).toBe(1);
     expect(k.covered).toBe(1);
-    expect(k.coverageRate).toBeCloseTo(1 / 3);
-    expect(k.highConviction).toEqual({ total: 2, engaged: 1, rate: 0.5 });
     expect(k.whiteSpace.map((c) => c.key)).toEqual(["b", "c"]);
     expect(k.activeBySegment).toEqual({ GTM: 1, BD: 1, Other: 0 });
+  });
+  it("counts PortDev coverage as companies in view with BD, GTM or event activity in the trailing 12 months", () => {
+    const now = Date.parse("2026-12-10");
+    const c = portdevCoverage(
+      new Set(["a", "b", "c", "d"]),
+      [
+        { track: "BD", date: "2026-11-01", companyKey: "a" },
+        { track: "BD", date: "2026-10-01", companyKey: "a" },
+        { track: "GTM", date: "2026-01-05", companyKey: "b" },
+        { track: "GTM", date: "2025-11-30", companyKey: "c" }, // older than 12 months
+        { track: "BD", companyKey: "c" }, // undated
+        { track: "BD", date: "2026-11-01", companyKey: "z" }, // not in view
+      ],
+      { a: [{ date: "2026-06-01" }], b: [{ date: "2027-02-01" }], d: [{ date: "2026-03-03" }] },
+      now,
+    );
+    expect(c.bd).toEqual({ covered: 1, rate: 0.25 });
+    expect(c.gtm).toEqual({ covered: 1, rate: 0.25 });
+    expect(c.events).toEqual({ covered: 2, rate: 0.5 });
+    expect(portdevCoverage(new Set(), [], {}, now).bd.rate).toBeNull();
   });
   it("counts only active workstreams with a Dell motion as Dell workstreams", () => {
     const k = portcoKpis([point("a")], [
