@@ -99,3 +99,50 @@ describe("recorded introductions", () => {
     expect(periodDetails(out, "introductions", "2026-12")[0]?.intro).toEqual({ person: "Andrew Stugart", company: "JPMC", website: "jpmorgan.com", note: "Founders met Andrew." });
   });
 });
+
+describe("first link is the introduction", () => {
+  const now = new Date("2026-12-10T00:00:00Z");
+  const intro = (companyKey: string, person: string, date: string, company = "") => ({ companyKey, title: "Note", person, date, ...(company ? { company } : {}) });
+  it("counts a company and a person once, at the first record linking them", () => {
+    const out = computeScopeActivity(new Set(["skan", "redis"]), [], {}, now, {
+      introductions: [intro("skan", "Ann Lee", "2026-12-02"), intro("skan", "Ann Lee", "2026-10-06"), intro("skan", "ann lee", "2026-11-09"), intro("redis", "Ann Lee", "2026-11-09"), intro("skan", "Raj Roy", "2026-11-09")],
+    });
+    expect(out.introductions.ttm).toBe(3);
+    expect(out.monthly.find((m) => m.month === "2026-10")?.introductions).toBe(1);
+    expect(out.monthly.find((m) => m.month === "2026-11")?.introductions).toBe(2);
+    expect(out.monthly.find((m) => m.month === "2026-12")?.introductions).toBe(0);
+  });
+  it("does not count a later record when the register already linked them", () => {
+    const people = [
+      contact({ name: "Ann Lee", company: "BigCo", portCoEngagements: [{ portco: "Skan", date: "2026-03-05", sources: ["direct introduction"] as never }] }),
+      contact({ name: "Raj Roy", company: "BigCo", portCoEngagements: [{ portco: "Skan", date: "2026-03-05", sources: ["activity interaction"] as never }] }),
+      contact({ name: "Eve Fan", company: "BigCo", portCoEngagements: [{ portco: "Skan", date: "2026-03-05", sources: ["event exposure"] as never }] }),
+    ];
+    const out = computeScopeActivity(new Set(["skan"]), people, {}, now, {
+      introductions: [intro("skan", "Ann Lee", "2026-11-09"), intro("skan", "Raj Roy", "2026-11-09"), intro("skan", "Eve Fan", "2026-11-09")],
+    });
+    // Ann: the register introduction. Raj: already working together, no introduction. Eve: only shared an event, so the note is the introduction.
+    expect(out.monthly.find((m) => m.month === "2026-03")?.introductions).toBe(1);
+    expect(out.monthly.find((m) => m.month === "2026-11")?.introductions).toBe(1);
+  });
+  it("never counts someone at the portfolio company itself", () => {
+    const people = [
+      contact({ name: "Chitrang Shah", company: "Savant Labs", email: "c@savantlabs.io", portCoEngagements: [{ portco: "Savant Labs", date: "2026-11-05", sources: ["direct introduction"] as never }] }),
+      contact({ name: "Tyler Jewell", company: "", email: "tyler@akka.io", portCoEngagements: [{ portco: "Akka", date: "2026-11-05", sources: ["direct introduction"] as never }] }),
+    ];
+    const out = computeScopeActivity(new Set(["savant labs", "akka"].map((k) => k)), people, {}, now, {
+      introductions: [intro("akka", "Jon Doe", "2026-11-09", "Akka")],
+    });
+    expect(out.introductions.all).toBe(0);
+  });
+  it("treats a first name and the full name on one company as one person, and skips the company's own and DTC people", () => {
+    const out = computeScopeActivity(new Set(["ascerta", "iotech"]), [], {}, now, {
+      introductions: [
+        intro("ascerta", "Ashlyn", "2026-12-04"), intro("ascerta", "Ashlyn Lackey", "2026-12-08", "Prudential"),
+        intro("iotech", "Brad Corrion", "2026-11-23", "IOTech Systems"), intro("ascerta", "Scott Darling", "2026-12-07", "Dell Technologies Capital"),
+      ],
+    });
+    expect(out.introductions.all).toBe(1);
+    expect(periodDetails(out, "introductions", "all")[0]?.date).toBe("2026-12-04");
+  });
+});

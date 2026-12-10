@@ -61,7 +61,7 @@ export interface ScopeTouch {
   owner?: string;
 }
 
-/** An introduction captured in a reviewed note or tracking email. */
+/** A portfolio company linked with an outside person in a reviewed note, tracking email or completed action. */
 export interface ScopeIntroduction {
   companyKey: string;
   title: string;
@@ -74,6 +74,29 @@ export interface ScopeIntroduction {
   note?: string;
   /** YYYY-MM-DD */
   date: string;
+}
+
+/** One person, however the record spells them: full name, or first name with their company. */
+export function introPersonKey(person: string | undefined, company?: string): string {
+  const name = (person || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!name) return "";
+  return name.includes(" ") || !company?.trim() ? name : `${name} @ ${portCoKey(company)}`;
+}
+
+const compact = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * True when the person is not a network contact for this portfolio company: they work
+ * at the company itself ("IOTech Systems" for IOTech) or at Dell Technologies Capital.
+ */
+export function isOwnCompany(companyKey: string, company: string | undefined, emailDomain = ""): boolean {
+  const key = compact(companyKey);
+  if (!key) return false;
+  const co = compact(company || "");
+  if (co && (co === key || /^(delltechnologiescapital|delltechcapital|dtc|dtcapital)$/.test(co))) return true;
+  if (co.length >= 4 && key.length >= 4 && (co.startsWith(key) || key.startsWith(co))) return true;
+  const label = compact(emailDomain.trim().split(".")[0] || "");
+  return !!label && !isSharedEmailDomain(emailDomain) && (label === key || (label.length >= 4 && key.length >= 4 && (label.startsWith(key) || key.startsWith(label))));
 }
 
 /** Who a portfolio company was introduced to. */
@@ -232,7 +255,8 @@ export function computeScopeActivity(
   const t90From = nowMs - 90 * 24 * 3600 * 1000;
 
   const introductions = emptyWindowed();
-  const registerIntroDays = new Set<string>();
+  /** Every time a company in view and an outside person are linked; the first per pair is the introduction. */
+  const links: { companyKey: string; personKey: string; t: number | null; counts: boolean; title: string; sub: string; intro: IntroParty }[] = [];
   const connections = emptyWindowed();
   const interactions = emptyWindowed();
   const events = emptyWindowed();
@@ -304,20 +328,25 @@ export function computeScopeActivity(
 
     const mail = (c.email || "").split("@")[1]?.trim().toLowerCase() || "";
     const party: IntroParty = { person: (c.name || "").trim(), company: (c.company || "").trim(), website: isSharedEmailDomain(mail) ? "" : mail, note: "" };
+    const personKey = introPersonKey(c.name) || (c.email || "").trim().toLowerCase();
     if (engagements.length > 0) {
       for (const e of engagements) {
-        const isIntro = (e.sources || []).some((s) =>
-          String(s).toLowerCase().includes("introduction"),
-        );
-        if (!isIntro) continue;
-        const t = ms(e.date || "");
-        if (t !== null) registerIntroDays.add(`${portCoKey(e.portco || "")}|${new Date(t).toISOString().slice(0, 10)}`);
-        bump(introductions, t, ttmFrom, t90From);
-        addMonthly(t, "introductions", c.name || "", [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), portCoKey(e.portco || ""), { intro: party });
+        const key = portCoKey(e.portco || "");
+        // Someone at the portfolio company itself was never introduced to it.
+        if (isOwnCompany(key, c.company, mail)) continue;
+        const sources = (e.sources || []).map((s) => String(s).toLowerCase());
+        // Being at the same event is not a connection; events have their own chart.
+        if (sources.length > 0 && sources.every((s) => s.includes("event exposure"))) continue;
+        links.push({
+          companyKey: key, personKey, t: ms(e.date || ""), counts: sources.some((s) => s.includes("introduction")),
+          title: c.name || "", sub: [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), intro: party,
+        });
       }
     } else {
-      introductions.all += legacyIntros.length;
-      for (const k of legacyIntros) addMonthly(null, "introductions", c.name || "", (c.company || "").trim(), k, { intro: party });
+      for (const k of legacyIntros) {
+        if (isOwnCompany(k, c.company, mail)) continue;
+        links.push({ companyKey: k, personKey, t: null, counts: true, title: c.name || "", sub: (c.company || "").trim(), intro: party });
+      }
     }
 
     for (const i of c.interactions || []) {
@@ -359,14 +388,48 @@ export function computeScopeActivity(
       ...(track ? { track } : {}), ...(owner ? { owner } : {}), ...(priority ? { priority } : {}),
     });
   }
-  // Recorded introductions add to the register; one already in the register for that company and day is not counted again.
+  // Saved records linking a company with an outside person join the register's links.
   for (const i of portdev.introductions || []) {
-    if (!keys.has(i.companyKey) || registerIntroDays.has(`${i.companyKey}|${i.date}`)) continue;
-    const t = ms(i.date);
-    bump(introductions, t, ttmFrom, t90From);
-    addMonthly(t, "introductions", i.title || i.person || "Introduction", parts(i.person, "recorded in notes").join(" · "), i.companyKey, {
+    if (!keys.has(i.companyKey) || isOwnCompany(i.companyKey, i.company)) continue;
+    links.push({
+      companyKey: i.companyKey, personKey: introPersonKey(i.person, i.company) || (i.company ? `@ ${portCoKey(i.company)}` : ""), t: ms(i.date),
+      counts: true,
+      title: i.title || i.person || "Introduction", sub: parts(i.person, "recorded in Venture Pulse").join(" · "),
       intro: { person: (i.person || "").trim(), company: (i.company || "").trim(), website: (i.website || "").trim(), note: (i.note || i.title || "").trim() },
     });
+  }
+  // The first time a company and a person are linked is the introduction; everything
+  // after is follow-on activity. Undated links are the oldest on record.
+  links.sort((a, b) => (a.t ?? -Infinity) - (b.t ?? -Infinity) || Number(!a.personKey) - Number(!b.personKey) || Number(b.counts) - Number(a.counts));
+  const linked = new Set<string>();
+  // "Ashlyn" and "Ashlyn Lackey" on the same company are one person.
+  const firstNames = new Map<string, Set<string>>();
+  const samePerson = (companyKey: string, personKey: string): boolean => {
+    if (linked.has(`${companyKey}|${personKey}`)) return true;
+    const name = personKey.split(" @ ")[0] || "";
+    const first = name.split(" ")[0] || "";
+    const known = firstNames.get(`${companyKey}|${first}`);
+    if (!first || personKey.startsWith("@")) return false;
+    const match = !!known && (!name.includes(" ") || [...known].some((k) => !k.includes(" ")));
+    firstNames.set(`${companyKey}|${first}`, (known || new Set()).add(name));
+    return match;
+  };
+  const introDays = new Set<string>();
+  for (const l of links) {
+    const day = l.t === null ? "" : new Date(l.t).toISOString().slice(0, 10);
+    if (l.personKey) {
+      const known = samePerson(l.companyKey, l.personKey);
+      linked.add(`${l.companyKey}|${l.personKey}`);
+      if (known) continue;
+      // An older activity log entry shows they already knew each other, without being an introduction.
+      if (!l.counts) continue;
+    } else if (introDays.has(`${l.companyKey}|${day}`)) {
+      // A described introduction naming nobody adds nothing when that company already has one that day.
+      continue;
+    }
+    introDays.add(`${l.companyKey}|${day}`);
+    bump(introductions, l.t, ttmFrom, t90From);
+    addMonthly(l.t, "introductions", l.title, l.sub, l.companyKey, { intro: l.intro });
   }
   for (const a of portdev.touches || []) {
     if (!keys.has(a.companyKey)) continue;

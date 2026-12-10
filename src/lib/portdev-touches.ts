@@ -137,21 +137,39 @@ export interface RecordedIntroduction {
   /** YYYY-MM-DD */
   date: string;
   title: string;
-  /** Outside person the companies were introduced to; "" when the record names nobody outside the team. */
+  /** Outside person the companies were connected to; "" when the record names nobody outside the team. */
   person: string;
   /** That person's company (or the company alone when no person is named), when the record states it. */
   company?: string;
   companies: string[];
-  /** What the record says about the introduction. */
+  /** What the record says. */
   note?: string;
+  /** True when the record itself is described as an introduction. */
+  typed: boolean;
+}
+
+/** A person written as a work email ("matt.dunfee@dell.com") reads as their name. */
+export function personName(value: string): string {
+  const v = value.trim();
+  const m = /^([a-z]+)[._]([a-z]+)@[\w.-]+$/i.exec(v);
+  if (!m) return v;
+  const cap = (w: string | undefined) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "");
+  return `${cap(m[1])} ${cap(m[2])}`;
+}
+
+/** A person cell sometimes holds a sentence instead of a name; only short name-like values count as a person. */
+export function looksLikeName(value: string): boolean {
+  const v = value.trim();
+  return !!v && v.length <= 50 && v.split(/\s+/).length <= 5 && !/[:.!?]\s|[:.!?]$|\d{2}|[/\[\]@]/.test(v);
 }
 
 /**
- * Introductions captured in reviewed notes and tracking email: items typed as an
- * introduction (not reminders or completed actions) that name a company. One entry
- * per outside person named (teammates are not network people; one entry when nobody
- * outside is named), so the count is each company introduced to each person.
- * Unconfirmed alias email never counts.
+ * Every time a saved record links a portfolio company with an outside person:
+ * reviewed notes, confirmed tracking email and completed actions (never scheduled
+ * reminders or unconfirmed alias email). One entry per outside person named
+ * (teammates are not network people). The dashboard counts the first link of each
+ * company and person as the introduction. A record described as an introduction
+ * that names nobody outside still gives one entry per company.
  */
 export function recordedIntroductions(
   rows: readonly HarvestRow[],
@@ -166,22 +184,31 @@ export function recordedIntroductions(
   const out: RecordedIntroduction[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
-    if (row.track === "Follow-up" || row.type === "follow-up" || row.activityId.startsWith("action:")) continue;
-    if (!/intro/i.test(row.type)) continue;
+    const isAction = row.activityId.startsWith("action:");
+    if (row.track === "Follow-up" || (row.type === "follow-up" && !isAction)) continue;
     if (!opts.registered(row)) continue;
+    const typed = /intro/i.test(row.type) || (isAction && /^\s*intro/i.test(row.title));
     const date = activityDay(row.date) || activityDay(opts.recordOf(row.recordId)?.date || "");
     if (!date) continue;
-    // Who the company was introduced to, as captured; otherwise the outside people the item names.
+    // A company named in the person field is not a person.
+    const portcoNames = new Set(touchCompanies(row.portco).map((c) => c.toLowerCase()));
+    // Who the company was connected to, as captured; otherwise the outside people the item names.
     const captured = parseIntroducedTo(row.introducedTo).filter((t) => !t.name || !opts.isTeammate?.(t.name));
-    const outside: IntroducedTo[] = captured.length ? captured : touchCompanies(row.person).filter((p) => !opts.isTeammate?.(p)).map((name) => ({ name, company: "" }));
-    // A teammate being introduced to someone is not a portfolio company introduction.
-    if (!outside.length && opts.namesTeammate?.(row.title)) continue;
+    const outside: IntroducedTo[] = captured.length
+      ? captured
+      : touchCompanies(row.person).map(personName).filter((p) => looksLikeName(p) && !opts.isTeammate?.(p) && !portcoNames.has(p.toLowerCase())).map((name) => ({ name, company: "" }));
+    if (!outside.length) {
+      // Only a record described as an introduction counts without a named person,
+      // and a teammate being introduced to someone is not a portfolio company introduction.
+      if (!typed || isAction || opts.namesTeammate?.(row.title)) continue;
+    }
+    const source = row.recordId || row.activityId;
     const note = row.summary.replace(/\s+/g, " ").trim().slice(0, 240);
     for (const to of outside.length ? outside : [{ name: "", company: "" }]) {
       const person = to.name;
       const who = (to.name || to.company).toLowerCase();
       const companies = touchCompanies(row.portco).filter((c) => {
-        const any = `${row.recordId}|${c.toLowerCase()}`;
+        const any = `${source}|${c.toLowerCase()}`;
         const key = `${any}|${who}`;
         // An item naming nobody outside adds nothing once that company is already counted for this source.
         if (seen.has(key) || (!who && seen.has(any))) return false;
@@ -189,7 +216,7 @@ export function recordedIntroductions(
         seen.add(any);
         return true;
       });
-      if (companies.length) out.push({ date, title: row.title, person, ...(to.company ? { company: to.company } : {}), companies, ...(note ? { note } : {}) });
+      if (companies.length) out.push({ date, title: row.title, person, ...(to.company ? { company: to.company } : {}), companies, ...(note ? { note } : {}), typed });
     }
   }
   return out;

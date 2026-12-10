@@ -95,7 +95,7 @@ describe("recordedIntroductions", () => {
       row({ activityId: "i6", recordId: "n3", type: "meeting", title: "Intro call" }),
     ];
     const out = recordedIntroductions(rows, { recordOf: (id) => (records as Record<string, typeof records.e1>)[id], registered: (r) => r.recordId !== "e1" });
-    expect(out).toEqual([{ date: "2026-11-03", title: "Call", person: "Richard", companies: ["Skan", "Mirantis"] }]);
+    expect(out).toEqual([{ date: "2026-11-03", title: "Call", person: "Richard", companies: ["Skan", "Mirantis"], typed: true }]);
   });
 });
 
@@ -107,7 +107,7 @@ describe("teammate introductions", () => {
     ];
     const team = (n: string) => n === "Shane Earley";
     const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: team, namesTeammate: (t) => t.includes("Shane Earley") });
-    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction to JLL", person: "", companies: ["IOTech"], note: "Shane introduced IOTech to JLL." }]);
+    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction to JLL", person: "", companies: ["IOTech"], note: "Shane introduced IOTech to JLL.", typed: true }]);
   });
 });
 
@@ -121,7 +121,7 @@ describe("who an introduction was to", () => {
   it("counts each company to each captured person, with their company, even when the item names only a teammate", () => {
     const rows = [row({ activityId: "i1", recordId: "n1", type: "introduction made", title: "Introduction of multiple portfolio companies", portco: "Exotec, IOTech, OLOID", person: "Shane Earley", introducedTo: "Ben Cooper @ Revantage" })];
     const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: (n) => n === "Shane Earley", namesTeammate: () => false });
-    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction of multiple portfolio companies", person: "Ben Cooper", company: "Revantage", companies: ["Exotec", "IOTech", "OLOID"] }]);
+    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction of multiple portfolio companies", person: "Ben Cooper", company: "Revantage", companies: ["Exotec", "IOTech", "OLOID"], typed: true }]);
   });
   it("counts two people as two, and a company with no named person once", () => {
     const rows = [
@@ -136,5 +136,29 @@ describe("who an introduction was to", () => {
 describe("touchCompanies", () => {
   it("splits a multi-company tag", () => {
     expect(touchCompanies("Sycamore, MavenAGI; Skan")).toEqual(["Sycamore", "MavenAGI", "Skan"]);
+  });
+});
+
+describe("links from any saved record", () => {
+  const opts = { recordOf: () => undefined, registered: () => true, isTeammate: (n: string) => n === "Chris Falloon" };
+  it("takes a completed action or a meeting naming a company and an outside person, not a reminder", () => {
+    const rows = [
+      row({ activityId: "action:1", recordId: "", type: "follow-up", track: "BD", title: "Follow-up: Security Investments", portco: "Cequence, Terra", person: "Ashlyn Lackey" }),
+      row({ activityId: "m1", recordId: "n1", type: "meeting held", portco: "Skan", person: "Cathy Arledge, Chris Falloon" }),
+      row({ activityId: "r1", recordId: "n2", type: "follow-up", track: "Follow-up", portco: "Skan", person: "Pat Lee" }),
+    ];
+    const out = recordedIntroductions(rows, opts);
+    expect(out.map((i) => [i.person, i.companies, i.typed])).toEqual([["Ashlyn Lackey", ["Cequence", "Terra"], false], ["Cathy Arledge", ["Skan"], false]]);
+  });
+  it("ignores ordinary activity naming nobody outside, and a sentence in the person field", () => {
+    const rows = [
+      row({ activityId: "m1", recordId: "n1", type: "meeting held", portco: "Skan", person: "Chris Falloon" }),
+      row({ activityId: "action:2", recordId: "", type: "logged-action", portco: "Savant", person: "Follow up: Set up a three-way call with chitrang once Pamela has reviewed the documents." }),
+    ];
+    expect(recordedIntroductions(rows, opts)).toEqual([]);
+  });
+  it("reads a work email as a name and drops a company named as a person", () => {
+    const rows = [row({ activityId: "m1", recordId: "n1", type: "meeting held", portco: "MaxIQ, Druva", person: "MaxIQ, matt.dunfee@dell.com, Tom / Julie" })];
+    expect(recordedIntroductions(rows, opts).map((i) => i.person)).toEqual(["Matt Dunfee"]);
   });
 });
