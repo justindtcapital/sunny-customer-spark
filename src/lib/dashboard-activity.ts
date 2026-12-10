@@ -60,6 +60,15 @@ export interface ScopeTouch {
   owner?: string;
 }
 
+/** An introduction captured in a reviewed note or tracking email. */
+export interface ScopeIntroduction {
+  companyKey: string;
+  title: string;
+  person?: string;
+  /** YYYY-MM-DD */
+  date: string;
+}
+
 /** One record behind a bar in the monthly charts (trailing 12 months only). */
 export interface ActivityDetail {
   series: ActivitySeries;
@@ -169,13 +178,14 @@ export function computeScopeActivity(
   contacts: Contact[],
   eventsByPortco: Record<string, PortfolioEvent[]>,
   now: Date = new Date(),
-  portdev: { workstreams?: ScopeWorkstream[]; touches?: ScopeTouch[] } = {},
+  portdev: { workstreams?: ScopeWorkstream[]; touches?: ScopeTouch[]; introductions?: ScopeIntroduction[] } = {},
 ): ScopeActivity {
   const nowMs = now.getTime();
   const ttmFrom = nowMs - 365 * 24 * 3600 * 1000;
   const t90From = nowMs - 90 * 24 * 3600 * 1000;
 
   const introductions = emptyWindowed();
+  const registerIntroDays = new Set<string>();
   const connections = emptyWindowed();
   const interactions = emptyWindowed();
   const events = emptyWindowed();
@@ -250,6 +260,7 @@ export function computeScopeActivity(
         );
         if (!isIntro) continue;
         const t = ms(e.date || "");
+        if (t !== null) registerIntroDays.add(`${portCoKey(e.portco || "")}|${new Date(t).toISOString().slice(0, 10)}`);
         bump(introductions, t, ttmFrom, t90From);
         addMonthly(t, "introductions", c.name || "", [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), portCoKey(e.portco || ""));
       }
@@ -295,6 +306,13 @@ export function computeScopeActivity(
     addMonthly(t, "workstreams", w.name, parts(track, w.status, priority, owner).join(" · "), w.companyKey, {
       ...(track ? { track } : {}), ...(owner ? { owner } : {}), ...(priority ? { priority } : {}),
     });
+  }
+  // Recorded introductions add to the register; one already in the register for that company and day is not counted again.
+  for (const i of portdev.introductions || []) {
+    if (!keys.has(i.companyKey) || registerIntroDays.has(`${i.companyKey}|${i.date}`)) continue;
+    const t = ms(i.date);
+    bump(introductions, t, ttmFrom, t90From);
+    addMonthly(t, "introductions", i.title || i.person || "Introduction", parts(i.person, "recorded in notes").join(" · "), i.companyKey);
   }
   for (const a of portdev.touches || []) {
     if (!keys.has(a.companyKey)) continue;

@@ -8,6 +8,7 @@ import { buildActivities } from "./sheets.server";
 import { loadAttributionCorrections } from "./activity-attribution.server";
 import { applyAttributionCorrections } from "@/lib/activity-canonical";
 import type { PortfolioEvent, AsanaEvent, AsanaActivity } from "@/lib/types";
+import type { RecordedIntroduction } from "@/lib/portdev-touches";
 
 export interface AsanaPortcoData {
   fieldsByCompanyName: Record<string, Record<string, string>>;
@@ -81,10 +82,10 @@ export const fetchAsanaActivities = createServerFn({ method: "GET" }).handler(
  */
 export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
   .middleware([requireTeamAuth])
-  .handler(async (): Promise<AsanaActivity[]> => {
+  .handler(async (): Promise<{ activities: AsanaActivity[]; introductions: RecordedIntroduction[] }> => {
     const { listHarvestedActivities, listKnowledgeRecords } = await import("./knowledge.server");
     const { reviewMap, isRegisteredActivity } = await import("./notes-inbox.server");
-    const { harvestedTouches, mergeTouches } = await import("@/lib/portdev-touches");
+    const { harvestedTouches, mergeTouches, recordedIntroductions } = await import("@/lib/portdev-touches");
     const { canonicalOwnerName } = await import("@/lib/user-ownership");
     const legacy = await buildActivities()
       .then(async (a) => applyAttributionCorrections(a, await loadAttributionCorrections().catch(() => [])))
@@ -92,15 +93,18 @@ export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
     try {
       const [rows, records, reviews] = await Promise.all([listHarvestedActivities(), listKnowledgeRecords(), reviewMap()]);
       const recordById = new Map(records.map((r) => [r.recordId, r]));
+      const registered = (row: { recordId: string }) => isRegisteredActivity(recordById.get(row.recordId)?.sourceType || "", reviews.get(row.recordId));
+      const recordOf = (id: string) => recordById.get(id);
+      const introductions = recordedIntroductions(rows, { recordOf, registered });
       const harvested = harvestedTouches(rows, {
-        recordOf: (id) => recordById.get(id),
+        recordOf,
         reviewTracksOf: (id) => reviews.get(id)?.activityTracks,
-        registered: (row) => isRegisteredActivity(recordById.get(row.recordId)?.sourceType || "", reviews.get(row.recordId)),
+        registered,
       }).map((a) => (a.owner ? { ...a, owner: canonicalOwnerName(a.owner) || a.owner } : a));
-      return mergeTouches(legacy, harvested);
+      return { activities: mergeTouches(legacy, harvested), introductions };
     } catch (err) {
       console.error("[activity] saved activity read failed:", err);
-      return legacy;
+      return { activities: legacy, introductions: [] };
     }
   });
 

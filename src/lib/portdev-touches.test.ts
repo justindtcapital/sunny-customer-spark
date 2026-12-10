@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDay, harvestedTouches, inferActionTracks, mergeTouches, touchCompanies, type HarvestRow } from "./portdev-touches";
+import { activityDay, harvestedTouches, recordedIntroductions, inferActionTracks, mergeTouches, touchCompanies, type HarvestRow } from "./portdev-touches";
 
 const row = (p: Partial<HarvestRow>): HarvestRow => ({
   activityId: "a1", recordId: "r1", date: "2026-11-03", track: "BD", type: "meeting", title: "Call",
@@ -73,6 +73,22 @@ describe("inferActionTracks", () => {
     expect(inferActionTracks({ priorTrack: "BD" })).toEqual(["BD"]);
     expect(inferActionTracks({ sourceType: "gmail-gtm" })).toEqual(["GTM"]);
     expect(inferActionTracks({ sourceType: "granola", reviewTracks: ["Network"] })).toEqual([]);
+  });
+});
+
+describe("recordedIntroductions", () => {
+  it("counts an introduction once per source and company, never reminders or unconfirmed email", () => {
+    const records = { e1: { sourceType: "gmail-bd", sourceId: "t", title: "Intro", date: "2026-11-05" } };
+    const rows = [
+      row({ activityId: "i1", recordId: "n1", type: "introduction made", portco: "Skan, Mirantis", person: "Richard" }),
+      row({ activityId: "i2", recordId: "n1", type: "introduction", portco: "Skan" }),
+      row({ activityId: "i3", recordId: "n1", type: "follow-up", track: "Follow-up", title: "Intro follow-up" }),
+      row({ activityId: "i4", recordId: "n2", type: "introduction", portco: "" }),
+      row({ activityId: "i5", recordId: "e1", type: "introduction" }),
+      row({ activityId: "i6", recordId: "n3", type: "meeting", title: "Intro call" }),
+    ];
+    const out = recordedIntroductions(rows, { recordOf: (id) => (records as Record<string, typeof records.e1>)[id], registered: (r) => r.recordId !== "e1" });
+    expect(out).toEqual([{ date: "2026-11-03", title: "Call", person: "Richard", companies: ["Skan", "Mirantis"] }]);
   });
 });
 

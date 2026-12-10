@@ -223,7 +223,7 @@ function DashboardPage() {
     [ownedWorkstreams, scopeKeys],
   );
   const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
-  const { activities: portdevActivities, loading: activitiesLoading } = usePortdevActivities();
+  const { activities: portdevActivities, introductions: recordedIntros, loading: activitiesLoading } = usePortdevActivities();
   const activity = useMemo(
     () =>
       computeScopeActivity(scopeKeys, contacts, eventsByPortco, new Date(), {
@@ -236,6 +236,9 @@ function DashboardPage() {
           owner: canonicalOwnerName(w.owner) || w.owner,
           lastActivity: w.lastActivity,
         })),
+        introductions: recordedIntros.flatMap((i) =>
+          [...new Set(i.companies.map(portCoKey))].map((companyKey) => ({ companyKey, title: i.title, date: i.date, ...(i.person ? { person: i.person } : {}) })),
+        ),
         touches: portdevActivities.map((a) => {
           const owner = canonicalOwnerName(a.owner || "") || a.owner;
           // An activity tagged with several companies counts once, under the first one in view.
@@ -244,7 +247,7 @@ function DashboardPage() {
           return { track: a.track, companyKey, name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
         }),
       }),
-    [scopeKeys, contacts, eventsByPortco, scopeWorkstreams, portdevActivities],
+    [scopeKeys, contacts, eventsByPortco, scopeWorkstreams, portdevActivities, recordedIntros],
   );
   const coverage = useMemo(
     () =>

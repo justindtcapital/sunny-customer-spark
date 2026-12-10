@@ -6,6 +6,10 @@
 import { useEffect, useState } from "react";
 import { fetchAsanaActivities, fetchPortdevActivitiesFn } from "@/utils/asana.functions";
 import type { AsanaActivity } from "@/lib/types";
+import type { RecordedIntroduction } from "@/lib/portdev-touches";
+
+type PortdevData = { activities: AsanaActivity[]; introductions: RecordedIntroduction[] };
+const NO_PORTDEV: PortdevData = { activities: [], introductions: [] };
 
 let cache: AsanaActivity[] | null = null;
 let inflight: Promise<AsanaActivity[]> | null = null;
@@ -42,12 +46,12 @@ export function useAsanaActivities() {
   return { activities, loading };
 }
 
-let portdevCache: AsanaActivity[] | null = null;
-let portdevInflight: Promise<AsanaActivity[]> | null = null;
+let portdevCache: PortdevData | null = null;
+let portdevInflight: Promise<PortdevData> | null = null;
 
 /** BD/GTM activity for dashboards: the older log plus everything recorded in Venture Pulse. */
 export function usePortdevActivities() {
-  const [activities, setActivities] = useState<AsanaActivity[]>(portdevCache ?? []);
+  const [data, setData] = useState<PortdevData>(portdevCache ?? NO_PORTDEV);
   const [loading, setLoading] = useState(portdevCache === null);
 
   useEffect(() => {
@@ -61,12 +65,12 @@ export function usePortdevActivities() {
         })
         .catch(() => {
           portdevInflight = null;
-          return [];
+          return NO_PORTDEV;
         });
     }
     portdevInflight.then((a) => {
       if (!cancelled) {
-        setActivities(a);
+        setData(a);
         setLoading(false);
       }
     });
@@ -75,5 +79,5 @@ export function usePortdevActivities() {
     };
   }, []);
 
-  return { activities, loading };
+  return { activities: data.activities, introductions: data.introductions, loading };
 }

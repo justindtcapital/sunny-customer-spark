@@ -66,3 +66,17 @@ describe("records behind the activity bars", () => {
     expect(activityDetails(a.details, "introductions", null).map((d) => d.title)).toEqual(["Jane Smith"]);
   });
 });
+
+describe("recorded introductions", () => {
+  it("adds introductions captured in notes to the month they happened, for companies in view only", () => {
+    const now = new Date("2026-12-10T00:00:00Z");
+    const out = computeScopeActivity(new Set(["skan"]), [], {}, now, {
+      introductions: [
+        { companyKey: "skan", title: "Intro to Dell ISG", person: "Richard", date: "2026-11-20" },
+        { companyKey: "other", title: "Elsewhere", date: "2026-11-20" },
+      ],
+    });
+    expect(out.monthly.find((m) => m.month === "2026-11")?.introductions).toBe(1);
+    expect(out.introductions.ttm).toBe(1);
+  });
+});

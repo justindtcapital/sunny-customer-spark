@@ -117,6 +117,42 @@ export function harvestedTouches(
   return out;
 }
 
+export interface RecordedIntroduction {
+  /** YYYY-MM-DD */
+  date: string;
+  title: string;
+  person: string;
+  companies: string[];
+}
+
+/**
+ * Introductions captured in reviewed notes and tracking email: items typed as an
+ * introduction (not reminders or completed actions) that name a company, once per
+ * source record and company. Unconfirmed alias email never counts.
+ */
+export function recordedIntroductions(
+  rows: readonly HarvestRow[],
+  opts: { recordOf: (recordId: string) => HarvestRecordInfo | undefined; registered: (row: HarvestRow) => boolean },
+): RecordedIntroduction[] {
+  const out: RecordedIntroduction[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.track === "Follow-up" || row.type === "follow-up" || row.activityId.startsWith("action:")) continue;
+    if (!/intro/i.test(row.type)) continue;
+    if (!opts.registered(row)) continue;
+    const date = activityDay(row.date) || activityDay(opts.recordOf(row.recordId)?.date || "");
+    const companies = touchCompanies(row.portco).filter((c) => {
+      const key = `${row.recordId}|${c.toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (!date || !companies.length) continue;
+    out.push({ date, title: row.title, person: row.person, companies });
+  }
+  return out;
+}
+
 const sameItemKey = (a: AsanaActivity) => `${a.track}|${a.date || ""}|${a.name.trim().toLowerCase()}`;
 
 /** The older BD/GTM log plus saved records, each item once (older log wins). */
