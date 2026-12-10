@@ -135,7 +135,7 @@ export function MatrixStatsPanel({
             <Stat label="Companies" value={String(stats.companies)} />
           )}
           <Stat
-            label={scopeKind === "company" ? "Sales / GTM maturity" : "Avg sales / GTM maturity"}
+            label="Sales / GTM maturity"
             value={`${stats.avgSales === null ? "—" : stats.avgSales.toFixed(1)} / ${stats.avgGtm === null ? "—" : stats.avgGtm.toFixed(1)}`}
           />
         </div>
