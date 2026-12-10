@@ -9,6 +9,13 @@ const ws = (companyKey: string, over: Record<string, unknown> = {}) => ({
   workstreamPriority: "2 - Medium", sellInStatus: "", maturity: "", gtmMaturity: "", category: "", ...over,
 });
 
+describe("priority filter order", () => {
+  it("lists Needle Mover, then Nurture, then Back Burner", () => {
+    const pts = ["Back Burner", "Nurture", "1 - Needle Mover"].map((priority, i) => point(`c${i}`, { priority }));
+    expect(facetOptions(pts, {}).priorities.map((o) => o.value)).toEqual(["Needle Mover", "Nurture", "Back Burner"]);
+  });
+});
+
 describe("PortCo dashboard filters", () => {
   const fields = { "Most Recent Round Date": "2026-03-01", "Original Investment Date": "2021-06-15" };
   it("shows every company when nothing is selected", () => {
@@ -32,7 +39,7 @@ describe("PortCo dashboard filters", () => {
   });
   it("lists Exited at the bottom of the priorities", () => {
     const opts = facetOptions([point("a", { priority: "Exited" }), point("b", { priority: "3 - Back-Burner" }), point("c", { priority: "1 - Needle Mover" })], {});
-    expect(opts.priorities.map((o) => o.value)).toEqual(["Back-Burner", "Needle Mover", "Exited"]);
+    expect(opts.priorities.map((o) => o.value)).toEqual(["Needle Mover", "Back-Burner", "Exited"]);
   });
   it("lists only choices present in the data, with company counts", () => {
     const opts = facetOptions([point("a"), point("b", { stage: "Seed", sectors: ["Security", "Data"] })], { a: fields, b: {} });

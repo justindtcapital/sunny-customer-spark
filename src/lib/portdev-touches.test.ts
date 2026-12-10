@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDay, harvestedTouches, recordedIntroductions, inferActionTracks, mergeTouches, touchCompanies, type HarvestRow } from "./portdev-touches";
+import { activityDay, harvestedTouches, recordedIntroductions, parseIntroducedTo, formatIntroducedTo, inferActionTracks, mergeTouches, touchCompanies, type HarvestRow } from "./portdev-touches";
 
 const row = (p: Partial<HarvestRow>): HarvestRow => ({
   activityId: "a1", recordId: "r1", date: "2026-11-03", track: "BD", type: "meeting", title: "Call",
@@ -108,6 +108,28 @@ describe("teammate introductions", () => {
     const team = (n: string) => n === "Shane Earley";
     const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: team, namesTeammate: (t) => t.includes("Shane Earley") });
     expect(out).toEqual([{ date: "2026-11-03", title: "Introduction to JLL", person: "", companies: ["IOTech"], note: "Shane introduced IOTech to JLL." }]);
+  });
+});
+
+describe("who an introduction was to", () => {
+  it("reads and writes the Introduced To cell", () => {
+    expect(parseIntroducedTo("Ben Cooper @ Revantage; @ JLL; Brian")).toEqual([
+      { name: "Ben Cooper", company: "Revantage" }, { name: "", company: "JLL" }, { name: "Brian", company: "" },
+    ]);
+    expect(formatIntroducedTo([{ name: "Ben Cooper", company: "Revantage" }, { name: "", company: "JLL" }])).toBe("Ben Cooper @ Revantage; @ JLL");
+  });
+  it("counts each company to each captured person, with their company, even when the item names only a teammate", () => {
+    const rows = [row({ activityId: "i1", recordId: "n1", type: "introduction made", title: "Introduction of multiple portfolio companies", portco: "Exotec, IOTech, OLOID", person: "Shane Earley", introducedTo: "Ben Cooper @ Revantage" })];
+    const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: (n) => n === "Shane Earley", namesTeammate: () => false });
+    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction of multiple portfolio companies", person: "Ben Cooper", company: "Revantage", companies: ["Exotec", "IOTech", "OLOID"] }]);
+  });
+  it("counts two people as two, and a company with no named person once", () => {
+    const rows = [
+      row({ activityId: "i1", recordId: "n1", type: "introduction", portco: "Sycamore", introducedTo: "Ann Lee @ Dell; Raj Roy @ Dell" }),
+      row({ activityId: "i2", recordId: "n2", type: "introduction", portco: "IOTech", introducedTo: "@ JLL" }),
+    ];
+    const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true });
+    expect(out.map((i) => [i.person, i.company, i.companies.length])).toEqual([["Ann Lee", "Dell", 1], ["Raj Roy", "Dell", 1], ["", "JLL", 1]]);
   });
 });
 

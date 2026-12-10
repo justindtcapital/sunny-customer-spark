@@ -17,6 +17,22 @@ export interface HarvestRow {
   owner: string;
   summary: string;
   sourceUrl: string;
+  /** Introductions only: "Name @ Company; Name @ Company". */
+  introducedTo?: string;
+}
+
+export interface IntroducedTo { name: string; company: string }
+
+/** Reads the "Introduced To" cell: "Ben Cooper @ Revantage; JLL" (a lone value with no "@" is a person's name). */
+export function parseIntroducedTo(cell: string | undefined): IntroducedTo[] {
+  return (cell || "").split(";").map((part) => {
+    const [name = "", ...rest] = part.split("@");
+    return { name: name.trim(), company: rest.join("@").trim() };
+  }).filter((t) => t.name || t.company);
+}
+
+export function formatIntroducedTo(list: readonly IntroducedTo[] | undefined): string {
+  return (list || []).filter((t) => t.name.trim() || t.company.trim()).map((t) => `${t.name.trim()} @ ${t.company.trim()}`.trim()).join("; ");
 }
 
 export interface HarvestRecordInfo {
@@ -123,6 +139,8 @@ export interface RecordedIntroduction {
   title: string;
   /** Outside person the companies were introduced to; "" when the record names nobody outside the team. */
   person: string;
+  /** That person's company (or the company alone when no person is named), when the record states it. */
+  company?: string;
   companies: string[];
   /** What the record says about the introduction. */
   note?: string;
@@ -153,21 +171,25 @@ export function recordedIntroductions(
     if (!opts.registered(row)) continue;
     const date = activityDay(row.date) || activityDay(opts.recordOf(row.recordId)?.date || "");
     if (!date) continue;
-    const outside = touchCompanies(row.person).filter((p) => !opts.isTeammate?.(p));
+    // Who the company was introduced to, as captured; otherwise the outside people the item names.
+    const captured = parseIntroducedTo(row.introducedTo).filter((t) => !t.name || !opts.isTeammate?.(t.name));
+    const outside: IntroducedTo[] = captured.length ? captured : touchCompanies(row.person).filter((p) => !opts.isTeammate?.(p)).map((name) => ({ name, company: "" }));
     // A teammate being introduced to someone is not a portfolio company introduction.
     if (!outside.length && opts.namesTeammate?.(row.title)) continue;
     const note = row.summary.replace(/\s+/g, " ").trim().slice(0, 240);
-    for (const person of outside.length ? outside : [""]) {
+    for (const to of outside.length ? outside : [{ name: "", company: "" }]) {
+      const person = to.name;
+      const who = (to.name || to.company).toLowerCase();
       const companies = touchCompanies(row.portco).filter((c) => {
         const any = `${row.recordId}|${c.toLowerCase()}`;
-        const key = `${any}|${person.toLowerCase()}`;
+        const key = `${any}|${who}`;
         // An item naming nobody outside adds nothing once that company is already counted for this source.
-        if (seen.has(key) || (!person && seen.has(any))) return false;
+        if (seen.has(key) || (!who && seen.has(any))) return false;
         seen.add(key);
         seen.add(any);
         return true;
       });
-      if (companies.length) out.push({ date, title: row.title, person, companies, ...(note ? { note } : {}) });
+      if (companies.length) out.push({ date, title: row.title, person, ...(to.company ? { company: to.company } : {}), companies, ...(note ? { note } : {}) });
     }
   }
   return out;

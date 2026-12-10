@@ -30,6 +30,7 @@ import {
   type WorkstreamLink,
 } from "./knowledge.server";
 import { sha256Hex } from "./sha256";
+import { formatIntroducedTo } from "@/lib/portdev-touches";
 
 const TRACKS: Array<{ track: string; sourceType: RecordSourceType; env: string; fallback?: string }> = [
   { track: "BD", sourceType: "gmail-bd", env: "GMAIL_BD_ALIAS" },
@@ -246,6 +247,7 @@ export async function runKnowledgeHarvest(
             title: a.title || newest.subject,
             portco: extraction.portco,
             person: a.person,
+            introducedTo: formatIntroducedTo(a.introducedTo),
             owner: sender,
             summary: a.summary,
             sourceUrl: newest.permalink,
@@ -415,10 +417,10 @@ export async function ingestNote(input: {
     textRef: driveId, sourceUrl: driveUrl, createdAt: now,
   }]);
   if (input.importedBy) await setHarvestState(`importedBy:${recordId}`, input.importedBy);
-  const acts = ex.activities.length ? ex.activities : [{ type: "meeting", title, person: "", summary: ex.summary }];
+  const acts = ex.activities.length ? ex.activities : [{ type: "meeting", title, person: "", summary: ex.summary, introducedTo: [] }];
   await saveHarvestedActivities(acts.map((a, i) => ({
     activityId: sha256Hex(`${recordId}:${a.type}:${i}`).slice(0, 24), recordId, date, track: input.sourceType === "upload" ? "Meeting – Upload" : "Meeting – Drive",
-    type: a.type || "meeting", title: a.title || title, portco: ex.portco, person: a.person, owner: input.importedBy || "",
+    type: a.type || "meeting", title: a.title || title, portco: ex.portco, person: a.person, introducedTo: formatIntroducedTo(a.introducedTo), owner: input.importedBy || "",
     summary: a.summary, sourceUrl: driveUrl, createdAt: now,
   })));
   if (ex.workstreamName && ex.portco) {

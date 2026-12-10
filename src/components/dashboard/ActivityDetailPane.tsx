@@ -51,7 +51,7 @@ function IntroRow({ d, company, website }: { d: ActivityDetail; company: string;
       <span className="min-w-0">
         <span className="line-clamp-2 text-xs leading-snug text-foreground">
           <span className="font-semibold">{company || "Portfolio company"}</span>{" "}
-          {to ? <>introduced to <span className="font-medium">{to}</span></> : <span className="text-muted-foreground">introduction — person not recorded</span>}
+          {to ? <>introduced to <span className="font-medium">{to}</span></> : <>· {d.title}</>}
         </span>
         <span className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
           <span className="tabular-nums">{d.date || "No date"}</span>{intro.note ? ` · ${intro.note}` : ""}

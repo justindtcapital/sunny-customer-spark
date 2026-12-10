@@ -22,7 +22,7 @@ export interface PortcoFacets {
 }
 export const EMPTY_FACETS: PortcoFacets = { phases: [], roundYears: [], originalYears: [], investors: [], domains: [], priorities: [] };
 
-/** Left out unless someone turns them back on: exited companies are no longer PortDev work. */
+/** Always left out of the PortCo dashboard: exited companies are not reported on there. */
 export const DEFAULT_EXCLUSIONS: PortcoFacets = { ...EMPTY_FACETS, phases: ["Exited"], priorities: ["Exited"] };
 
 /** Click order for a three-way choice: empty → ticked → excluded → empty. */
@@ -76,6 +76,12 @@ export function hasActiveFacets(facets: PortcoFacets): boolean {
   return Object.values(facets).some((v) => v.length > 0);
 }
 
+/** Needle Mover, then Nurture, then Back Burner; anything else after, Exited last. */
+function priorityOrder(value: string): number {
+  const i = [/needle/i, /nurture/i, /back[\s-]*burner/i].findIndex((re) => re.test(value));
+  return value === "Exited" ? 9 : i < 0 ? 3 : i;
+}
+
 /** Choices that exist in the data, with how many companies carry each. */
 export function facetOptions(points: FacetPoint[], fieldsByKey: Record<string, Fields>): Record<keyof PortcoFacets, FacetOption[]> {
   const counts: Record<keyof PortcoFacets, Map<string, number>> = {
@@ -101,8 +107,7 @@ export function facetOptions(points: FacetPoint[], fieldsByKey: Record<string, F
     originalYears: list("originalYears", newest),
     investors: list("investors", az),
     domains: list("domains", az),
-    // Exited sits last: it is a status, not a level of priority.
-    priorities: list("priorities", (a, b) => Number(a === "Exited") - Number(b === "Exited") || az(a, b)),
+    priorities: list("priorities", (a, b) => priorityOrder(a) - priorityOrder(b) || az(a, b)),
   };
 }
 

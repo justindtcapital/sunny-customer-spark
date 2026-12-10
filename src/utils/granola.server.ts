@@ -23,6 +23,7 @@ import {
 import { sha256Hex } from "./sha256";
 import { granolaAuthor, granolaCursorKey } from "@/lib/team-access";
 import { createServerOnlyFn } from "@tanstack/react-start";
+import { formatIntroducedTo } from "@/lib/portdev-touches";
 
 export interface GranolaAccess { apiKey: string; userId: string }
 
@@ -262,12 +263,12 @@ export async function harvestGranola(input: GranolaHarvestInput): Promise<Granol
         sourceUrl: n.web_url || "",
         createdAt: now,
       });
-      const acts = ex.activities.length ? ex.activities : [{ type: "meeting", title, person: "", summary: ex.summary }];
+      const acts = ex.activities.length ? ex.activities : [{ type: "meeting", title, person: "", summary: ex.summary, introducedTo: [] }];
       acts.forEach((a, i) => {
         out.activities.push({
           activityId: sha256Hex(`${recordId}:${a.type}:${i}`).slice(0, 24),
           recordId, date, track: "Meeting – Granola", type: a.type || "meeting",
-          title: a.title || title, portco, person: a.person, owner: granolaAuthor(n.owner),
+          title: a.title || title, portco, person: a.person, introducedTo: formatIntroducedTo(a.introducedTo), owner: granolaAuthor(n.owner),
           summary: a.summary, sourceUrl: n.web_url || "", createdAt: now,
         });
       });

@@ -90,9 +90,9 @@ export const Route = createFileRoute("/dashboards/portco")({
 
 // The first three open expanded at the top of the filter list; the rest sit collapsed underneath.
 const FACET_LABELS: [keyof PortcoFacets, string, boolean][] = [
+  ["priorities", "DTC PortDev priority", true],
   ["investors", "Lead investor", true],
   ["domains", "Domain", true],
-  ["priorities", "DTC PortDev priority", true],
   ["phases", "Investment phase", false],
   ["roundYears", "Latest round year", false],
   ["originalYears", "Original investment year", false],
@@ -137,8 +137,7 @@ function DashboardPage() {
 
   const [view, setView] = useState<"maturity" | "ownership">("ownership");
   const [facets, setFacets] = useState<PortcoFacets>(EMPTY_FACETS);
-  // Exited companies start excluded from the whole page; the filter list can bring them back.
-  const [exclusions, setExclusions] = useState<PortcoFacets>(DEFAULT_EXCLUSIONS);
+  const [exclusions, setExclusions] = useState<PortcoFacets>(EMPTY_FACETS);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -185,12 +184,17 @@ function DashboardPage() {
       buildMatrixPoints(profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco),
     [profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco],
   );
-  // Excluded companies leave the chart, the numbers and the lists altogether.
-  const points = useMemo(
-    () => allPoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, exclusions)),
-    [allPoints, profileFieldsByPortco, exclusions],
+  // Exited companies are not reported on this page: they never reach the chart, the numbers, the lists or the filters.
+  const livePoints = useMemo(
+    () => allPoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, DEFAULT_EXCLUSIONS)),
+    [allPoints, profileFieldsByPortco],
   );
-  const options = useMemo(() => facetOptions(allPoints, profileFieldsByPortco), [allPoints, profileFieldsByPortco]);
+  // Choices someone X-ed out leave the page the same way.
+  const points = useMemo(
+    () => livePoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, exclusions)),
+    [livePoints, profileFieldsByPortco, exclusions],
+  );
+  const options = useMemo(() => facetOptions(livePoints, profileFieldsByPortco), [livePoints, profileFieldsByPortco]);
   const { workstreams: allWorkstreams, loading: workstreamsLoading } = useWorkstreams();
   const ownedWorkstreams = useMemo(
     () => (owners.length ? allWorkstreams.filter((w) => owners.some((o) => ownerMatches(w.owner, o))) : allWorkstreams),
@@ -213,11 +217,9 @@ function DashboardPage() {
     ? selected.name
     : isFiltered
       ? `${filtered.length} of ${points.length} companies`
-      : points.length === allPoints.length
-        ? "Entire portfolio"
-        : sameFacets(exclusions, DEFAULT_EXCLUSIONS)
-          ? "Portfolio, exits excluded"
-          : `${points.length} of ${allPoints.length} companies`;
+      : points.length === livePoints.length
+        ? "Active portfolio"
+        : `${points.length} of ${livePoints.length} companies`;
 
   const scopeKeys = useMemo(() => new Set(scope.map((p) => p.key)), [scope]);
   const scopeWorkstreams = useMemo(
@@ -234,6 +236,16 @@ function DashboardPage() {
     }
     return map;
   }, [contacts]);
+  // A company's logo address, taken from the work email of someone we know there.
+  const domainByCompany = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of contacts) {
+      const k = (c.company || "").trim().toLowerCase();
+      const mail = (c.email || "").split("@")[1]?.trim().toLowerCase() || "";
+      if (k && mail && !isSharedEmailDomain(mail) && !map.has(k)) map.set(k, mail);
+    }
+    return map;
+  }, [contacts]);
   const activity = useMemo(
     () =>
       computeScopeActivity(scopeKeys, contacts, eventsByPortco, new Date(), {
@@ -247,14 +259,16 @@ function DashboardPage() {
           lastActivity: w.lastActivity,
         })),
         introductions: recordedIntros.flatMap((i) => {
-          // The person's company comes from the CRM only when exactly one contact carries that full name.
+          // The company the record states wins; otherwise the CRM's, only when exactly one contact carries that full name.
           const known = i.person.includes(" ") ? contactsByName.get(i.person.trim().toLowerCase()) : undefined;
           const who = known?.length === 1 ? known[0] : undefined;
+          const company = i.company || who?.company || "";
           const mail = (who?.email || "").split("@")[1]?.trim().toLowerCase() || "";
+          const website = mail && !isSharedEmailDomain(mail) ? mail : domainByCompany.get(company.trim().toLowerCase()) || "";
           const party = {
             ...(i.person ? { person: i.person } : {}),
-            ...(who?.company ? { company: who.company } : {}),
-            ...(mail && !isSharedEmailDomain(mail) ? { website: mail } : {}),
+            ...(company ? { company } : {}),
+            ...(website ? { website } : {}),
             ...(i.note ? { note: i.note } : {}),
           };
           return [...new Set(i.companies.map(portCoKey))].map((companyKey) => ({ companyKey, title: i.title, date: i.date, ...party }));
@@ -267,7 +281,7 @@ function DashboardPage() {
           return { track: a.track, companyKey, name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
         }),
       }),
-    [scopeKeys, contacts, contactsByName, eventsByPortco, scopeWorkstreams, portdevActivities, recordedIntros],
+    [scopeKeys, contacts, contactsByName, domainByCompany, eventsByPortco, scopeWorkstreams, portdevActivities, recordedIntros],
   );
   const coverage = useMemo(
     () =>
@@ -356,10 +370,10 @@ function DashboardPage() {
         <div className="xl:row-span-2 xl:self-start">
         <PortcoFilterNav
           groups={groups}
-          canClear={hasActiveFacets(facets) || owners.length > 0 || !sameFacets(exclusions, DEFAULT_EXCLUSIONS)}
+          canClear={hasActiveFacets(facets) || owners.length > 0 || !sameFacets(exclusions, EMPTY_FACETS)}
           onClear={() => {
             setFacets(EMPTY_FACETS);
-            setExclusions(DEFAULT_EXCLUSIONS);
+            setExclusions(EMPTY_FACETS);
             if (owners.length) setOwners([]);
             setSelectedKey(null);
           }}

@@ -64,6 +64,7 @@ export const ACTIVITY_HEADERS = [
   "Created At",
   "Resolved",
   "Resolved At",
+  "Introduced To", // introductions only: "Name @ Company; Name @ Company" — who the PortCo was introduced to
 ];
 
 export const SUGGESTED_CONTACT_HEADERS = [
@@ -137,6 +138,8 @@ export interface HarvestedActivity {
   summary: string;
   sourceUrl: string;
   createdAt: string;
+  /** Introductions only: "Name @ Company; …" — the outside people the PortCo was introduced to. */
+  introducedTo?: string;
 }
 
 export interface WorkstreamLink {
@@ -184,6 +187,7 @@ function rowsToActivities(rows: string[][]): HarvestedActivity[] {
     activityId: r[0], recordId: r[1], date: r[2], track: r[3], type: r[4],
     title: r[5], portco: r[6], person: r[7], owner: r[8], summary: r[9],
     sourceUrl: r[10], createdAt: r[11], resolved: r[12]?.toLowerCase() === "true", resolvedAt: r[13] || "",
+    introducedTo: r[14] || "",
   }));
 }
 
@@ -254,6 +258,7 @@ export async function saveKnowledgeRecords(records: KnowledgeRecord[]): Promise<
 export async function saveHarvestedActivities(acts: HarvestedActivity[]): Promise<void> {
   if (acts.length === 0) return;
   await ensureTab(KNOWLEDGE_TABS.activities, ACTIVITY_HEADERS);
+  await ensureHeaderWidth(KNOWLEDGE_TABS.activities, ACTIVITY_HEADERS);
   const existing = new Set((await fetchSheetTab(KNOWLEDGE_TABS.activities, true)).slice(1).map((row) => row[0]));
   const pending = uniqueActivities(acts).filter((a) => !existing.has(a.activityId));
   if (!pending.length) return;
@@ -261,7 +266,7 @@ export async function saveHarvestedActivities(acts: HarvestedActivity[]): Promis
     KNOWLEDGE_TABS.activities,
     pending.map((a) => [
       a.activityId, a.recordId, a.date, a.track, a.type, a.title, a.portco, a.person,
-      a.owner, a.summary, a.sourceUrl, a.createdAt,
+      a.owner, a.summary, a.sourceUrl, a.createdAt, "", "", a.introducedTo || "",
     ]),
   );
 }
@@ -375,6 +380,8 @@ export interface KnowledgeExtraction {
     title: string;
     person: string;
     summary: string;
+    /** For an introduction: who the portfolio company was introduced to. */
+    introducedTo: Array<{ name: string; company: string }>;
   }>;
   nextSteps: Array<{ who: string; action: string; dueDate: string }>;
   people: Array<{ name: string; email: string; company: string }>;
@@ -388,6 +395,7 @@ Rules:
 - "workstreamName": the workstream this belongs to, chosen EXACTLY from the candidate workstream list for that company, or a short NEW name (3-6 words) if none fit, or "" if not workstream-related.
 - "workstreamConfidence": "high" only when the text clearly concerns one listed workstream; "medium" for a plausible match; "low" for a guess or a new name.
 - "activities": concrete things that happened (introduction made, meeting held, email exchanged, event attended, follow-up owed, status update, news). 0-5 items.
+- For an activity that is an introduction, "introducedTo" lists the outside person or people the portfolio company was introduced to, each with their company (name may be "" when only the company is stated). Never list the VC's own team, the portfolio company's own people, or whoever made the introduction. Leave it [] for other activities or when the text does not say.
 - "people": external people mentioned (not the VC's own team), with email/company when stated.
 - "nextSteps": concrete future actions with owner and YYYY-MM-DD date when stated.
 
@@ -397,7 +405,7 @@ Output ONLY JSON:
   "summary": "1-2 sentences",
   "workstreamName": "",
   "workstreamConfidence": "high|medium|low",
-  "activities": [{"type": "", "title": "", "person": "", "summary": ""}],
+  "activities": [{"type": "", "title": "", "person": "", "summary": "", "introducedTo": [{"name": "", "company": ""}]}],
   "nextSteps": [{"who": "", "action": "", "dueDate": ""}],
   "people": [{"name": "", "email": "", "company": ""}]
 }`;
@@ -442,7 +450,9 @@ export async function extractKnowledge(
       workstreamConfidence: conf === "high" || conf === "medium" ? conf : "low",
       activities: arr(d.activities).slice(0, 5).map((a) => {
         const o = obj(a);
-        return { type: str(o.type) || "email", title: str(o.title).slice(0, 140), person: str(o.person), summary: str(o.summary).slice(0, 400) };
+        return { type: str(o.type) || "email", title: str(o.title).slice(0, 140), person: str(o.person), summary: str(o.summary).slice(0, 400),
+          introducedTo: arr(o.introducedTo).slice(0, 8).map((t) => ({ name: str(obj(t).name).slice(0, 80), company: str(obj(t).company).slice(0, 80) })).filter((t) => t.name || t.company),
+        };
       }),
       nextSteps: arr(d.nextSteps).slice(0, 8).map((n) => {
         const o = obj(n);
