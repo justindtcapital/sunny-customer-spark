@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Maximize2 } from "lucide-react";
 import { fetchPlannerFn } from "@/utils/event-planner.functions";
-import { EVENT_TYPES, eventTypesFor, MONTH_LABELS, eventBreakdowns, eventYears, eventsInScope, monthlyByBroad, BROAD_CATEGORIES, DASHBOARD_STATUSES, pipelineKey, broadCategory, eventsPerPartner, type MonthRow, type Bar as BarRow } from "@/lib/events-dashboard";
+import { EVENT_TYPES, eventTypesFor, eventBreakdowns, eventsInRollingScope, monthlyByBroadRolling, BROAD_CATEGORIES, DASHBOARD_STATUSES, pipelineKey, broadCategory, eventsPerPartner, type MonthRow, type Bar as BarRow } from "@/lib/events-dashboard";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { VicChartBuilder } from "@/components/dashboards/VicCharts";
 import { eventChartRecords } from "@/lib/events-dashboard";
@@ -21,9 +20,10 @@ export const plannerDashboardQuery = { queryKey: ["home-planner"], queryFn: () =
 const typeColor = (name: string, types = EVENT_TYPES) => `var(--planner-${types.find((t) => t.name === name)?.color ?? "slate"})`;
 
 /** 12-month stacked bars by broad category; pipeline (Considering/Potential) segments are faded and dashed. */
-export function MonthlyEventBars({ rows, month, onMonth, compact = false }: {
-  rows: MonthRow[]; month: number | null; onMonth?: (m: number | null) => void; compact?: boolean;
+export function MonthlyEventBars({ rows, month, onMonth, compact = false, today }: {
+  rows: MonthRow[]; month: number | null; onMonth?: (m: number | null) => void; compact?: boolean; today?: string;
 }) {
+  const currentMonth = today ? rows.find((row) => row.key === today.slice(0, 7))?.month : undefined;
   const series = BROAD_CATEGORIES.flatMap((c) => [
     { key: c.label, color: broadColor(c.label), pipeline: false },
     { key: pipelineKey(c.label), color: broadColor(c.label), pipeline: true },
@@ -35,6 +35,15 @@ export function MonthlyEventBars({ rows, month, onMonth, compact = false }: {
         {!compact && <CartesianGrid vertical={false} stroke="var(--border)" />}
         <XAxis dataKey="month" tick={{ fontSize: compact ? 9 : 12, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
         <YAxis allowDecimals={false} tick={{ fontSize: compact ? 9 : 12, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} hide={compact} />
+        {!compact && currentMonth && (
+          <ReferenceLine
+            x={currentMonth}
+            stroke="var(--primary)"
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            label={{ value: "Today", position: "insideTop", fill: "var(--primary)", fontSize: 11, fontWeight: 600 }}
+          />
+        )}
         {!compact && <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", fontSize: 12 }} />}
         {series.map((t) => (
           <Bar key={t.key} dataKey={t.key} stackId="m" fill={t.color} stroke={t.pipeline ? t.color : undefined}
@@ -116,19 +125,18 @@ function BarList({ bars, colorFor }: { bars: BarRow[]; colorFor?: (label: string
 
 export function EventsDashboard() {
   const { data, isLoading } = useQuery(plannerDashboardQuery);
-  const thisYear = new Date().getFullYear();
-  const [year, setYear] = useState(thisYear);
+  const [today] = useState(todayIso);
   const [month, setMonth] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<string[]>([...DASHBOARD_STATUSES]);
   const toggleStatus = (st: string) => setStatuses((cur) => (cur.includes(st) ? cur.filter((x) => x !== st) : [...cur, st]));
-  const events = useMemo(() => { const t = todayIso(); return (data?.events ?? []).filter((e) => statuses.includes(dtcStatusOf(e, t))); }, [data?.events, statuses]);
+  const events = useMemo(() => (data?.events ?? []).filter((event) => statuses.includes(dtcStatusOf(event, today))), [data?.events, statuses, today]);
   const types = useMemo(() => eventTypesFor(data?.partnerCategories ?? []), [data?.partnerCategories]);
   const colorOf = (name: string) => typeColor(name, types);
-  const rows = useMemo(() => monthlyByBroad(events, year, todayIso()), [events, year]);
-  const scoped = useMemo(() => eventsInScope(events, year, month), [events, year, month]);
+  const rows = useMemo(() => monthlyByBroadRolling(events, today), [events, today]);
+  const scoped = useMemo(() => eventsInRollingScope(events, today, month), [events, today, month]);
   const b = useMemo(() => eventBreakdowns(scoped, data?.attendees ?? [], types), [scoped, data?.attendees, types]);
-  const years = useMemo(() => eventYears(events, thisYear), [events, thisYear]);
+  const scopeLabel = month == null ? `${rows[0]?.month ?? ""} – ${rows[rows.length - 1]?.month ?? ""}` : rows[month]?.month ?? "Selected month";
   const cards: { id: string; title: string; bars: BarRow[]; colorFor?: (l: string) => string }[] = [
     { id: "attendees", title: "Attendees per event", bars: b.attendeesPerEvent },
     { id: "portco", title: "Events per PortCo", bars: b.perPortco },
@@ -150,26 +158,23 @@ export function EventsDashboard() {
             <div>
               <h2 className="font-display text-sm font-semibold text-foreground">Events by month</h2>
               <p className="text-xs text-muted-foreground">
-                {isLoading ? "Loading…" : `${scoped.length} events · ${month == null ? `all of ${year}` : `${MONTH_LABELS[month]} ${year}`} — click a month to focus the charts below`}
+                {isLoading ? "Loading…" : `${scoped.length} events · ${scopeLabel} — six months back and six months ahead`}
               </p>
+              {!isLoading && <p className="mt-1 text-[11px] text-muted-foreground">Click a month to focus the charts below.</p>}
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <div className="flex items-center gap-3" aria-label="Event status">
                 {DASHBOARD_STATUSES.map((st) => (
-                  <label key={st} className="inline-flex items-center gap-1.5 text-xs text-foreground cursor-pointer">
+                  <label key={st} className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-foreground">
                     <Checkbox checked={statuses.includes(st)} onCheckedChange={() => toggleStatus(st)} aria-label={`Show ${st} events`} />
                     {st}
                   </label>
                 ))}
               </div>
-              {month != null && <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setMonth(null)}>Whole year</Button>}
-              <Select value={String(year)} onValueChange={(v) => { setYear(Number(v)); setMonth(null); }}>
-                <SelectTrigger className="h-8 w-24 text-xs bg-card"><SelectValue /></SelectTrigger>
-                <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
-              </Select>
+              {month != null && <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setMonth(null)}>All 13 months</Button>}
             </div>
           </div>
-          <MonthlyEventBars rows={rows} month={month} onMonth={setMonth} />
+          <MonthlyEventBars rows={rows} month={month} onMonth={setMonth} today={today} />
           <BroadLegend rows={rows} />
         </CardContent>
       </Card>
@@ -178,7 +183,7 @@ export function EventsDashboard() {
       </div>
       <Dialog open={!!open} onOpenChange={(o) => !o && setExpanded(null)}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>{open?.title} · {month == null ? year : `${MONTH_LABELS[month]} ${year}`}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{open?.title} · {scopeLabel}</DialogTitle></DialogHeader>
           {open && <BarList bars={open.bars} colorFor={open.colorFor} />}
         </DialogContent>
       </Dialog>

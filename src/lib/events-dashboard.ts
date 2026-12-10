@@ -23,7 +23,7 @@ export function eventMonth(e: Pick<PlannerEvent, "start">, year: number): number
   return Number(m[2]) - 1;
 }
 
-export type MonthRow = { month: string; index: number; total: number } & Record<string, number | string>;
+export type MonthRow = { month: string; index: number; total: number; key?: string; year?: number } & Record<string, number | string | undefined>;
 
 /** One row per month with a count per event type, for the stacked bar chart. */
 export function monthlyByType(events: PlannerEvent[], year: number, types: PlannerSubcategory[] = EVENT_TYPES): MonthRow[] {
@@ -170,6 +170,69 @@ export function monthlyByBroad(events: PlannerEvent[], year: number, today = "")
     rows[m].total += 1;
   }
   return rows;
+}
+
+export interface RollingMonth {
+  key: string;
+  label: string;
+  year: number;
+  month: number;
+}
+
+/** Thirteen calendar months: six before today, today's month, then six after. */
+export function rollingMonths(today: string): RollingMonth[] {
+  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(today);
+  if (!match) throw new Error("rollingMonths expects an ISO date");
+  const current = Number(match[1]) * 12 + Number(match[2]) - 1;
+  return Array.from({ length: 13 }, (_, index) => {
+    const value = current + index - 6;
+    const year = Math.floor(value / 12);
+    const month = ((value % 12) + 12) % 12;
+    return {
+      key: `${year}-${String(month + 1).padStart(2, "0")}`,
+      label: `${MONTH_LABELS[month]} ’${String(year).slice(-2)}`,
+      year,
+      month,
+    };
+  });
+}
+
+function eventMonthKey(e: Pick<PlannerEvent, "start">): string | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(e.start || "") ? e.start.slice(0, 7) : null;
+}
+
+/** Stacked monthly counts for the rolling window centred on today. */
+export function monthlyByBroadRolling(events: PlannerEvent[], today: string): MonthRow[] {
+  const months = rollingMonths(today);
+  const rows: MonthRow[] = months.map((m, index) => {
+    const row: MonthRow = { month: m.label, index, total: 0, key: m.key, year: m.year };
+    for (const c of BROAD_CATEGORIES) { row[c.label] = 0; row[pipelineKey(c.label)] = 0; }
+    return row;
+  });
+  const rowByKey = new Map(rows.map((row) => [row.key, row]));
+  for (const event of events) {
+    const monthKey = eventMonthKey(event);
+    if (!monthKey) continue;
+    const row = rowByKey.get(monthKey);
+    if (!row) continue;
+    const label = broadCategory(event);
+    const statusKey = PIPELINE_STATUSES.includes(_dtcStatusOf(event, today)) ? pipelineKey(label) : label;
+    row[statusKey] = (row[statusKey] as number) + 1;
+    row.total += 1;
+  }
+  return rows;
+}
+
+/** Events in the full rolling window, or in its selected month. */
+export function eventsInRollingScope(events: PlannerEvent[], today: string, month: number | null): PlannerEvent[] {
+  const months = rollingMonths(today);
+  const selected = month == null ? null : months[month]?.key;
+  if (month != null && !selected) return [];
+  const keys = new Set(months.map((m) => m.key));
+  return events.filter((event) => {
+    const key = eventMonthKey(event);
+    return key != null && keys.has(key) && (selected == null || key === selected);
+  });
 }
 
 /** Events per partner: the primary (first) partner tag, else "No partner". */

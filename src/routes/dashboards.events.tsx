@@ -5,9 +5,9 @@ export const Route = createFileRoute("/dashboards/events")({
   head: () => ({
     meta: [
       { title: "Events Dashboard — VenturePulse" },
-      { name: "description", content: "Event intensity by month and type, with attendees, PortCos, domains and cities." },
+      { name: "description", content: "A rolling view six months back and six months ahead, with attendees, PortCos, domains and cities." },
       { property: "og:title", content: "Events Dashboard — VenturePulse" },
-      { property: "og:description", content: "Event intensity by month and type, with attendees, PortCos, domains and cities." },
+      { property: "og:description", content: "A rolling view six months back and six months ahead, with attendees, PortCos, domains and cities." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

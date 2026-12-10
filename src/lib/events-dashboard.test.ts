@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventBreakdowns, eventCity, eventsInScope, monthlyByType } from "./events-dashboard";
+import { eventBreakdowns, eventCity, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -31,6 +31,37 @@ describe("events dashboard", () => {
   });
   it("groups virtual locations", () => {
     expect(eventCity("Zoom")).toBe("Virtual");
+  });
+});
+
+describe("rolling events window", () => {
+  const dated = [
+    ev("before", "2026-05-31", "Other"),
+    ev("first", "2026-06-01", "Other"),
+    ev("today", "2026-12-10", "Other"),
+    ev("last", "2027-06-30", "Other"),
+    ev("after", "2027-07-01", "Other"),
+  ];
+
+  it("shows six months on either side of the current month", () => {
+    const months = rollingMonths("2026-12-10");
+    expect(months).toHaveLength(13);
+    expect(months[0]?.key).toBe("2026-06");
+    expect(months[6]?.key).toBe("2026-12");
+    expect(months[12]?.key).toBe("2027-06");
+  });
+
+  it("includes both boundary months and excludes events outside them", () => {
+    const rows = monthlyByBroadRolling(dated, "2026-12-10");
+    expect(rows.reduce((sum, row) => sum + row.total, 0)).toBe(3);
+    expect(rows[0]?.total).toBe(1);
+    expect(rows[6]?.total).toBe(1);
+    expect(rows[12]?.total).toBe(1);
+    expect(eventsInRollingScope(dated, "2026-12-10", null).map((event) => event.urid)).toEqual(["first", "today", "last"]);
+  });
+
+  it("focuses breakdowns on the selected rolling month", () => {
+    expect(eventsInRollingScope(dated, "2026-12-10", 6).map((event) => event.urid)).toEqual(["today"]);
   });
 });
 
