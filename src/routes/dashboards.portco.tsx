@@ -14,7 +14,7 @@ import { OwnershipMatrix } from "@/components/dashboard/OwnershipMatrix";
 import { MatrixStatsPanel } from "@/components/dashboard/MatrixStatsPanel";
 import { ActivityCharts } from "@/components/dashboard/ActivityCharts";
 import { PortcoFilterNav, type FilterGroup } from "@/components/dashboard/PortcoFilterNav";
-import { PortcoKpis } from "@/components/dashboard/PortcoKpis";
+import { PortcoKpis, WorkstreamInventory } from "@/components/dashboard/PortcoKpis";
 import { PortcoFlowColumns } from "@/components/dashboard/PortcoFlowColumns";
 import { ConnectMailboxButton } from "@/components/knowledge/ConnectMailboxButton";
 import { computeScopeActivity } from "@/lib/dashboard-activity";
@@ -326,6 +326,7 @@ function DashboardPage() {
             contacts={contacts}
             eventsByPortco={eventsByPortco}
             onOpenCompany={setDetailKey}
+            below={<WorkstreamInventory kpis={kpis} loading={workstreamsLoading} />}
           >
             <PortcoKpis kpis={kpis} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
           </MatrixStatsPanel>

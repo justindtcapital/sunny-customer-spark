@@ -42,16 +42,22 @@ function Column({ title, count, control, loading, empty, children }: {
   );
 }
 
-function ActivityRows({ items, showCompany }: { items: AsanaActivity[]; showCompany: boolean }) {
+function ActivityRows({ items, websiteOf }: { items: AsanaActivity[]; websiteOf: (companyKey: string) => string }) {
   return (
     <>
       {items.slice(0, MAX_ROWS).map((a, i) => (
         // Imported activity IDs can repeat, so the position keeps rows distinct.
-        <li key={`${a.gid}:${i}`} className="px-3 py-2">
-          <p className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{a.name || "Untitled activity"}</p>
-          <p className="mt-0.5 truncate text-[11px] tabular-nums text-muted-foreground">
-            {[a.date, showCompany ? a.company : "", canonicalOwnerName(a.owner) || a.owner].filter(Boolean).join(" · ")}
-          </p>
+        <li key={`${a.gid}:${i}`} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 px-3 py-2">
+          {/* The company logo stands in for the bullet and the company name. */}
+          <span className="mt-0.5 shrink-0 [&>span]:h-6 [&>span]:w-6 [&_img]:h-full [&_img]:w-full" title={a.company || undefined}>
+            <CompanyLogo name={a.company || ""} website={websiteOf(portCoKey(a.company || ""))} />
+          </span>
+          <span className="min-w-0">
+            <span className="line-clamp-2 text-xs font-medium leading-snug text-foreground">{a.name || "Untitled activity"}</span>
+            <span className="mt-0.5 block truncate text-[11px] tabular-nums text-muted-foreground">
+              {[a.date, canonicalOwnerName(a.owner) || a.owner].filter(Boolean).join(" · ")}
+            </span>
+          </span>
         </li>
       ))}
     </>
@@ -129,10 +135,10 @@ export function PortcoFlowColumns({ workstreams, workstreamsLoading, keys, websi
             })}
           </Column>
           <Column title="Go-to-market activity" count={gtm.length} loading={loading} empty="No go-to-market activity on record.">
-            <ActivityRows items={gtm} showCompany={showCompany} />
+            <ActivityRows items={gtm} websiteOf={websiteOf} />
           </Column>
           <Column title="Business development activity" count={bd.length} loading={loading} empty="No business development activity on record.">
-            <ActivityRows items={bd} showCompany={showCompany} />
+            <ActivityRows items={bd} websiteOf={websiteOf} />
           </Column>
         </CardContent>
       </Card>

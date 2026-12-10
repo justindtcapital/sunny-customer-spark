@@ -15,8 +15,10 @@ interface Props {
   eventsByPortco: Record<string, PortfolioEvent[]>;
   /** Opens the full portfolio-company page for the selected company. */
   onOpenCompany?: (key: string) => void;
-  /** Extra measures shown directly under the heading. */
+  /** Extra measures shown under the investment numbers. */
   children?: ReactNode;
+  /** Extra detail shown under the activity numbers. */
+  below?: ReactNode;
 }
 
 
@@ -54,13 +56,13 @@ function TrailingRow({ label, w }: { label: string; w: Windowed }) {
   return (
     <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 items-baseline">
       <span className="text-xs text-muted-foreground truncate">{label}</span>
-      <span className="text-sm font-semibold tabular-nums text-foreground w-10 text-right">
+      <span className="text-xs font-semibold tabular-nums text-foreground w-10 text-right">
         {w.t90}
       </span>
-      <span className="text-sm font-semibold tabular-nums text-foreground w-10 text-right">
+      <span className="text-xs font-semibold tabular-nums text-foreground w-10 text-right">
         {w.ttm}
       </span>
-      <span className="text-sm tabular-nums text-muted-foreground w-10 text-right">
+      <span className="text-xs tabular-nums text-muted-foreground w-10 text-right">
         {w.all}
       </span>
     </div>
@@ -75,6 +77,7 @@ export function MatrixStatsPanel({
   eventsByPortco,
   onOpenCompany,
   children,
+  below,
 }: Props) {
   const stats = useMemo(() => {
     const keys = new Set(scope.map((p) => p.key));
@@ -118,10 +121,11 @@ export function MatrixStatsPanel({
           </h2>
         </div>
 
-        {children}
-
         {/* Investment block */}
         <div className="grid grid-cols-2 gap-3 pb-3 border-b border-border">
+          <p className="col-span-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
+            Investment
+          </p>
           <Stat label="Invested" value={money(stats.invested)} />
           <Stat
             label={scopeKind === "company" ? "Ownership" : "Avg ownership"}
@@ -139,6 +143,8 @@ export function MatrixStatsPanel({
             value={stats.avgGtm === null ? "—" : stats.avgGtm.toFixed(1)}
           />
         </div>
+
+        {children}
 
         {/* Relationship block — trailing windows */}
         <div className="space-y-2">
@@ -160,6 +166,8 @@ export function MatrixStatsPanel({
           <TrailingRow label="Interactions" w={a.interactions} />
           <TrailingRow label="Events" w={a.events} />
         </div>
+
+        {below}
 
         {single && (
           <div className="pt-3 border-t border-border space-y-1.5">
