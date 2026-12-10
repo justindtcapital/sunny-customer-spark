@@ -22,6 +22,15 @@ export interface PortcoFacets {
 }
 export const EMPTY_FACETS: PortcoFacets = { phases: [], roundYears: [], originalYears: [], investors: [], domains: [], priorities: [] };
 
+/** Left out unless someone turns them back on: exited companies are no longer PortDev work. */
+export const DEFAULT_EXCLUSIONS: PortcoFacets = { ...EMPTY_FACETS, phases: ["Exited"], priorities: ["Exited"] };
+
+/** Click order for a three-way choice: empty → ticked → excluded → empty. */
+export type FacetState = "off" | "on" | "excluded";
+export function nextFacetState(state: FacetState): FacetState {
+  return state === "off" ? "on" : state === "on" ? "excluded" : "off";
+}
+
 export interface FacetOption { value: string; count: number }
 
 type FacetPoint = Pick<MatrixPoint, "key" | "stage" | "investor" | "sectors" | "priority">;
@@ -44,13 +53,23 @@ function facetValues(p: FacetPoint, fields: Fields): Record<keyof PortcoFacets, 
   };
 }
 
-/** A company matches when, for every filter with selections, it has at least one selected value. */
-export function matchesFacets(p: FacetPoint, fields: Fields, facets: PortcoFacets): boolean {
+/**
+ * A company matches when, for every filter with selections, it has at least one selected
+ * value — and it carries none of the excluded values. Exclusion always wins.
+ */
+export function matchesFacets(p: FacetPoint, fields: Fields, facets: PortcoFacets, excluded: PortcoFacets = EMPTY_FACETS): boolean {
   const values = facetValues(p, fields);
   return (Object.keys(facets) as (keyof PortcoFacets)[]).every((k) => {
+    if (values[k].some((v) => excluded[k].includes(v))) return false;
     const selected = facets[k];
     return selected.length === 0 || values[k].some((v) => selected.includes(v));
   });
+}
+
+export function sameFacets(a: PortcoFacets, b: PortcoFacets): boolean {
+  return (Object.keys(a) as (keyof PortcoFacets)[]).every(
+    (k) => a[k].length === b[k].length && a[k].every((v) => b[k].includes(v)),
+  );
 }
 
 export function hasActiveFacets(facets: PortcoFacets): boolean {
@@ -82,7 +101,8 @@ export function facetOptions(points: FacetPoint[], fieldsByKey: Record<string, F
     originalYears: list("originalYears", newest),
     investors: list("investors", az),
     domains: list("domains", az),
-    priorities: list("priorities", az),
+    // Exited sits last: it is a status, not a level of priority.
+    priorities: list("priorities", (a, b) => Number(a === "Exited") - Number(b === "Exited") || az(a, b)),
   };
 }
 

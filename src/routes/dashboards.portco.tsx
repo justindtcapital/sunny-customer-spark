@@ -20,7 +20,7 @@ import { ConnectMailboxButton } from "@/components/knowledge/ConnectMailboxButto
 import { computeScopeActivity } from "@/lib/dashboard-activity";
 import { useWorkstreams } from "@/lib/use-workstreams";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
-import { EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
+import { DEFAULT_EXCLUSIONS, sameFacets, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
 import { useAsanaActivities } from "@/lib/use-activities";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -90,7 +90,7 @@ const FACET_LABELS: [keyof PortcoFacets, string][] = [
   ["originalYears", "Original investment year"],
   ["investors", "Lead investor"],
   ["domains", "Domain"],
-  ["priorities", "DTC priority"],
+  ["priorities", "DTC PortDev priority"],
 ];
 
 function DashboardPage() {
@@ -132,6 +132,8 @@ function DashboardPage() {
 
   const [view, setView] = useState<"maturity" | "ownership">("ownership");
   const [facets, setFacets] = useState<PortcoFacets>(EMPTY_FACETS);
+  // Exited companies start excluded from the whole page; the filter list can bring them back.
+  const [exclusions, setExclusions] = useState<PortcoFacets>(DEFAULT_EXCLUSIONS);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
@@ -172,12 +174,17 @@ function DashboardPage() {
     );
   }, [detailCompany, contacts]);
 
-  const points = useMemo(
+  const allPoints = useMemo(
     () =>
       buildMatrixPoints(profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco),
     [profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco],
   );
-  const options = useMemo(() => facetOptions(points, profileFieldsByPortco), [points, profileFieldsByPortco]);
+  // Excluded companies leave the chart, the numbers and the lists altogether.
+  const points = useMemo(
+    () => allPoints.filter((p) => matchesFacets(p, profileFieldsByPortco[p.key] || {}, EMPTY_FACETS, exclusions)),
+    [allPoints, profileFieldsByPortco, exclusions],
+  );
+  const options = useMemo(() => facetOptions(allPoints, profileFieldsByPortco), [allPoints, profileFieldsByPortco]);
   const { workstreams: allWorkstreams, loading: workstreamsLoading } = useWorkstreams();
   const ownedWorkstreams = useMemo(
     () => (owners.length ? allWorkstreams.filter((w) => owners.some((o) => ownerMatches(w.owner, o))) : allWorkstreams),
@@ -200,7 +207,11 @@ function DashboardPage() {
     ? selected.name
     : isFiltered
       ? `${filtered.length} of ${points.length} companies`
-      : "Entire portfolio";
+      : points.length === allPoints.length
+        ? "Entire portfolio"
+        : sameFacets(exclusions, DEFAULT_EXCLUSIONS)
+          ? "Portfolio, exits excluded"
+          : `${points.length} of ${allPoints.length} companies`;
 
   const scopeKeys = useMemo(() => new Set(scope.map((p) => p.key)), [scope]);
   const activity = useMemo(
@@ -231,6 +242,11 @@ function DashboardPage() {
       selected: facets[key],
       onChange: (next: string[]) => {
         setFacets((f) => ({ ...f, [key]: next }));
+        setSelectedKey(null);
+      },
+      excluded: exclusions[key],
+      onExclude: (next: string[]) => {
+        setExclusions((f) => ({ ...f, [key]: next }));
         setSelectedKey(null);
       },
     })),
@@ -291,8 +307,10 @@ function DashboardPage() {
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[230px_minmax(0,1fr)_330px]">
         <PortcoFilterNav
           groups={groups}
+          canClear={hasActiveFacets(facets) || owners.length > 0 || !sameFacets(exclusions, DEFAULT_EXCLUSIONS)}
           onClear={() => {
             setFacets(EMPTY_FACETS);
+            setExclusions(DEFAULT_EXCLUSIONS);
             if (owners.length) setOwners([]);
             setSelectedKey(null);
           }}
