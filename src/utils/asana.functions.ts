@@ -86,7 +86,7 @@ export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
     const { listHarvestedActivities, listKnowledgeRecords } = await import("./knowledge.server");
     const { reviewMap, isRegisteredActivity } = await import("./notes-inbox.server");
     const { harvestedTouches, mergeTouches, recordedIntroductions } = await import("@/lib/portdev-touches");
-    const { canonicalOwnerName } = await import("@/lib/user-ownership");
+    const { canonicalOwnerName, teamMemberFor } = await import("@/lib/user-ownership");
     const legacy = await buildActivities()
       .then(async (a) => applyAttributionCorrections(a, await loadAttributionCorrections().catch(() => [])))
       .catch((err) => { console.error("[activity] legacy BD/GTM read failed:", err); return [] as AsanaActivity[]; });
@@ -95,7 +95,7 @@ export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
       const recordById = new Map(records.map((r) => [r.recordId, r]));
       const registered = (row: { recordId: string }) => isRegisteredActivity(recordById.get(row.recordId)?.sourceType || "", reviews.get(row.recordId));
       const recordOf = (id: string) => recordById.get(id);
-      const introductions = recordedIntroductions(rows, { recordOf, registered });
+      const introductions = recordedIntroductions(rows, { recordOf, registered, isTeammate: (name) => !!teamMemberFor(name) });
       const harvested = harvestedTouches(rows, {
         recordOf,
         reviewTracksOf: (id) => reviews.get(id)?.activityTracks,

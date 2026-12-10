@@ -77,7 +77,14 @@ describe("inferActionTracks", () => {
 });
 
 describe("recordedIntroductions", () => {
-  it("counts an introduction once per source and company, never reminders or unconfirmed email", () => {
+  it("counts each company introduced to each network person", () => {
+    const rows = [row({ activityId: "i1", recordId: "n1", type: "introduction", portco: "A, B, C", person: "Pat Lee, Chris Falloon, Sam Roy" })];
+    const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: (n) => n === "Chris Falloon" });
+    expect(out.map((i) => i.person)).toEqual(["Pat Lee", "Sam Roy"]);
+    expect(out.reduce((n, i) => n + i.companies.length, 0)).toBe(6);
+  });
+
+  it("counts an introduction once per source, company and person, never reminders or unconfirmed email", () => {
     const records = { e1: { sourceType: "gmail-bd", sourceId: "t", title: "Intro", date: "2026-11-05" } };
     const rows = [
       row({ activityId: "i1", recordId: "n1", type: "introduction made", portco: "Skan, Mirantis", person: "Richard" }),

@@ -127,12 +127,18 @@ export interface RecordedIntroduction {
 
 /**
  * Introductions captured in reviewed notes and tracking email: items typed as an
- * introduction (not reminders or completed actions) that name a company, once per
- * source record and company. Unconfirmed alias email never counts.
+ * introduction (not reminders or completed actions) that name a company. One entry
+ * per outside person named (teammates are not network people; one entry when nobody
+ * outside is named), so the count is each company introduced to each person.
+ * Unconfirmed alias email never counts.
  */
 export function recordedIntroductions(
   rows: readonly HarvestRow[],
-  opts: { recordOf: (recordId: string) => HarvestRecordInfo | undefined; registered: (row: HarvestRow) => boolean },
+  opts: {
+    recordOf: (recordId: string) => HarvestRecordInfo | undefined;
+    registered: (row: HarvestRow) => boolean;
+    isTeammate?: (name: string) => boolean;
+  },
 ): RecordedIntroduction[] {
   const out: RecordedIntroduction[] = [];
   const seen = new Set<string>();
@@ -141,14 +147,20 @@ export function recordedIntroductions(
     if (!/intro/i.test(row.type)) continue;
     if (!opts.registered(row)) continue;
     const date = activityDay(row.date) || activityDay(opts.recordOf(row.recordId)?.date || "");
-    const companies = touchCompanies(row.portco).filter((c) => {
-      const key = `${row.recordId}|${c.toLowerCase()}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    if (!date || !companies.length) continue;
-    out.push({ date, title: row.title, person: row.person, companies });
+    if (!date) continue;
+    const outside = touchCompanies(row.person).filter((p) => !opts.isTeammate?.(p));
+    for (const person of outside.length ? outside : [""]) {
+      const companies = touchCompanies(row.portco).filter((c) => {
+        const any = `${row.recordId}|${c.toLowerCase()}`;
+        const key = `${any}|${person.toLowerCase()}`;
+        // An item naming nobody outside adds nothing once that company is already counted for this source.
+        if (seen.has(key) || (!person && seen.has(any))) return false;
+        seen.add(key);
+        seen.add(any);
+        return true;
+      });
+      if (companies.length) out.push({ date, title: row.title, person: person || row.person, companies });
+    }
   }
   return out;
 }
