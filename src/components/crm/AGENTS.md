@@ -1,5 +1,7 @@
 # CRM component rules
 
+- Contact save notifications use the browser-safe contact-save-error classifier: preserve approved duplicate/conflict messages, translate service failures, and never expose raw provider payloads or direct users to the console.
+
 - Bulk actions: no-write pre-flight, then undismissable BulkRunDialog progress and named receipt — prevents mid-save double submits.
 - Network and Prospecting contact imports (BulkUploadDialog and SmartPasteDialog) require selecting a destination (Network or Prospecting via src/lib/import-destination.ts) before confirmation, show it in the preview and receipt/toast, and route saves to importContactsBatch (Network, Cold) or importTargets (Prospecting, never Network) over the unified Contacts list.
 - Lock-blocked bulk runs recover inside BulkRunDialog: it polls the shared write slot, offers "Check what was saved & unlock" for any interrupted activity, and enables Retry (fresh operation id) only once the slot is free — blocked attempts wrote nothing, so retry can't duplicate.

@@ -60,6 +60,7 @@ import { contactsToCsv, downloadCsv } from "@/lib/csv-export";
 import { contactsToXlsx, downloadXlsx } from "@/lib/xlsx-export";
 import { FileSpreadsheet, FileText } from "lucide-react";
 import { toast } from "sonner";
+import { contactSaveError } from "@/lib/contact-save-error";
 import { useEffect, useMemo, useState } from "react";
 
 export const Route = createFileRoute("/crm")({
@@ -287,12 +288,7 @@ function CrmPage() {
       await navigate({ search: (prev: Record<string, unknown>) => ({ ...prev, contact: emailAddr }) });
     } catch (e) {
       console.error("addContact failed", e);
-      const msg = e instanceof Error ? e.message : String(e);
-      toast.error(
-        /ENOTFOUND|fetch failed|network/i.test(msg)
-          ? "Couldn't reach Google Sheets — check your network connection."
-          : "Couldn't save contact to the sheet — see console.",
-      );
+      toast.error(contactSaveError(e));
     } finally {
       setAddBusy(false);
     }

@@ -23,6 +23,7 @@ import {
 import { enrichContact } from "@/utils/apollo.functions";
 import type { ApolloEnrichmentResult } from "@/utils/apollo.server";
 import { toast } from "sonner";
+import { contactSaveError } from "@/lib/contact-save-error";
 import type {
   Contact,
   Interaction,
@@ -167,7 +168,7 @@ function RatingControl({
       }
     } catch (e) {
       console.error("setContactRating failed", e);
-      toast.error("Failed to save the rating — see console.");
+      toast.error(contactSaveError(e, "Couldn't save the rating. Please try again; if it continues, report it through Admin."));
     } finally {
       setBusy(false);
     }
@@ -204,7 +205,7 @@ function RatingControl({
       await refresh();
     } catch (e) {
       console.error("set contact type failed", e);
-      toast.error("Failed to save the type — see console.");
+      toast.error(contactSaveError(e, "Couldn't save the contact type. Please try again; if it continues, report it through Admin."));
     } finally {
       setBusy(false);
     }
@@ -657,7 +658,7 @@ export function ContactDetail({
     } catch (e) {
       console.error("Failed to save Apollo fields to Contacts sheet:", e);
       toast.warning(
-        `Applied ${count} field${count !== 1 ? "s" : ""} from Apollo locally — saving failed (see console)`,
+        `Applied ${count} field${count !== 1 ? "s" : ""} from Apollo locally only. ${contactSaveError(e)}`,
       );
     }
   };
@@ -729,7 +730,7 @@ export function ContactDetail({
       else toast.warning("Couldn't find this contact's row — changes shown locally only.");
     } catch (e) {
       console.error("Failed to save contact edits:", e);
-      toast.error("Saving to the sheet failed — see console.");
+      toast.error(contactSaveError(e));
     }
   };
 
@@ -843,7 +844,7 @@ export function ContactDetail({
       else toast.warning("Couldn't find this note's row — change shown locally only.");
     } catch (e) {
       console.error("Failed to update interaction in sheet:", e);
-      toast.error("Saving the interaction failed — see console.");
+      toast.error(contactSaveError(e, "Couldn't save the interaction. Please try again; if it continues, report it through Admin."));
     } finally {
       setSavingInteraction(false);
       setEditingInteractionId(null);
@@ -870,7 +871,7 @@ export function ContactDetail({
       else toast.warning("Couldn't find this note's row in the sheet.");
     } catch (e) {
       console.error("Failed to delete interaction from sheet:", e);
-      toast.error("Deleting the interaction failed — see console.");
+      toast.error(contactSaveError(e, "Couldn't delete the interaction. Please try again; if it continues, report it through Admin."));
     }
   };
 
@@ -999,7 +1000,7 @@ export function ContactDetail({
         toast.warning("Couldn't find this contact's row — change shown locally only.");
     } catch (e) {
       console.error("Failed to save areas of interest:", e);
-      toast.error("Saving areas of interest failed — see console.");
+      toast.error(contactSaveError(e, "Couldn't save areas of interest. Please try again; if it continues, report it through Admin."));
     }
   };
 
@@ -1079,7 +1080,7 @@ export function ContactDetail({
       });
     } catch (e) {
       console.error("setPortcoIntroSource failed", e);
-      toast.error("Updated locally, but saving to the sheet failed — see console.");
+      toast.error(`Updated locally only. ${contactSaveError(e)}`);
     }
   };
 
