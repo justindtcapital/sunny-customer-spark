@@ -58,6 +58,15 @@ export const fetchEventActionsFn = createServerFn({ method: "POST" })
     };
   });
 
+/** Dashboard read: which events have logged actions (no note text or people leave the server). */
+export const fetchEventFollowUpsFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .handler(async () => {
+    const { readEventActions } = await import("./event-planner.server");
+    const actions = await readEventActions();
+    return actions.map((a) => ({ eventUrid: a.eventUrid, date: a.date, followUp: !!a.followUpTitle }));
+  });
+
 export const logEventActionFn = createServerFn({ method: "POST" })
   .middleware([requireTeamAuth])
   .inputValidator((d: z.input<typeof logInput>) => logInput.parse(d))

@@ -153,6 +153,8 @@ export function broadCategory(e: Pick<PlannerEvent, "category">): string {
 }
 
 export const pipelineKey = (label: string) => `${label} (pipeline)`;
+/** Series key for events outside the highlighted tile (drawn dimmed). */
+export const dimKey = (key: string) => `${key} · other`;
 
 /** One row per month: firm count per broad category plus a separate pipeline count. */
 export function monthlyByBroad(events: PlannerEvent[], year: number, today = ""): MonthRow[] {
@@ -197,16 +199,16 @@ export function rollingMonths(today: string): RollingMonth[] {
   });
 }
 
-function eventMonthKey(e: Pick<PlannerEvent, "start">): string | null {
+export function eventMonthKey(e: Pick<PlannerEvent, "start">): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(e.start || "") ? e.start.slice(0, 7) : null;
 }
 
-/** Stacked monthly counts for the rolling window centred on today. */
-export function monthlyByBroadRolling(events: PlannerEvent[], today: string): MonthRow[] {
+/** Stacked monthly counts for the rolling window centred on today; with `relevant`, other events count under dimmed series. */
+export function monthlyByBroadRolling(events: PlannerEvent[], today: string, relevant?: (e: PlannerEvent) => boolean): MonthRow[] {
   const months = rollingMonths(today);
   const rows: MonthRow[] = months.map((m, index) => {
     const row: MonthRow = { month: m.label, index, total: 0, key: m.key, year: m.year };
-    for (const c of BROAD_CATEGORIES) { row[c.label] = 0; row[pipelineKey(c.label)] = 0; }
+    for (const c of BROAD_CATEGORIES) for (const k of [c.label, pipelineKey(c.label)]) { row[k] = 0; row[dimKey(k)] = 0; }
     return row;
   });
   const rowByKey = new Map(rows.map((row) => [row.key, row]));
@@ -216,7 +218,8 @@ export function monthlyByBroadRolling(events: PlannerEvent[], today: string): Mo
     const row = rowByKey.get(monthKey);
     if (!row) continue;
     const label = broadCategory(event);
-    const statusKey = PIPELINE_STATUSES.includes(_dtcStatusOf(event, today)) ? pipelineKey(label) : label;
+    const base = PIPELINE_STATUSES.includes(_dtcStatusOf(event, today)) ? pipelineKey(label) : label;
+    const statusKey = relevant && !relevant(event) ? dimKey(base) : base;
     row[statusKey] = (row[statusKey] as number) + 1;
     row.total += 1;
   }
@@ -256,13 +259,8 @@ export interface EventKeyMetrics {
 
 const who = (a: Pick<PlannerAttendee, "email" | "name">) => (a.email || a.name || "").trim().toLowerCase();
 
-/** Headline numbers for the Events dashboard; events are already narrowed to the chosen categories. */
-export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttendee[], today: string, officialPortcos: string[] = []): EventKeyMetrics {
-  const months = rollingMonths(today);
-  const windowKeys = new Set(months.map((m) => m.key));
-  const pastKeys = new Set(months.slice(0, 7).map((m) => m.key));
-  const priorKeys = new Set(rollingMonths(`${months[0]?.key ?? today.slice(0, 7)}-01`).slice(0, 6).map((m) => m.key));
-
+/** Distinct people per event: everyone listed, those not merely invited, and those marked Attended. */
+export function attendeeIndex(attendees: PlannerAttendee[]) {
   const all = new Map<string, Set<string>>();
   const came = new Map<string, Set<string>>();
   const attended = new Map<string, Set<string>>();
@@ -274,12 +272,29 @@ export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttend
     if (a.status !== "Invited") add(came);
     if (a.status === "Attended") add(attended);
   }
-  const headcount = (e: PlannerEvent) => Math.max(e.networkCount || 0, came.get(e.urid)?.size ?? 0);
+  /** Larger of the typed attendee number and the people listed. */
+  const headcount = (e: Pick<PlannerEvent, "urid" | "networkCount">) => Math.max(e.networkCount || 0, came.get(e.urid)?.size ?? 0);
+  return { all, came, attended, headcount };
+}
 
+/** The dashboard's event sets: completed in the past months, completed in the six months before, and still ahead (not declined). */
+export function eventWindows(events: PlannerEvent[], today: string) {
+  const months = rollingMonths(today);
+  const windowKeys = new Set(months.map((m) => m.key));
+  const pastKeys = new Set(months.slice(0, 7).map((m) => m.key));
+  const priorKeys = new Set(rollingMonths(`${months[0]?.key ?? today.slice(0, 7)}-01`).slice(0, 6).map((m) => m.key));
   const completed = events.filter((e) => _dtcStatusOf(e, today) === "Completed");
-  const past = completed.filter((e) => pastKeys.has(eventMonthKey(e) ?? ""));
-  const prior = completed.filter((e) => priorKeys.has(eventMonthKey(e) ?? ""));
-  const ahead = events.filter((e) => windowKeys.has(eventMonthKey(e) ?? "") && (e.end || e.start) >= today);
+  return {
+    past: completed.filter((e) => pastKeys.has(eventMonthKey(e) ?? "")),
+    prior: completed.filter((e) => priorKeys.has(eventMonthKey(e) ?? "")),
+    ahead: events.filter((e) => windowKeys.has(eventMonthKey(e) ?? "") && (e.end || e.start) >= today && _dtcStatusOf(e, today) !== "Declined"),
+  };
+}
+
+/** Headline numbers for the Events dashboard; events are already narrowed to the chosen categories. */
+export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttendee[], today: string, officialPortcos: string[] = []): EventKeyMetrics {
+  const { all, attended, headcount } = attendeeIndex(attendees);
+  const { past, prior, ahead } = eventWindows(events, today);
   const count = (status: string) => ahead.filter((e) => _dtcStatusOf(e, today) === status).length;
   const confirmed = count("Confirmed"), considering = count("Considering"), potential = count("Potential");
 
@@ -295,8 +310,7 @@ export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttend
     for (const e of list) for (const p of e.portcos ?? []) { const k = p.trim().toLowerCase(); if (official.has(k)) set.add(k); }
     return set;
   };
-  const planned = ahead.filter((e) => _dtcStatusOf(e, today) !== "Declined");
-  const pastSet = named(past), upcomingSet = named(planned);
+  const pastSet = named(past), upcomingSet = named(ahead);
   const covered = new Set([...pastSet, ...upcomingSet]).size;
 
   let invitedRows = 0, attendedRows = 0;
@@ -315,4 +329,102 @@ export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttend
     attendeeGrowth: { recent: recentAvg, prior: priorAvg, rate: recentAvg != null && priorAvg ? (recentAvg - priorAvg) / priorAvg : null },
     conversion: { attended: attendedRows, invited: invitedRows, rate: invitedRows ? attendedRows / invitedRows : null },
   };
+}
+
+// ── Tile views: one tile per topic, each opening its own detail charts ──
+export const EVENT_VIEWS = ["completed", "partners", "portcos", "attendees", "planning", "followup"] as const;
+export type EventView = (typeof EVENT_VIEWS)[number];
+/** The view named in the link, or the first tile when the link names none (or an unknown one). */
+export const eventViewOf = (raw: unknown): EventView => EVENT_VIEWS.find((v) => v === raw) ?? "completed";
+
+/** A logged Event Actions Register entry, reduced to what the dashboard counts. */
+export interface EventFollowUp { eventUrid: string; date: string; followUp: boolean }
+
+export const hasPartner = (e: Pick<PlannerEvent, "partners">) => !!e.partners?.[0]?.trim();
+
+/** An event counts as followed up once an action is logged on or after its start date (undated entries count). */
+export function followedUpEvents(events: PlannerEvent[], actions: EventFollowUp[]): Set<string> {
+  const start = new Map(events.map((e) => [e.urid, e.start || ""]));
+  const out = new Set<string>();
+  for (const a of actions) {
+    const s = start.get(a.eventUrid);
+    if (s !== undefined && (!a.date || a.date >= s)) out.add(a.eventUrid);
+  }
+  return out;
+}
+
+/** Which events a tile is about; the monthly chart keeps these bright and dims the rest. */
+export function eventViewRelevant(view: EventView, ctx: {
+  today: string; officialPortcos: string[]; headcount: (e: PlannerEvent) => number; followed: Set<string>;
+}): (e: PlannerEvent) => boolean {
+  const official = new Set(ctx.officialPortcos.map((p) => p.trim().toLowerCase()).filter(Boolean));
+  switch (view) {
+    case "completed": return (e) => _dtcStatusOf(e, ctx.today) === "Completed";
+    case "partners": return hasPartner;
+    case "portcos": return (e) => (e.portcos ?? []).some((p) => official.has(p.trim().toLowerCase()));
+    case "attendees": return (e) => ctx.headcount(e) > 0;
+    case "planning": return (e) => (e.end || e.start) >= ctx.today && _dtcStatusOf(e, ctx.today) !== "Declined";
+    case "followup": return (e) => ctx.followed.has(e.urid);
+  }
+}
+
+/** Follow-up on completed events: which have a logged action, which do not, and how many actions each has. */
+export function followUpSummary(past: PlannerEvent[], actions: EventFollowUp[]) {
+  const followedIds = followedUpEvents(past, actions);
+  const ids = new Set(past.map((e) => e.urid));
+  const perEvent = new Map<string, number>();
+  let scheduled = 0;
+  for (const a of actions) {
+    if (!followedIds.has(a.eventUrid) || !ids.has(a.eventUrid)) continue;
+    perEvent.set(a.eventUrid, (perEvent.get(a.eventUrid) ?? 0) + 1);
+    if (a.followUp) scheduled += 1;
+  }
+  const followed = past.filter((e) => followedIds.has(e.urid));
+  return {
+    followed,
+    missing: past.filter((e) => !followedIds.has(e.urid)),
+    rate: past.length ? followed.length / past.length : null,
+    actions: [...perEvent.values()].reduce((a, b) => a + b, 0),
+    scheduled,
+    actionsPerEvent: followed.map((e) => ({ label: e.name, value: perEvent.get(e.urid) ?? 0 })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)),
+  };
+}
+
+/** Attendees (not merely invited) on the given events, by Network / Prospect / Guest and by status, plus people at two or more of them. */
+export function audienceBreakdown(events: PlannerEvent[], attendees: PlannerAttendee[]) {
+  const ids = new Set(events.map((e) => e.urid));
+  const kind = new Map<string, number>(), status = new Map<string, number>();
+  const seen = new Set<string>();
+  const person = new Map<string, { name: string; events: Set<string> }>();
+  for (const a of attendees) {
+    const id = who(a);
+    if (!id || !ids.has(a.eventUrid) || seen.has(`${a.eventUrid}|${id}`)) continue;
+    seen.add(`${a.eventUrid}|${id}`);
+    status.set(a.status || "Not recorded", (status.get(a.status || "Not recorded") ?? 0) + 1);
+    if (a.status === "Invited") continue;
+    kind.set(a.kind || "Not recorded", (kind.get(a.kind || "Not recorded") ?? 0) + 1);
+    if (!person.has(id)) person.set(id, { name: (a.name || a.email).trim(), events: new Set() });
+    person.get(id)!.events.add(a.eventUrid);
+  }
+  const repeat = [...person.values()].filter((p) => p.events.size > 1).map((p) => ({ label: p.name, value: p.events.size }))
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  return { perKind: sortBars(kind), perStatus: sortBars(status), repeat, people: person.size };
+}
+
+/** Sum of a number per event under each key (e.g. attendees per partner or per city). */
+export function sumBy(events: PlannerEvent[], key: (e: PlannerEvent) => string, value: (e: PlannerEvent) => number): Bar[] {
+  const map = new Map<string, number>();
+  for (const e of events) { const k = key(e).trim(); const v = value(e); if (k && v > 0) map.set(k, (map.get(k) ?? 0) + v); }
+  return sortBars(map);
+}
+
+/** Events counted under each of the keys an event carries. */
+export function countBy(events: PlannerEvent[], keys: (e: PlannerEvent) => string[]): Bar[] {
+  return tally(events, keys);
+}
+
+/** Official PortCos named on none of the given events, A–Z. */
+export function portcosWithoutEvents(events: PlannerEvent[], officialPortcos: string[]): string[] {
+  const named = new Set(events.flatMap((e) => (e.portcos ?? []).map((p) => p.trim().toLowerCase())));
+  return officialPortcos.filter((p) => p.trim() && !named.has(p.trim().toLowerCase())).sort((a, b) => a.localeCompare(b));
 }

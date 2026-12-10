@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { audienceBreakdown, dimKey, eventViewOf, eventViewRelevant, followUpSummary, portcosWithoutEvents, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -105,5 +105,60 @@ describe("event key metrics", () => {
   });
   it("compares average attendees with the six months before", () => {
     expect(m.attendeeGrowth).toEqual({ recent: 3, prior: 2, rate: 0.5 });
+  });
+});
+
+describe("tile views", () => {
+  const today = "2026-12-10";
+  const list = [
+    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", partners: ["Vation"], portcos: ["VAST Data"] }),
+    ev("quiet", "2026-11-02", "Other", { dtcStatus: "Completed" }),
+    ev("next", "2027-02-01", "Other", { dtcStatus: "Confirmed" }),
+  ];
+  const ctx = { today, officialPortcos: ["VAST Data", "MavenAGI"], headcount: () => 0, followed: new Set<string>() };
+
+  it("opens the first tile when the link names no known view", () => {
+    expect(eventViewOf("planning")).toBe("planning");
+    expect(eventViewOf("nonsense")).toBe("completed");
+    expect(eventViewOf(undefined)).toBe("completed");
+  });
+
+  it("dims events outside the chosen tile without changing the month total", () => {
+    const rows = monthlyByBroadRolling(list, today, eventViewRelevant("partners", ctx));
+    const oct = rows.find((r) => r.key === "2026-10"), nov = rows.find((r) => r.key === "2026-11");
+    expect(oct?.["Uncategorised"]).toBe(1);
+    expect(nov?.["Uncategorised"]).toBe(0);
+    expect(nov?.[dimKey("Uncategorised")]).toBe(1);
+    expect(nov?.total).toBe(1);
+  });
+
+  it("treats only events still ahead as planning", () => {
+    expect(list.filter(eventViewRelevant("planning", ctx)).map((e) => e.urid)).toEqual(["next"]);
+  });
+
+  it("counts an event as followed up only when an action is logged on or after it", () => {
+    const s = followUpSummary(list.slice(0, 2), [
+      { eventUrid: "done", date: "2026-10-06", followUp: true },
+      { eventUrid: "quiet", date: "2026-10-20", followUp: false }, // planning note before the event
+    ]);
+    expect(s.followed.map((e) => e.urid)).toEqual(["done"]);
+    expect(s.missing.map((e) => e.urid)).toEqual(["quiet"]);
+    expect(s.rate).toBe(0.5);
+    expect(s.scheduled).toBe(1);
+  });
+
+  it("lists PortCos named on no event", () => {
+    expect(portcosWithoutEvents(list, ctx.officialPortcos)).toEqual(["MavenAGI"]);
+  });
+
+  it("finds people at more than one event and leaves out invitees", () => {
+    const a = audienceBreakdown(list, [
+      { eventUrid: "done", email: "a@x.com", name: "Ann", kind: "Network", status: "Attended" },
+      { eventUrid: "quiet", email: "A@x.com", name: "Ann", kind: "Network", status: "Attended" },
+      { eventUrid: "done", email: "b@x.com", name: "Bo", kind: "Prospect", status: "Invited" },
+    ] as never);
+    expect(a.repeat).toEqual([{ label: "Ann", value: 2 }]);
+    expect(a.perKind).toEqual([{ label: "Network", value: 2 }]);
+    expect(a.people).toBe(1);
   });
 });
