@@ -549,7 +549,7 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
           <div className="space-y-1">
             <Label className={LABEL}>Activity tracking</Label>
             <div className="flex gap-2">
-              {(["BD", "GTM"] as const).map((t) => <Button key={t} size="sm" variant={tracks.includes(t) ? "secondary" : "outline"} onClick={() => setTracks((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))}>{t}</Button>)}
+              {(["BD", "GTM"] as const).map((t) => <Button key={t} size="sm" variant={tracks.includes(t) ? "default" : "outline"} aria-pressed={tracks.includes(t)} onClick={() => setTracks((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))}>{t}</Button>)}
             </div>
           </div>
 
