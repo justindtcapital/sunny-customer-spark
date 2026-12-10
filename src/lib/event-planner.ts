@@ -61,6 +61,9 @@ export function canonicalDtcStatus(raw: string): string {
 /** Tracker DTC Status, falling back to the planner status for non-tracker rows. */
 export function dtcStatusOf(e: Pick<PlannerEvent, "dtcStatus" | "status" | "end" | "start">, today = ""): string {
   const hit = canonicalDtcStatus(e.dtcStatus || "");
+  const past = !!today && !!(e.end || e.start) && (e.end || e.start) < today;
+  // A Confirmed event whose date has passed counts as Completed everywhere (no sheet write needed).
+  if (hit === "Confirmed" && past) return "Completed";
   if (hit) return hit;
   if (e.status === "Declined") return "Declined";
   if (e.status === "Potential") return "Potential";

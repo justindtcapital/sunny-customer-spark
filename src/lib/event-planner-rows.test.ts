@@ -14,6 +14,9 @@ describe("DTC status names", () => {
     expect(canonicalDtcStatus("Executed")).toBe("Completed");
     expect(canonicalDtcStatus("accepted")).toBe("Confirmed");
     expect(dtcStatusOf({ dtcStatus: "Executed", status: "Confirmed", start: "", end: "" })).toBe("Completed");
+    expect(dtcStatusOf({ dtcStatus: "Confirmed", status: "Confirmed", start: "2026-11-01", end: "2026-11-03" }, "2026-12-10")).toBe("Completed");
+    expect(dtcStatusOf({ dtcStatus: "Confirmed", status: "Confirmed", start: "2026-12-20", end: "" }, "2026-12-10")).toBe("Confirmed");
+    expect(dtcStatusOf({ dtcStatus: "Considering", status: "Potential", start: "2026-11-01", end: "" }, "2026-12-10")).toBe("Considering");
   });
   it("Completed and Confirmed are solid; Considering stays dashed", () => {
     expect(plannerStatusForDtc("Completed")).toBe("Confirmed");

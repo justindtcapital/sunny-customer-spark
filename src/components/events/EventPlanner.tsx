@@ -1285,7 +1285,7 @@ function EventForm({
             </Select>
           </L>
           <L label="DTC Status">
-            <Pills options={DTC_STATUSES} value={form.dtcStatus || dtcStatusOf({ dtcStatus: "", status: form.status || "Potential", start: form.start || "", end: form.end || "" }, today())}
+            <Pills options={DTC_STATUSES} value={dtcStatusOf({ dtcStatus: form.dtcStatus || "", status: form.status || "Potential", start: form.start || "", end: form.end || "" }, today())}
               onChange={(v) => setForm((f) => ({ ...f, dtcStatus: v, status: plannerStatusForDtc(v) }))} />
           </L>
           <L label="Location"><Input value={form.location || ""} onChange={(e) => set("location", e.target.value)} /></L>
