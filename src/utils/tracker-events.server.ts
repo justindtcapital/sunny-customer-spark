@@ -2,6 +2,7 @@
 import { readAttendees, readPlannerEvents } from "./event-planner.server";
 import { portfolioEventsByCompany, trackerEventAsLegacy } from "@/lib/event-views";
 import type { AsanaEvent, PortfolioEvent } from "@/lib/types";
+import { eventHeadcount } from "@/lib/event-planner";
 
 /** All live (Confirmed/Completed) Tracker events in the legacy event shape. */
 export async function fetchTrackerEvents(): Promise<AsanaEvent[]> {
@@ -17,7 +18,7 @@ export async function fetchTrackerPortfolioEvents(): Promise<Map<string, Portfol
   for (const a of attendees) if (a.status !== "Invited") rows.set(a.eventUrid, (rows.get(a.eventUrid) || 0) + 1);
   return portfolioEventsByCompany(
     events
-      .map((e) => trackerEventAsLegacy({ ...e, networkCount: Math.max(e.networkCount || 0, rows.get(e.urid) || 0) }, today))
+      .map((e) => trackerEventAsLegacy({ ...e, networkCount: eventHeadcount(e, rows.get(e.urid) || 0) }, today))
       .filter((e): e is AsanaEvent => !!e),
   );
 }

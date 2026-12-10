@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activePortcos, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { activePortcos, attendeeIndex, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -211,6 +211,12 @@ describe("tile views", () => {
 
   it("counts PortCos in planning by priority", () => {
     expect(portcosByPriority(w.planned, ["Tetrate", "VAST Data"], { tetrate: "1 - Needle Mover", "VAST Data": "Nurture" })).toEqual([{ label: "Needle Mover", value: 1 }]);
+  });
+
+  it("trusts typed attendee numbers only for historical events", () => {
+    const head = attendeeIndex([{ eventUrid: "new", email: "a@x.com", status: "Attended" }] as never).headcount;
+    expect(head(ev("old", "2026-10-07", "Other", { networkCount: 1200 }))).toBe(1200);
+    expect(head(ev("new", "2027-01-15", "Other", { networkCount: 300 }))).toBe(1);
   });
 
   it("lists PortCos named on no event", () => {

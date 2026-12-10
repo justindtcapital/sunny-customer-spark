@@ -107,7 +107,7 @@ export function eventYears(events: PlannerEvent[], current: number): number[] {
 }
 
 // ── Broad view: three categories × firm/pipeline status ─────────────
-import { BRIEFINGS as _BRIEFINGS, DTC_LED as _DTC_LED, PARTNER_LED as _PARTNER_LED, dtcStatusOf as _dtcStatusOf } from "@/lib/event-planner";
+import { BRIEFINGS as _BRIEFINGS, DTC_LED as _DTC_LED, PARTNER_LED as _PARTNER_LED, dtcStatusOf as _dtcStatusOf, eventHeadcount as _eventHeadcount } from "@/lib/event-planner";
 
 /** The three dashboard categories (plus a grey bucket for anything uncategorised). */
 export const BROAD_CATEGORIES = [
@@ -242,8 +242,8 @@ export function attendeeIndex(attendees: PlannerAttendee[]) {
     if (a.status !== "Invited") add(came);
     if (a.status === "Attended") add(attended);
   }
-  /** Larger of the typed attendee number and the people listed. */
-  const headcount = (e: Pick<PlannerEvent, "urid" | "networkCount">) => Math.max(e.networkCount || 0, came.get(e.urid)?.size ?? 0);
+  /** People listed; historical events (see TYPED_ATTENDEE_CUTOFF) may use a larger typed number. */
+  const headcount = (e: Pick<PlannerEvent, "urid" | "networkCount" | "start">) => _eventHeadcount(e, came.get(e.urid)?.size ?? 0);
   return { all, came, attended, headcount };
 }
 

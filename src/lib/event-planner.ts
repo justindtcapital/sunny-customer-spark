@@ -870,3 +870,11 @@ export function rowEventsFor<T extends Pick<PlannerEvent, "subcategory">>(rowEve
 export function hiddenByTicks(rowEvents: Pick<PlannerEvent, "subcategory">[], subFilter: string[]): number {
   return rowEvents.filter((e) => !matchesCategoryTicks(e, subFilter)).length;
 }
+
+/** Typed attendee numbers are trusted only for events up to this date (history carried over from Asana); later events count only people listed by name. */
+export const TYPED_ATTENDEE_CUTOFF = "2026-12-10";
+/** Attendees for an event: the people listed, or the larger typed number for events on or before the cutoff. */
+export function eventHeadcount(e: Pick<PlannerEvent, "start" | "networkCount">, listed: number): number {
+  const historical = !!e.start && e.start <= TYPED_ATTENDEE_CUTOFF;
+  return historical ? Math.max(e.networkCount || 0, listed) : listed;
+}
