@@ -70,7 +70,7 @@ export function portfolioEventsByCompany(events: AsanaEvent[]): Map<string, Port
     const key = pc.trim().toLowerCase();
     if (!key) continue;
     const list = out.get(key) || [];
-    list.push({ id: `asana-${e.gid}-${key}`, date: e.date, name: e.name, type: e.type, status: e.status, eventRole: e.role });
+    list.push({ id: `asana-${e.gid}-${key}`, date: e.date, name: e.name, type: e.type, status: e.status, eventRole: e.role, ...(e.attendeeCount ? { attendees: e.attendeeCount } : {}) });
     out.set(key, list);
   }
   return out;

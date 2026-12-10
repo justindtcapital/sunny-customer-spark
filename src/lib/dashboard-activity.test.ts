@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDetails, computeScopeActivity, periodCount, periodDetails, periodMonths, seriesCount, seriesWindow, sortActivityDetails } from "./dashboard-activity";
+import { activityDetails, computeScopeActivity, periodCount, periodDetails, periodMonths, seriesCount, seriesWindow, filterByTrack, groupByCompany } from "./dashboard-activity";
 import type { Contact } from "./types";
 
 const contact = (over: Partial<Contact>): Contact =>
@@ -52,11 +52,24 @@ describe("records behind the activity bars", () => {
     expect(seriesCount(nov, "activity")).toBe(2);
     expect(seriesWindow(a, "activity")).toEqual({ all: 3, ttm: 2, t90: 2 });
   });
-  it("sorts the list by priority or owner, leaving rows without one last", () => {
+  it("groups records under their company A to Z and filters to BD or GTM", () => {
     const ws = activityDetails(a.details, "workstreams", null);
-    expect(sortActivityDetails(ws, "priority").map((d) => d.title)).toEqual(["Old motion", "Storage pilot"]);
-    expect(sortActivityDetails(ws, "owner").map((d) => d.title)).toEqual(["Old motion", "Storage pilot"]);
-    expect(sortActivityDetails(activityDetails(a.details, "activity", null), "owner").map((d) => d.title)).toEqual(["Pitch review", "Buyer call"]);
+    expect(filterByTrack(ws, "BD").map((d) => d.title)).toEqual(["Storage pilot"]);
+    expect(filterByTrack(ws, "GTM").map((d) => d.title)).toEqual(["Old motion"]);
+    expect(filterByTrack(ws, "all")).toHaveLength(2);
+    const mixed = [{ ...ws[0]!, companyKey: "zeta" }, ws[1]!, { ...ws[0]!, title: "Second" }];
+    expect(groupByCompany(mixed, (k) => k.toUpperCase()).map((g) => [g.name, g.items.map((d) => d.title)])).toEqual([
+      ["ACME", ["Old motion", "Second"]], ["ZETA", ["Storage pilot"]],
+    ]);
+  });
+  it("lists every company in view at a shared event once, with the attendee count", () => {
+    const shared = computeScopeActivity(new Set(["acme", "beta"]), [], {
+      acme: [{ id: "1", date: "2026-12-02", name: "Holiday Lunch", type: "dinner", attendees: 40 }],
+      beta: [{ id: "2", date: "2026-12-02", name: "Holiday Lunch", type: "dinner", attendees: 40 }],
+    }, now);
+    const [event, ...rest] = activityDetails(shared.details, "events", null);
+    expect(rest).toHaveLength(0);
+    expect([event!.companyKeys, event!.attendees]).toEqual([["acme", "beta"], 40]);
   });
   it("lists exactly the records behind the 90-day, 12-month and all-time numbers", () => {
     for (const series of ["introductions", "events", "workstreams", "activity"] as const) {

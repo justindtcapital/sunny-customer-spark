@@ -400,6 +400,8 @@ export interface PortfolioEvent {
   eventRole?: "hosted" | "sponsored";
   /** Asana task IDs this event-list entry already represents. */
   sourceGids?: string[];
+  /** Recorded attendee count, when the Event Tracker has one. */
+  attendees?: number;
 }
 
 export interface PortfolioIntro {

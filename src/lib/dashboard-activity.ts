@@ -13,7 +13,6 @@
 import type { Contact, PortfolioEvent } from "@/lib/types";
 import { portCoKey } from "@/lib/portco-canonical";
 import { parseToIsoDate } from "@/lib/sheet-date";
-import { priorityRank } from "@/lib/action-owners";
 import { isSharedEmailDomain } from "@/lib/company-domains";
 
 export interface Windowed {
@@ -126,19 +125,36 @@ export interface ActivityDetail {
   priority?: string;
   /** Introductions only: who the company was introduced to. */
   intro?: IntroParty;
+  /** Events only: every portfolio company in view that took part. */
+  companyKeys?: string[];
+  /** Events only: recorded attendee count, when there is one. */
+  attendees?: number;
 }
 
-export type ActivityDetailSort = "newest" | "owner" | "priority";
+export type ActivityDetailSort = "newest" | "portco";
+export type TrackFilter = "all" | "BD" | "GTM";
 
-/** Reorders an already newest-first list; rows without an owner or priority go last. */
-export function sortActivityDetails(items: ActivityDetail[], sort: ActivityDetailSort): ActivityDetail[] {
-  if (sort === "newest") return items;
-  const key = (d: ActivityDetail) => (sort === "owner" ? d.owner || "" : d.priority || "");
-  return [...items].sort((a, b) => {
-    const ka = key(a), kb = key(b);
-    if (!ka || !kb) return ka === kb ? 0 : ka ? -1 : 1;
-    return sort === "owner" ? ka.localeCompare(kb) : priorityRank(ka) - priorityRank(kb);
-  });
+/** Keeps only business development or only go-to-market records. */
+export function filterByTrack(items: ActivityDetail[], track: TrackFilter): ActivityDetail[] {
+  return track === "all" ? items : items.filter((d) => (d.track || "").toUpperCase() === track);
+}
+
+export interface CompanyGroup {
+  companyKey: string;
+  name: string;
+  items: ActivityDetail[];
+}
+
+/** Records under their portfolio company, companies A to Z, each company's records in the order given. */
+export function groupByCompany(items: ActivityDetail[], nameOf: (companyKey: string) => string): CompanyGroup[] {
+  const groups = new Map<string, CompanyGroup>();
+  for (const d of items) {
+    const key = d.companyKey || "";
+    const g = groups.get(key) ?? { companyKey: key, name: key ? nameOf(key) : "No company", items: [] };
+    g.items.push(d);
+    groups.set(key, g);
+  }
+  return [...groups.values()].sort((a, b) => (a.companyKey ? 0 : 1) - (b.companyKey ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 /** Height of one bar. */
@@ -290,7 +306,7 @@ export function computeScopeActivity(
   type Counted = "introductions" | "connections" | "interactions" | "events" | "workstreams" | "gtm" | "bd";
   const addMonthly = (
     t: number | null, field: Counted, title: string, sub: string, companyKey?: string,
-    extra: Pick<ActivityDetail, "track" | "owner" | "priority" | "intro"> = {},
+    extra: Pick<ActivityDetail, "track" | "owner" | "priority" | "intro" | "companyKeys" | "attendees"> = {},
   ) => {
     const b = t === null ? undefined : buckets.get(monthKey(t));
     if (b) b[field] += 1;
@@ -357,15 +373,16 @@ export function computeScopeActivity(
   }
 
   // Events: distinct event name per scope, dated from the Asana event row.
-  const seenEvents = new Map<string, { t: number | null; name: string; keys: string[] }>();
+  const seenEvents = new Map<string, { t: number | null; name: string; keys: string[]; attendees: number }>();
   for (const key of keys) {
     for (const e of eventsByPortco[key] || []) {
       const name = (e.name || "").trim().toLowerCase();
       if (!name) continue;
       const t = ms(e.date || "");
       const prev = seenEvents.get(name);
-      if (prev === undefined) seenEvents.set(name, { t, name: (e.name || "").trim(), keys: [key] });
+      if (prev === undefined) seenEvents.set(name, { t, name: (e.name || "").trim(), keys: [key], attendees: e.attendees || 0 });
       else {
+        prev.attendees = Math.max(prev.attendees, e.attendees || 0);
         if (!prev.keys.includes(key)) prev.keys.push(key);
         if (t !== null && (prev.t === null || t < prev.t)) prev.t = t;
       }
@@ -373,7 +390,9 @@ export function computeScopeActivity(
   }
   for (const e of seenEvents.values()) {
     bump(events, e.t, ttmFrom, t90From);
-    addMonthly(e.t, "events", e.name, e.keys.length === 1 ? "" : `${e.keys.length} portfolio companies`, e.keys[0]);
+    addMonthly(e.t, "events", e.name, e.keys.length === 1 ? "" : `${e.keys.length} portfolio companies`, e.keys[0], {
+      companyKeys: e.keys, ...(e.attendees ? { attendees: e.attendees } : {}),
+    });
   }
 
   const parts = (...v: (string | undefined)[]) => v.map((x) => (x || "").trim()).filter(Boolean);
