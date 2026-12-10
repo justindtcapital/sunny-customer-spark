@@ -1,23 +1,23 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { fetchEventFollowUpsFn } from "@/utils/event-actions.functions";
-import { canonicalOwnerName } from "@/lib/user-ownership";
+import { fetchEventOutreachFn } from "@/utils/campaigns.functions";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Maximize2 } from "lucide-react";
 import { fetchPlannerFn } from "@/utils/event-planner.functions";
-import { EVENT_TYPES, eventTypesFor, eventsInRollingScope, monthlyByBroadRolling, BROAD_CATEGORIES, DASHBOARD_STATUSES, pipelineKey, broadCategory, type MonthRow, type Bar as BarRow } from "@/lib/events-dashboard";
+import { EVENT_TYPES, eventTypesFor, BROAD_CATEGORIES, pipelineKey, broadCategory, type MonthRow, type Bar as BarRow } from "@/lib/events-dashboard";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { VicChartBuilder } from "@/components/dashboards/VicCharts";
 import {
-  activePortcos, eventChartRecords, eventKeyMetrics, attendeeIndex, audienceBreakdown, countBy, dimKey, eventCity, eventMonthKey, eventType,
-  eventViewRelevant, eventWindows, followUpSummary, hasPartner, portcosWithoutEvents, sumBy, type EventView,
+  activePortcos, eventChartRecords, eventKeyMetrics, attendeeIndex, audienceBreakdown, countBy, eventCity, eventMonthKey, eventType,
+  eventWindows, hasPartner, portcosWithoutEvents, sumBy, isVirtualEvent, networkMix, outreachSummary, eventsWithoutFollowUpCampaign,
+  windowEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, outreachChart,
+  type EventView, type ViewChart, type OutreachCampaign,
 } from "@/lib/events-dashboard";
 import type { PlannerEvent } from "@/lib/event-planner";
 import { dtcStatusOf } from "@/lib/event-planner";
-import { Checkbox } from "@/components/ui/checkbox";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const broadColor = (label: string) => `var(--planner-${BROAD_CATEGORIES.find((c) => c.label === label)?.color ?? "slate"})`;
@@ -31,12 +31,9 @@ export function MonthlyEventBars({ rows, month, onMonth, compact = false, today,
   rows: MonthRow[]; month: number | null; onMonth?: (m: number | null) => void; compact?: boolean; today?: string; height?: number | `${number}%`;
 }) {
   const currentMonth = today ? rows.find((row) => row.key === today.slice(0, 7))?.month : undefined;
-  // Per category: highlighted firm, highlighted pipeline, then the dimmed "other" events of each.
   const series = BROAD_CATEGORIES.flatMap((c) => [
-    { key: c.label, color: broadColor(c.label), pipeline: false, dim: false },
-    { key: pipelineKey(c.label), color: broadColor(c.label), pipeline: true, dim: false },
-    { key: dimKey(c.label), color: broadColor(c.label), pipeline: false, dim: true },
-    { key: dimKey(pipelineKey(c.label)), color: broadColor(c.label), pipeline: true, dim: true },
+    { key: c.label, color: broadColor(c.label), pipeline: false },
+    { key: pipelineKey(c.label), color: broadColor(c.label), pipeline: true },
   ]).filter((s) => rows.some((r) => (r[s.key] as number) > 0));
   return (
     <ResponsiveContainer width="100%" height={height ?? (compact ? 120 : 260)}>
@@ -56,10 +53,10 @@ export function MonthlyEventBars({ rows, month, onMonth, compact = false, today,
         )}
         {!compact && <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", fontSize: 12 }} />}
         {series.map((t) => (
-          <Bar key={t.key} dataKey={t.key} stackId="m" isAnimationActive={false} fill={t.color} stroke={t.pipeline ? t.color : undefined}
-            strokeDasharray={t.pipeline ? "3 2" : undefined} strokeWidth={t.pipeline ? 1 : 0} strokeOpacity={t.dim ? 0.3 : 1} className={onMonth ? "cursor-pointer" : undefined}>
+          <Bar key={t.key} dataKey={t.key} stackId="m" fill={t.color} stroke={t.pipeline ? t.color : undefined}
+            strokeDasharray={t.pipeline ? "3 2" : undefined} strokeWidth={t.pipeline ? 1 : 0} className={onMonth ? "cursor-pointer" : undefined}>
             {rows.map((r) => {
-              const base = (t.pipeline ? 0.3 : 1) * (t.dim ? 0.22 : 1);
+              const base = t.pipeline ? 0.3 : 1;
               return <Cell key={r.month} fillOpacity={month == null || month === r.index ? base : base * 0.25} />;
             })}
           </Bar>
@@ -179,14 +176,69 @@ function ListCard({ title, rows, empty }: { title: string; rows: ListRow[]; empt
   );
 }
 
-function MetricTile({ label, value, hint, active, onClick }: { label: string; value: string | number; hint: string; active: boolean; onClick: () => void }) {
+interface TileStat { value: string | number; label: string }
+
+function MetricTile({ label, stats, hint, active, onClick }: { label: string; stats: TileStat[]; hint: string; active: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
       className={`flex min-w-0 flex-col rounded-lg border p-3 text-left transition-colors ${active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card hover:border-foreground/40"}`}>
       <span className="truncate text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
-      <span className="font-display text-2xl font-semibold leading-tight tabular-nums text-foreground">{value}</span>
+      <span className="flex flex-wrap items-baseline gap-x-3">
+        {stats.map((s) => (
+          <span key={s.label} className="inline-flex min-w-0 items-baseline gap-1">
+            <span className="font-display text-2xl font-semibold leading-tight tabular-nums text-foreground">{s.value}</span>
+            <span className="truncate text-[11px] text-muted-foreground">{s.label}</span>
+          </span>
+        ))}
+      </span>
       <span className="line-clamp-2 text-[11px] text-muted-foreground" title={hint}>{hint}</span>
     </button>
+  );
+}
+
+const seriesColor = (name: string) => `var(--planner-${name})`;
+
+/** The monthly chart for the chosen tile: stacked series that change with the tile; faded series are still tentative. */
+function ViewBars({ chart, month, onMonth, today }: { chart: ViewChart; month: number | null; onMonth: (m: number | null) => void; today: string }) {
+  const currentMonth = chart.rows.find((row) => row.key === today.slice(0, 7))?.month;
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={chart.rows} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}
+        onClick={(s) => { if (s?.activeTooltipIndex == null) return; const i = Number(s.activeTooltipIndex); onMonth(month === i ? null : i); }}>
+        <CartesianGrid vertical={false} stroke="var(--border)" />
+        <XAxis dataKey="month" tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
+        <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
+        {currentMonth && (
+          <ReferenceLine x={currentMonth} stroke="var(--primary)" strokeWidth={1.5} strokeDasharray="4 3"
+            label={{ value: "Today", position: "insideTop", fill: "var(--primary)", fontSize: 11, fontWeight: 600 }} />
+        )}
+        <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", fontSize: 12 }} />
+        {chart.series.map((t) => (
+          <Bar key={t.key} dataKey={t.key} stackId="m" isAnimationActive={false} fill={seriesColor(t.color)} stroke={t.faded ? seriesColor(t.color) : undefined}
+            strokeDasharray={t.faded ? "3 2" : undefined} strokeWidth={t.faded ? 1 : 0} className="cursor-pointer">
+            {chart.rows.map((r) => {
+              const base = t.faded ? 0.35 : 1;
+              return <Cell key={r.month} fillOpacity={month == null || month === r.index ? base : base * 0.25} />;
+            })}
+          </Bar>
+        ))}
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+function ViewLegend({ chart }: { chart: ViewChart }) {
+  if (!chart.series.length) return <p className="mt-2 text-[11px] text-muted-foreground">Nothing recorded in these months yet.</p>;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      {chart.series.map((s) => (
+        <span key={s.key} className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <span className={`h-2.5 w-2.5 rounded-sm ${s.faded ? "border border-dashed" : ""}`}
+            style={{ background: seriesColor(s.color), opacity: s.faded ? 0.45 : 1, borderColor: seriesColor(s.color) }} />
+          {s.key}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -195,46 +247,56 @@ type DetailCard =
   | { kind: "list"; id: string; title: string; rows: ListRow[]; empty: string };
 
 const VIEW_LABELS: Record<EventView, string> = {
-  completed: "Completed", partners: "Partners", portcos: "PortCo coverage", attendees: "Attendees", planning: "Planning", followup: "Follow-up",
+  events: "Events", partners: "Partners", portcos: "PortCo coverage", attendees: "Attendees", network: "Network", outreach: "Outreach & follow-up",
 };
+const CHART_TITLES: Record<EventView, string> = {
+  events: "Events by month, by status",
+  partners: "Partner events by month, by partner",
+  portcos: "PortCos on events each month, by domain",
+  attendees: "Attendees by month, in person and virtual",
+  network: "People on events each month, network and new",
+  outreach: "Campaign messages sent by month",
+};
+const NO_CAMPAIGNS: OutreachCampaign[] = [];
 
 export function EventsDashboard({ view, onView }: { view: EventView; onView: (view: EventView) => void }) {
   const { data, isLoading } = useQuery(plannerDashboardQuery);
-  const fetchFollowUps = useServerFn(fetchEventFollowUpsFn);
-  const followUps = useQuery({ queryKey: ["event-follow-ups"], queryFn: () => fetchFollowUps(), staleTime: 5 * 60_000 });
+  const fetchOutreach = useServerFn(fetchEventOutreachFn);
+  const outreachQ = useQuery({ queryKey: ["event-outreach"], queryFn: () => fetchOutreach(), staleTime: 5 * 60_000 });
   const [today] = useState(todayIso);
   const [month, setMonth] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [category, setCategory] = useState<string | null>(null);
-  const [statuses, setStatuses] = useState<string[]>([...DASHBOARD_STATUSES]);
-  const toggleStatus = (st: string) => setStatuses((cur) => (cur.includes(st) ? cur.filter((x) => x !== st) : [...cur, st]));
-  const attendees = data?.attendees ?? [];
+  const events = useMemo(() => data?.events ?? [], [data?.events]);
+  const attendees = useMemo(() => data?.attendees ?? [], [data?.attendees]);
   const official = useMemo(() => activePortcos(data?.officialPortcos ?? [], data?.exitedPortcos ?? []), [data?.officialPortcos, data?.exitedPortcos]);
-  const inCategory = useMemo(() => (data?.events ?? []).filter((event) => !category || broadCategory(event) === category), [data?.events, category]);
-  const statusEvents = useMemo(() => (data?.events ?? []).filter((event) => statuses.includes(dtcStatusOf(event, today))), [data?.events, statuses, today]);
-  const events = useMemo(() => statusEvents.filter((event) => !category || broadCategory(event) === category), [statusEvents, category]);
+  const campaigns = outreachQ.data?.campaigns ?? NO_CAMPAIGNS;
+  const sends = useMemo(() => outreachQ.data?.sends ?? [], [outreachQ.data?.sends]);
   const types = useMemo(() => eventTypesFor(data?.partnerCategories ?? []), [data?.partnerCategories]);
   const colorOf = (name: string) => typeColor(name, types);
   const index = useMemo(() => attendeeIndex(attendees), [attendees]);
-  const windows = useMemo(() => eventWindows(inCategory, today), [inCategory, today]);
-  const follow = useMemo(() => followUpSummary(windows.past, followUps.data ?? []), [windows.past, followUps.data]);
-  const relevant = useMemo(
-    () => eventViewRelevant(view, { today, officialPortcos: official, headcount: index.headcount, followed: new Set(follow.followed.map((e) => e.urid)) }),
-    [view, today, official, index, follow.followed],
-  );
-  const legendRows = useMemo(() => monthlyByBroadRolling(statusEvents, today), [statusEvents, today]);
-  const rows = useMemo(() => monthlyByBroadRolling(events, today, relevant), [events, today, relevant]);
-  const scoped = useMemo(() => eventsInRollingScope(events, today, month), [events, today, month]);
-  const metrics = useMemo(() => eventKeyMetrics(inCategory, attendees, today, official), [inCategory, attendees, official, today]);
+  const windows = useMemo(() => eventWindows(events, today), [events, today]);
+  const metrics = useMemo(() => eventKeyMetrics(events, attendees, today, official), [events, attendees, official, today]);
+  const chart = useMemo((): ViewChart => {
+    switch (view) {
+      case "events": return eventsStatusChart(events, today);
+      case "partners": return partnersChart(events, today);
+      case "portcos": return portcosChart(events, today, official, data?.portcoDomains ?? {});
+      case "attendees": return attendeesChart(events, today, index.headcount);
+      case "network": return networkChart(events, today, attendees);
+      case "outreach": return outreachChart(campaigns, sends, today);
+    }
+  }, [view, events, today, official, data?.portcoDomains, index, attendees, campaigns, sends]);
+  const rows = chart.rows;
   const scopeLabel = month == null ? `${rows[0]?.month ?? ""} – ${rows[rows.length - 1]?.month ?? ""}` : rows[month]?.month ?? "Selected month";
+  const chartTotal = (month == null ? rows : rows.filter((r) => r.index === month)).reduce((n, r) => n + r.total, 0);
   const chartRecords = useMemo(() => ({ events: eventChartRecords(events, attendees, types) }), [events, attendees, types]);
   const growth = metrics.attendeeGrowth;
-  const growthValue = growth.rate == null ? "" : `${growth.rate >= 0 ? "+" : ""}${Math.round(growth.rate * 100)}% vs the six months before`;
 
   // Sets behind the tiles; a clicked month narrows the detail cards to that month.
   const monthKey = month == null ? null : rows[month]?.key ?? null;
   const inMonth = (list: PlannerEvent[]) => (monthKey ? list.filter((e) => eventMonthKey(e) === monthKey) : list);
-  const partnerAll = [...windows.past, ...windows.ahead].filter(hasPartner);
+  const all = [...windows.past, ...windows.ahead];
+  const partnerAll = all.filter(hasPartner);
   const partnerNames = new Set(partnerAll.map((e) => e.partners[0]!.trim()));
   const past = inMonth(windows.past), ahead = inMonth(windows.ahead), both = [...past, ...ahead];
   const byNewest = (a: PlannerEvent, b: PlannerEvent) => b.start.localeCompare(a.start);
@@ -243,15 +305,26 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
     id: e.urid, primary: e.name, secondary: [shortDate(e.start), eventCity(e.location)].filter(Boolean).join(" · "), ...(right ? { right } : {}),
   });
   const in60 = new Date(Date.parse(`${today}T00:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10);
+  const inWindow = useMemo(() => windowEvents(events, today), [events, today]);
+  const mixAll = useMemo(() => networkMix(inWindow, attendees), [inWindow, attendees]);
+  const outreachAll = useMemo(() => outreachSummary(campaigns, sends, today), [campaigns, sends, today]);
+  const virtualSeats = windows.past.filter(isVirtualEvent).reduce((n, e) => n + index.headcount(e), 0);
+  const campaignRow = (c: OutreachCampaign, sent: number): ListRow => ({
+    id: c.id, primary: c.name, secondary: [c.events.join(", "), c.owner].filter(Boolean).join(" · "), right: `${sent} sent of ${c.members}`,
+  });
 
   const details: Record<EventView, () => DetailCard[]> = {
-    completed: () => [
-      { kind: "bars", id: "category", title: "Completed per category", bars: tallyBroad(past), colorFor: broadColor },
-      { kind: "bars", id: "type", title: "Completed per type", bars: countBy(past, (e) => [eventType(e, types)]), colorFor: colorOf },
-      { kind: "bars", id: "city", title: "Completed per city", bars: countBy(past, (e) => [eventCity(e.location)]) },
-      { kind: "bars", id: "domain", title: "Completed per domain", bars: countBy(past, (e) => e.sectors ?? []) },
-      { kind: "list", id: "list", title: "Completed events", rows: [...past].sort(byNewest).map((e) => eventRow(e, broadCategory(e))), empty: "No completed events in this period." },
-    ],
+    events: () => {
+      const tentative = ahead.filter((e) => dtcStatusOf(e, today) !== "Confirmed");
+      return [
+        { kind: "bars", id: "category", title: "Events per category", bars: tallyBroad(both), colorFor: broadColor },
+        { kind: "bars", id: "type", title: "Events per type", bars: countBy(both, (e) => [eventType(e, types)]), colorFor: colorOf },
+        { kind: "bars", id: "city", title: "Events per city", bars: countBy(both, (e) => [eventCity(e.location)]) },
+        { kind: "list", id: "list", title: "Completed events", rows: [...past].sort(byNewest).map((e) => eventRow(e, broadCategory(e))), empty: "No completed events in this period." },
+        { kind: "list", id: "plan-confirmed", title: "Confirmed and coming up", rows: ahead.filter((e) => dtcStatusOf(e, today) === "Confirmed").sort(bySoonest).map((e) => eventRow(e, broadCategory(e))), empty: "No confirmed events in this period." },
+        { kind: "list", id: "plan-soon", title: "Next 60 days, not yet confirmed", rows: tentative.filter((e) => e.start <= in60).sort(bySoonest).map((e) => eventRow(e, dtcStatusOf(e, today))), empty: "Nothing tentative in the next 60 days." },
+      ];
+    },
     partners: () => {
       const mine = both.filter(hasPartner);
       const partner = (e: PlannerEvent) => e.partners[0]?.trim() ?? "";
@@ -269,40 +342,37 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       return [
         { kind: "bars", id: "portco", title: "Events per PortCo", bars: countBy(both, (e) => (e.portcos ?? []).filter((p) => officialSet.has(p.trim().toLowerCase()))) },
         { kind: "list", id: "portco-none", title: "Active PortCos with no events", rows: portcosWithoutEvents(both, official).map((p) => ({ id: p, primary: p })), empty: "Every active PortCo is on at least one event." },
-        { kind: "bars", id: "portco-domain", title: "PortCo events per domain", bars: countBy(named, (e) => e.sectors ?? []) },
+        { kind: "bars", id: "portco-domain", title: "PortCo events per event domain", bars: countBy(named, (e) => e.sectors ?? []) },
         { kind: "bars", id: "portco-category", title: "PortCo events per category", bars: tallyBroad(named), colorFor: broadColor },
         { kind: "bars", id: "portco-per-event", title: "PortCos per event", bars: named.map((e) => ({ label: e.name, value: e.portcos.length })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) },
       ];
     },
-    attendees: () => {
-      const audience = audienceBreakdown(past, attendees);
+    attendees: () => [
+      { kind: "bars", id: "attendees", title: "Attendees per event", bars: sumBy(past, (e) => e.name, index.headcount) },
+      { kind: "bars", id: "attendee-format", title: "In person and virtual", bars: sumBy(past, (e) => (isVirtualEvent(e) ? "Virtual" : "In person"), index.headcount) },
+      { kind: "bars", id: "attendee-city", title: "Attendees per city", bars: sumBy(past, (e) => eventCity(e.location), index.headcount) },
+      { kind: "bars", id: "attendee-category", title: "Attendees per category", bars: sumBy(past, (e) => broadCategory(e), index.headcount), colorFor: broadColor },
+      { kind: "bars", id: "attendee-partner", title: "Attendees per partner", bars: sumBy(past.filter(hasPartner), (e) => e.partners[0] ?? "", index.headcount) },
+    ],
+    network: () => {
+      const listed = inMonth(inWindow);
+      const audience = audienceBreakdown(listed, attendees);
+      const mix = networkMix(listed, attendees);
       return [
-        { kind: "bars", id: "attendees", title: "Attendees per event", bars: sumBy(past, (e) => e.name, index.headcount) },
-        { kind: "bars", id: "audience", title: "Who came (listed people)", bars: audience.perKind },
+        { kind: "bars", id: "net-new", title: "New people per event", bars: mix.newPerEvent },
+        { kind: "bars", id: "net-known", title: "Network people per event", bars: mix.networkPerEvent },
+        { kind: "bars", id: "audience", title: "Who came, by type", bars: audience.perKind },
         { kind: "bars", id: "attendee-status", title: "Invited, registered, attended", bars: audience.perStatus },
         { kind: "bars", id: "repeat", title: "People at two or more events", bars: audience.repeat },
-        { kind: "bars", id: "attendee-city", title: "Attendees per city", bars: sumBy(past, (e) => eventCity(e.location), index.headcount) },
-        { kind: "bars", id: "attendee-category", title: "Attendees per category", bars: sumBy(past, (e) => broadCategory(e), index.headcount), colorFor: broadColor },
       ];
     },
-    planning: () => {
-      const tentative = ahead.filter((e) => dtcStatusOf(e, today) !== "Confirmed");
+    outreach: () => {
+      const mine = outreachSummary(campaigns, sends, today, monthKey);
       return [
-        { kind: "bars", id: "plan-status", title: "Upcoming per status", bars: countBy(ahead, (e) => [dtcStatusOf(e, today)]) },
-        { kind: "bars", id: "plan-category", title: "Upcoming per category", bars: tallyBroad(ahead), colorFor: broadColor },
-        { kind: "bars", id: "plan-owner", title: "Upcoming per owner", bars: countBy(ahead, (e) => [canonicalOwnerName(e.owner) || "No owner"]) },
-        { kind: "list", id: "plan-soon", title: "Next 60 days, not yet confirmed", rows: tentative.filter((e) => e.start <= in60).sort(bySoonest).map((e) => eventRow(e, dtcStatusOf(e, today))), empty: "Nothing tentative in the next 60 days." },
-        { kind: "list", id: "plan-confirmed", title: "Confirmed and coming up", rows: ahead.filter((e) => dtcStatusOf(e, today) === "Confirmed").sort(bySoonest).map((e) => eventRow(e, broadCategory(e))), empty: "No confirmed events in this period." },
-        { kind: "bars", id: "plan-portco", title: "PortCos on upcoming events", bars: countBy(ahead, (e) => e.portcos ?? []) },
-      ];
-    },
-    followup: () => {
-      const mine = followUpSummary(past, followUps.data ?? []);
-      return [
-        { kind: "list", id: "follow-missing", title: "Completed, no follow-up logged", rows: [...mine.missing].sort(byNewest).map((e) => eventRow(e, broadCategory(e))), empty: "Every completed event has a logged action." },
-        { kind: "bars", id: "follow-actions", title: "Logged actions per event", bars: mine.actionsPerEvent },
-        { kind: "bars", id: "follow-missing-category", title: "No follow-up, per category", bars: tallyBroad(mine.missing), colorFor: broadColor },
-        { kind: "bars", id: "follow-missing-owner", title: "No follow-up, per owner", bars: countBy(mine.missing, (e) => [canonicalOwnerName(e.owner) || "No owner"]) },
+        { kind: "bars", id: "sent-campaign", title: "Messages sent per campaign", bars: mine.sentPerCampaign },
+        { kind: "list", id: "outreach-campaigns", title: "Outreach campaigns", rows: mine.outreach.map((c) => campaignRow(c, mine.sentBy.get(c.id) ?? 0)), empty: "No outreach campaigns in this period." },
+        { kind: "list", id: "followup-campaigns", title: "Follow-up campaigns", rows: mine.followUp.map((c) => campaignRow(c, mine.sentBy.get(c.id) ?? 0)), empty: "No follow-up campaigns in this period." },
+        { kind: "list", id: "no-followup", title: "Completed, no follow-up campaign", rows: [...eventsWithoutFollowUpCampaign(past, campaigns)].sort(byNewest).map((e) => eventRow(e, broadCategory(e))), empty: "Every completed event has a follow-up campaign." },
       ];
     },
   };
@@ -310,16 +380,21 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
   const open = cards.find((c): c is Extract<DetailCard, { kind: "bars" }> => c.kind === "bars" && c.id === expanded);
 
   const wait = (value: string | number) => (isLoading ? "…" : value);
-  const categoryLine = metrics.past.perCategory.map((b) => `${b.label} ${b.value}`).join(" · ") || "None in the last six months";
-  const avg = growth.recent == null ? "No attendee counts yet" : `${Math.round(growth.recent)} per event${growthValue ? ` · ${growthValue}` : ""}`;
-  const tiles: { view: EventView; value: string | number; hint: string }[] = [
-    { view: "completed", value: wait(metrics.past.completed), hint: categoryLine },
-    { view: "partners", value: wait(partnerAll.length), hint: `events with ${partnerNames.size} partner${partnerNames.size === 1 ? "" : "s"} · ${windows.past.filter(hasPartner).length} done, ${windows.ahead.filter(hasPartner).length} ahead` },
-    { view: "portcos", value: wait(pct(metrics.coverage.rate)), hint: `${metrics.coverage.covered} of ${metrics.coverage.total} active PortCos on an event` },
-    { view: "attendees", value: wait(metrics.past.attendees.toLocaleString()), hint: avg },
-    { view: "planning", value: wait(metrics.planning.total), hint: `${metrics.planning.confirmed} confirmed · ${metrics.planning.considering} considering · ${metrics.planning.potential} potential` },
-    { view: "followup", value: followUps.isError ? "—" : followUps.isLoading || isLoading ? "…" : pct(follow.rate),
-      hint: followUps.isError ? "Logged actions are unavailable right now" : `${follow.followed.length} of ${windows.past.length} completed events have a logged action` },
+  const waitOutreach = (value: string | number) => (outreachQ.isError ? "—" : outreachQ.isLoading ? "…" : value);
+  const growthText = growth.rate == null ? "" : ` · ${growth.rate >= 0 ? "+" : ""}${Math.round(growth.rate * 100)}% vs the six months before`;
+  const tiles: { view: EventView; stats: TileStat[]; hint: string }[] = [
+    { view: "events", stats: [{ value: wait(metrics.past.completed), label: "completed" }, { value: wait(metrics.planning.total), label: "planned" }],
+      hint: `${metrics.planning.confirmed} confirmed · ${metrics.planning.considering} considering · ${metrics.planning.potential} potential` },
+    { view: "partners", stats: [{ value: wait(partnerNames.size), label: "partners" }, { value: wait(partnerAll.length), label: "events" }],
+      hint: `${windows.past.filter(hasPartner).length} done · ${windows.ahead.filter(hasPartner).length} ahead` },
+    { view: "portcos", stats: [{ value: wait(pct(metrics.coverage.rate)), label: "of active PortCos" }],
+      hint: `${metrics.coverage.covered} of ${metrics.coverage.total} · ${metrics.coverage.past} on past events, ${metrics.coverage.upcoming} on upcoming` },
+    { view: "attendees", stats: [{ value: wait(metrics.past.attendees.toLocaleString()), label: "attendees" }],
+      hint: growth.recent == null ? "No attendee counts yet" : `${Math.round(growth.recent)} per event${growthText} · ${virtualSeats.toLocaleString()} virtual` },
+    { view: "network", stats: [{ value: wait(mixAll.total.toLocaleString()), label: "people" }, { value: wait(pct(mixAll.rate)), label: "in network" }],
+      hint: `${mixAll.fresh.toLocaleString()} new to the network · invited, registered or attended` },
+    { view: "outreach", stats: [{ value: waitOutreach(outreachAll.sent.toLocaleString()), label: "sent" }, { value: waitOutreach(outreachAll.outreach.length + outreachAll.followUp.length), label: "campaigns" }],
+      hint: outreachQ.isError ? "Campaigns are unavailable right now" : `${outreachAll.outreach.length} outreach · ${outreachAll.followUp.length} follow-up` },
   ];
 
   if (data?.error) return <p className="text-sm text-muted-foreground">Event data is unavailable right now.</p>;
@@ -330,41 +405,29 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
           <CardContent className="flex h-full flex-col p-3">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <div className="min-w-0">
-                <h2 className="font-display text-sm font-semibold text-foreground">
-                  Events by month{category ? ` · ${category}` : ""}
-                </h2>
+                <h2 className="font-display text-sm font-semibold text-foreground">{CHART_TITLES[view]}</h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {isLoading ? "Loading…" : `${scoped.length} events · ${scopeLabel} · highlighting ${VIEW_LABELS[view]} · click a month or a color to focus`}
+                  {isLoading ? "Loading…" : `${chartTotal.toLocaleString()} · ${scopeLabel} · click a month to focus`}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="Event status">
-                  {DASHBOARD_STATUSES.map((st) => (
-                    <label key={st} className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-foreground">
-                      <Checkbox checked={statuses.includes(st)} onCheckedChange={() => toggleStatus(st)} aria-label={`Show ${st} events`} />
-                      {st}
-                    </label>
-                  ))}
-                </div>
-                {month != null && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setMonth(null)}>All 13 months</Button>}
-              </div>
+              {month != null && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setMonth(null)}>All 13 months</Button>}
             </div>
             <div className="relative mt-1 min-h-[200px] flex-1">
               <div className="absolute inset-0">
-                <MonthlyEventBars rows={rows} month={month} onMonth={setMonth} today={today} height="100%" />
+                <ViewBars chart={chart} month={month} onMonth={setMonth} today={today} />
               </div>
             </div>
-            <BroadLegend rows={legendRows} selected={category} onSelect={setCategory} />
+            <ViewLegend chart={chart} />
           </CardContent>
         </Card>
         <Card className="border-border">
           <CardContent className="space-y-2 p-3">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="font-display text-sm font-semibold text-foreground">Key metrics</h2>
-              <p className="truncate text-[11px] text-muted-foreground">{category ?? "All categories"} · six months back and ahead</p>
+              <p className="truncate text-[11px] text-muted-foreground">Six months back and ahead</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {tiles.map((t) => <MetricTile key={t.view} label={VIEW_LABELS[t.view]} value={t.value} hint={t.hint} active={view === t.view} onClick={() => onView(t.view)} />)}
+              {tiles.map((t) => <MetricTile key={t.view} label={VIEW_LABELS[t.view]} stats={t.stats} hint={t.hint} active={view === t.view} onClick={() => onView(t.view)} />)}
             </div>
           </CardContent>
         </Card>
@@ -372,7 +435,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       <section aria-label={`${VIEW_LABELS[view]} details`} className="space-y-3">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="font-display text-base font-semibold text-foreground">{VIEW_LABELS[view]}</h2>
-          <p className="text-xs text-muted-foreground">{month == null ? "Whole window" : scopeLabel}{category ? ` · ${category}` : ""}</p>
+          <p className="text-xs text-muted-foreground">{month == null ? "Whole window" : scopeLabel}</p>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {cards.map((c) => c.kind === "bars"

@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireTeamAuth } from "./team-auth";
 import {
   appendInteractionRows,
   appendTargetOutreachRows,
@@ -41,6 +42,24 @@ export const fetchCampaigns = createServerFn({ method: "GET" }).handler(async ()
     return { campaigns: [], error: e instanceof Error ? e.message : "Could not load campaigns" };
   }
 });
+
+/** Events dashboard read: event outreach and follow-up campaigns with their send dates (no people, messages or results). */
+export const fetchEventOutreachFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .handler(async () => {
+    const { campaignTypeOf } = await import("@/lib/campaign-results");
+    const { canonicalOwnerName } = await import("@/lib/user-ownership");
+    const [all, members] = await Promise.all([listCampaigns(), listMembers()]);
+    const count = new Map<string, number>();
+    for (const m of members) count.set(m.campaignId, (count.get(m.campaignId) ?? 0) + 1);
+    const campaigns = all.flatMap((c) => {
+      const type = campaignTypeOf(c.purpose);
+      if (type !== "Event" && type !== "EventFollowUp") return [];
+      return [{ id: c.id, name: c.name, kind: type === "Event" ? ("Outreach" as const) : ("Follow-up" as const), events: c.events, owner: canonicalOwnerName(c.owner || c.createdBy) || "", created: c.created, status: c.status as string, members: count.get(c.id) ?? 0 }];
+    });
+    const ids = new Set(campaigns.map((c) => c.id));
+    return { campaigns, sends: members.filter((m) => m.sentDate && ids.has(m.campaignId)).map((m) => ({ campaignId: m.campaignId, date: m.sentDate })) };
+  });
 
 export const fetchCampaignMembers = createServerFn({ method: "POST" })
   .inputValidator((d: { campaignId: string }) => z.object({ campaignId: z.string().min(1) }).parse(d))
