@@ -45,6 +45,7 @@ export function OwnershipMatrix({
   selectedKey,
   onSelect,
   compact = false,
+  fontScale = 1,
 }: {
   points: MatrixPoint[];
   /** Keys passing the page filters; others are dimmed. */
@@ -52,6 +53,8 @@ export function OwnershipMatrix({
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   compact?: boolean;
+  /** Enlarges axis text when the chart is drawn in a narrow column. */
+  fontScale?: number;
 }) {
   const [scale, setScale] = useState<AxisKind>("log");
   const layout = useMemo(() => ownershipLayout(points, scale), [points, scale]);
@@ -71,7 +74,8 @@ export function OwnershipMatrix({
   const y = (v: number) => plotBottom - INSET - ya.unit(v) * (PH - lowH - 2 * INSET);
   const logNote = scale === "log" ? " · log scale" : "";
   // Compact tiles render the chart small, so tick labels scale up to stay readable.
-  const tickFs = compact ? 26 : 12;
+  const tickFs = compact ? 26 : 12 * fontScale;
+  const noteFs = Math.min(fontScale, 1.35);
   return (
     <div>
       {!compact && (
@@ -97,9 +101,9 @@ export function OwnershipMatrix({
             <rect x={PAD.left} y={PAD.top} width={BAND} height={PH} fill="var(--muted)" opacity={0.5} />
             <line x1={plotLeft} x2={plotLeft} y1={PAD.top} y2={PAD.top + PH} stroke="var(--border)" />
             {!compact && (
-              <text x={bandX} y={PAD.top + PH + 14} textAnchor="middle" className="fill-muted-foreground" fontSize={10}>
+              <text x={bandX} y={PAD.top + PH + 14 * noteFs} textAnchor="middle" className="fill-muted-foreground" fontSize={10 * noteFs}>
                 <tspan x={bandX}>Under</tspan>
-                <tspan x={bandX} dy={12}>{formatInvestment(layout.lowBandBelow ?? 0)}</tspan>
+                <tspan x={bandX} dy={12 * noteFs}>{formatInvestment(layout.lowBandBelow ?? 0)}</tspan>
               </text>
             )}
           </>
@@ -109,7 +113,7 @@ export function OwnershipMatrix({
             <rect x={plotLeft} y={plotBottom} width={PW - band} height={lowH} fill="var(--muted)" opacity={0.5} />
             <line x1={PAD.left} x2={W - PAD.right} y1={plotBottom} y2={plotBottom} stroke="var(--border)" />
             {!compact && (
-              <text x={PAD.left - 10} y={stripY} dy="0.35em" textAnchor="end" className="fill-muted-foreground" fontSize={11}>
+              <text x={PAD.left - 10} y={stripY} dy="0.35em" textAnchor="end" className="fill-muted-foreground" fontSize={11 * noteFs}>
                 Under {formatOwnership(layout.lowOwnershipBelow ?? 0)}
               </text>
             )}
@@ -126,15 +130,15 @@ export function OwnershipMatrix({
         {xa.ticks.map((t) => (
           <g key={`x${t}`}>
             <line y1={PAD.top} y2={plotBottom} x1={x(t)} x2={x(t)} stroke="var(--border)" strokeDasharray="3 4" />
-            <text x={x(t)} y={PAD.top + PH + (compact ? 30 : 20)} textAnchor="middle" className="fill-muted-foreground" fontSize={tickFs}>
+            <text x={x(t)} y={PAD.top + PH + (compact ? 30 : 12 + 8 * fontScale)} textAnchor="middle" className="fill-muted-foreground" fontSize={tickFs}>
               {formatInvestment(t)}
             </text>
           </g>
         ))}
         {!compact && (
           <>
-            <text x={PAD.left + PW / 2} y={H - 10} textAnchor="middle" className="fill-foreground font-medium" fontSize={13}>DTC invested ($M){logNote}</text>
-            <text transform={`translate(20 ${PAD.top + PH / 2}) rotate(-90)`} textAnchor="middle" className="fill-foreground font-medium" fontSize={13}>DTC ownership{logNote}</text>
+            <text x={PAD.left + PW / 2} y={H - 10} textAnchor="middle" className="fill-foreground font-medium" fontSize={13 * Math.min(fontScale, 1.5)}>DTC invested ($M){logNote}</text>
+            <text transform={`translate(20 ${PAD.top + PH / 2}) rotate(-90)`} textAnchor="middle" className="fill-foreground font-medium" fontSize={13 * Math.min(fontScale, 1.5)}>DTC ownership{logNote}</text>
           </>
         )}
         {[...layout.plotted]

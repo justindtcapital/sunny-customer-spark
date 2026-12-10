@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Contact, PortfolioEvent } from "@/lib/types";
 import type { MatrixPoint } from "@/lib/portco-matrix";
 import { computeScopeActivity, type Windowed } from "@/lib/dashboard-activity";
@@ -15,6 +15,8 @@ interface Props {
   eventsByPortco: Record<string, PortfolioEvent[]>;
   /** Opens the full portfolio-company page for the selected company. */
   onOpenCompany?: (key: string) => void;
+  /** Extra measures shown directly under the heading. */
+  children?: ReactNode;
 }
 
 
@@ -72,6 +74,7 @@ export function MatrixStatsPanel({
   contacts,
   eventsByPortco,
   onOpenCompany,
+  children,
 }: Props) {
   const stats = useMemo(() => {
     const keys = new Set(scope.map((p) => p.key));
@@ -107,13 +110,15 @@ export function MatrixStatsPanel({
             {scopeKind === "all"
               ? "All portfolio companies"
               : scopeKind === "investor"
-                ? "Lead investor"
+                ? "Filtered view"
                 : "Portfolio company"}
           </p>
           <h2 className="font-display text-lg font-semibold text-foreground mt-0.5">
             {scopeLabel}
           </h2>
         </div>
+
+        {children}
 
         {/* Investment block */}
         <div className="grid grid-cols-2 gap-3 pb-3 border-b border-border">

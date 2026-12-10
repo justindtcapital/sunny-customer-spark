@@ -15,6 +15,8 @@ import type { MonthlyPoint } from "@/lib/dashboard-activity";
 interface Props {
   monthly: MonthlyPoint[];
   scopeLabel: string;
+  /** Two-up grid for a narrow column. */
+  twoUp?: boolean;
 }
 
 const SERIES: { key: keyof MonthlyPoint; label: string; color: string }[] = [
@@ -88,7 +90,7 @@ function MiniChart({
   );
 }
 
-export function ActivityCharts({ monthly, scopeLabel }: Props) {
+export function ActivityCharts({ monthly, scopeLabel, twoUp = false }: Props) {
   return (
     <section className="space-y-2">
       <div className="flex items-baseline justify-between">
@@ -97,7 +99,7 @@ export function ActivityCharts({ monthly, scopeLabel }: Props) {
         </h2>
         <p className="text-xs text-muted-foreground">{scopeLabel}</p>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${twoUp ? "" : "xl:grid-cols-4"}`}>
         {SERIES.map((s) => (
           <MiniChart
             key={s.key}

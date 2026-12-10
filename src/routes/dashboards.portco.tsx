@@ -1,36 +1,27 @@
-import { createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, RefreshCw } from "lucide-react";
+import { Download, Maximize2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { domainCategory, type Contact, type PortfolioCompany, type PortfolioEvent } from "@/lib/types";
 import { fetchContacts, fetchPortfolioCompanies } from "@/utils/sheets.functions";
 import { fetchPortfolioDashboardFn } from "@/utils/portco-store.functions";
-import { INVESTMENT_PHASES, investmentYear, matchesInvestmentFilters } from "@/lib/portco-investment";
 import { PROFILE_FIELD_DEFS } from "@/lib/portco-fields-schema";
-import {
-  buildMatrixPoints,
-  cleanPriority,
-  matrixInvestors,
-  matrixPriorities,
-  matrixSectors,
-} from "@/lib/portco-matrix";
+import { buildMatrixPoints, type MatrixPoint } from "@/lib/portco-matrix";
 import { PortcoMatrix } from "@/components/dashboard/PortcoMatrix";
 import { OwnershipMatrix } from "@/components/dashboard/OwnershipMatrix";
 import { MatrixStatsPanel } from "@/components/dashboard/MatrixStatsPanel";
 import { ActivityCharts } from "@/components/dashboard/ActivityCharts";
-import { WorkstreamSummary, CompanyLogo } from "@/components/dashboard/WorkstreamSummary";
-import { ActivityFeed } from "@/components/dashboard/ActivityFeed";
-import { KnowledgePanel } from "@/components/knowledge/KnowledgePanel";
-import { NotesImports } from "@/components/knowledge/NotesImports";
+import { PortcoFilterNav, type FilterGroup } from "@/components/dashboard/PortcoFilterNav";
+import { PortcoKpis } from "@/components/dashboard/PortcoKpis";
+import { PortcoFlowColumns } from "@/components/dashboard/PortcoFlowColumns";
 import { ConnectMailboxButton } from "@/components/knowledge/ConnectMailboxButton";
 import { computeScopeActivity } from "@/lib/dashboard-activity";
 import { useWorkstreams } from "@/lib/use-workstreams";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
-import { workstreamBarStatus } from "@/lib/workstream-parse";
-import type { NoteInboxItem } from "@/utils/notes-inbox.server";
-import type { ReactNode } from "react";
+import { EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, type PortcoFacets } from "@/lib/portco-dashboard";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { portCoKey } from "@/lib/portco-canonical";
 import { PortfolioDetail } from "@/components/portfolio/PortfolioDetail";
@@ -63,11 +54,11 @@ export const Route = createFileRoute("/dashboards/portco")({
   head: () => ({
     meta: [
       { title: "PortCo Dashboard — VenturePulse" },
-      { name: "description", content: "PortCo maturity, ownership and investment" },
+      { name: "description", content: "PortCo coverage, workstreams, ownership and maturity" },
       { property: "og:title", content: "PortCo Dashboard — VenturePulse" },
       {
         property: "og:description",
-        content: "PortCo maturity, ownership and investment",
+        content: "PortCo coverage, workstreams, ownership and maturity",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -90,6 +81,16 @@ export const Route = createFileRoute("/dashboards/portco")({
   },
   component: DashboardPage,
 });
+
+
+const FACET_LABELS: [keyof PortcoFacets, string][] = [
+  ["phases", "Investment phase"],
+  ["roundYears", "Latest round year"],
+  ["originalYears", "Original investment year"],
+  ["investors", "Lead investor"],
+  ["domains", "Domain"],
+  ["priorities", "DTC priority"],
+];
 
 function DashboardPage() {
   const { contacts, companies } = Route.useLoaderData();
@@ -127,42 +128,27 @@ function DashboardPage() {
     }
     return { websiteByPortco: websites, sectorByPortco: sectors };
   }, [companies, profileFieldsByPortco, portcoNames]);
+
   const [view, setView] = useState<"maturity" | "ownership">("ownership");
-  const [investor, setInvestor] = useState("");
-  const [sector, setSector] = useState("");
-  const [priority, setPriority] = useState("");
-  const [phase, setPhase] = useState("");
-  const [roundYear, setRoundYear] = useState("");
-  const [originalYear, setOriginalYear] = useState("");
-  const search = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const owner = ACTION_OWNERS.find((o) => o.name === search.owner)?.name || "";
-  const destination = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!owner || !["notes", "workstreams"].includes(search.section || "")) return;
-    const element = destination.current;
-    if (!element) return;
-    // Keep the destination in view while its asynchronously loaded content grows.
-    const scroll = () => element.scrollIntoView({ block: "start" });
-    const observer = new ResizeObserver(scroll);
-    observer.observe(element);
-    const timer = window.setTimeout(scroll, 250);
-    const stop = () => observer.disconnect();
-    window.addEventListener("wheel", stop, { once: true, passive: true });
-    window.addEventListener("touchstart", stop, { once: true, passive: true });
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchstart", stop);
-    };
-  }, [owner, search.section]);
+  const [facets, setFacets] = useState<PortcoFacets>(EMPTY_FACETS);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
+  const [enlarged, setEnlarged] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
 
+  // Action owners stay in the link (comma-separated) so homepage deep links keep working.
+  const owners = useMemo(
+    () => (search.owner || "").split(",").map((n) => n.trim()).filter((n) => ACTION_OWNERS.some((o) => o.name === n)),
+    [search.owner],
+  );
+  const setOwners = (next: string[]) => {
+    setSelectedKey(null);
+    void navigate({ to: ".", search: (prev) => ({ ...prev, owner: next.length ? next.join(",") : undefined }), replace: true });
+  };
 
   const detailCompany = useMemo(() => {
     const company = detailKey ? companies.find((c) => portCoKey(c.name || "") === detailKey) : undefined;
@@ -190,41 +176,65 @@ function DashboardPage() {
       buildMatrixPoints(profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco),
     [profileFieldsByPortco, portcoNames, websiteByPortco, sectorByPortco],
   );
-  const investors = useMemo(() => matrixInvestors(points), [points]);
-  const sectors = useMemo(() => matrixSectors(points), [points]);
-  const priorities = useMemo(() => matrixPriorities(points), [points]);
-  const { workstreams: allWorkstreams } = useWorkstreams();
-  const ownerKeys = useMemo(
-    () =>
-      owner
-        ? new Set(allWorkstreams.filter((w) => ownerMatches(w.owner, owner)).map((w) => w.companyKey))
-        : null,
-    [owner, allWorkstreams],
+  const options = useMemo(() => facetOptions(points, profileFieldsByPortco), [points, profileFieldsByPortco]);
+  const { workstreams: allWorkstreams, loading: workstreamsLoading } = useWorkstreams();
+  const ownedWorkstreams = useMemo(
+    () => (owners.length ? allWorkstreams.filter((w) => owners.some((o) => ownerMatches(w.owner, o))) : allWorkstreams),
+    [owners, allWorkstreams],
   );
-  const inFilter = (p: (typeof points)[number]) =>
-    (!investor || p.investor === investor) &&
-    (!sector || p.sectors.includes(sector)) &&
-    (!priority || cleanPriority(p.priority) === priority) &&
-    (!ownerKeys || ownerKeys.has(p.key)) &&
-    matchesInvestmentFilters(profileFieldsByPortco[p.key] || {}, phase, roundYear, originalYear);
+  const filtered = useMemo(() => {
+    const ownerKeys = owners.length ? new Set(ownedWorkstreams.map((w) => w.companyKey)) : null;
+    return points.filter(
+      (p) => (!ownerKeys || ownerKeys.has(p.key)) && matchesFacets(p, profileFieldsByPortco[p.key] || {}, facets),
+    );
+  }, [points, owners, ownedWorkstreams, facets, profileFieldsByPortco]);
+  const filteredKeys = useMemo(() => new Set(filtered.map((p) => p.key)), [filtered]);
+  const inFilter = (p: MatrixPoint) => filteredKeys.has(p.key);
 
   const selected = selectedKey ? points.find((p) => p.key === selectedKey) : undefined;
-  const filtered = points.filter(inFilter);
-  const scope = selected ? [selected] : filtered;
-  const scopeKind = selected
-    ? "company"
-    : investor || sector || priority || owner || phase || roundYear || originalYear
-      ? "investor"
-      : "all";
+  const scope = useMemo(() => (selected ? [selected] : filtered), [selected, filtered]);
+  const isFiltered = hasActiveFacets(facets) || owners.length > 0;
+  const scopeKind = selected ? "company" : isFiltered ? "investor" : "all";
   const scopeLabel = selected
     ? selected.name
-    : [investor, sector, priority, owner, phase, roundYear && `Round: ${roundYear}`, originalYear && `Original: ${originalYear}`].filter(Boolean).join(" · ") || "Entire portfolio";
+    : isFiltered
+      ? `${filtered.length} of ${points.length} companies`
+      : "Entire portfolio";
 
+  const scopeKeys = useMemo(() => new Set(scope.map((p) => p.key)), [scope]);
   const activity = useMemo(
-    () => computeScopeActivity(new Set(scope.map((p) => p.key)), contacts, eventsByPortco),
-    [scope, contacts, eventsByPortco],
+    () => computeScopeActivity(scopeKeys, contacts, eventsByPortco),
+    [scopeKeys, contacts, eventsByPortco],
   );
-  const scopeKeys = useMemo(() => scope.map((p) => p.key), [scope]);
+  const scopeWorkstreams = useMemo(
+    () => ownedWorkstreams.filter((w) => scopeKeys.has(w.companyKey)),
+    [ownedWorkstreams, scopeKeys],
+  );
+  const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
+
+  const groups: FilterGroup[] = [
+    ...FACET_LABELS.map(([key, label]) => ({
+      id: key,
+      label,
+      options: options[key],
+      selected: facets[key],
+      onChange: (next: string[]) => {
+        setFacets((f) => ({ ...f, [key]: next }));
+        setSelectedKey(null);
+      },
+    })),
+    { id: "owners", label: "Action owner", options: ACTION_OWNERS.map((o) => ({ value: o.name })), selected: owners, onChange: setOwners },
+  ];
+
+  const chart = (fontScale: number) =>
+    points.length === 0 ? (
+      <p className="text-sm text-muted-foreground py-16 text-center">Portfolio data is unavailable. Try refreshing.</p>
+    ) : view === "ownership" ? (
+      <OwnershipMatrix points={points} visible={inFilter} selectedKey={selectedKey} onSelect={setSelectedKey} fontScale={fontScale} />
+    ) : (
+      <PortcoMatrix points={points} investor="" sector="" priority="" selectedKey={selectedKey} onSelect={setSelectedKey} allowedKeys={filteredKeys} hideUnscored />
+    );
+  const viewTitle = view === "ownership" ? "PortCo Ownership & Investment" : "PortCo Maturity";
 
   return (
     <div className="w-full min-w-0 p-6 space-y-6">
@@ -234,7 +244,7 @@ function DashboardPage() {
             PortCo Dashboard
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Where each portfolio company sits on DTC ownership and investment, or on maturity. Click a company for its own numbers.
+            Filter on the left, click a company in the chart, and the numbers on the right and the lists below follow.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -267,10 +277,20 @@ function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[230px_minmax(0,1fr)_330px]">
+        <PortcoFilterNav
+          groups={groups}
+          onClear={() => {
+            setFacets(EMPTY_FACETS);
+            if (owners.length) setOwners([]);
+            setSelectedKey(null);
+          }}
+        />
+
+        <div className="min-w-0 space-y-5">
         <Card className="border-border">
           <CardContent className="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+            <div className="mb-2 flex items-center justify-between gap-2">
               <Select value={view} onValueChange={(v) => setView(v as "maturity" | "ownership")}>
                 <SelectTrigger className="h-8 w-auto gap-2 border-none px-1 font-display text-sm font-semibold text-foreground shadow-none" aria-label="Chart view">
                   <SelectValue />
@@ -280,154 +300,56 @@ function DashboardPage() {
                   <SelectItem value="ownership">PortCo Ownership & Investment</SelectItem>
                 </SelectContent>
               </Select>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select value={phase || "all"} onValueChange={v => { setPhase(v === "all" ? "" : v); setSelectedKey(null); }}>
-                  <SelectTrigger className="h-8 w-40 text-xs bg-card" aria-label="Investment phase"><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="all">All investment phases</SelectItem>{INVESTMENT_PHASES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
-                </Select>
-                {([ ["Most Recent Round Date", roundYear, setRoundYear, "Latest round year"], ["Original Investment Date", originalYear, setOriginalYear, "Original investment year"] ] as const).map(([field, value, setter, label]) => (
-                  <Select key={field} value={value || "all"} onValueChange={v => { setter(v === "all" ? "" : v); setSelectedKey(null); }}>
-                    <SelectTrigger className="h-8 w-48 text-xs bg-card" aria-label={label}><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="all">{label}</SelectItem>{[...new Set(Object.values(profileFieldsByPortco).map(f => investmentYear(f[field] || "")).filter(Boolean))].sort().reverse().map(y => <SelectItem key={y} value={y}>{y}</SelectItem>)}</SelectContent>
-                  </Select>
-                ))}
-                <Select
-                  value={owner || "all"}
-                  onValueChange={(v) => {
-                    void navigate({ search: (prev) => ({ ...prev, owner: v === "all" ? undefined : v }) });
-                    setSelectedKey(null);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-36 text-xs bg-card">
-                    <SelectValue placeholder="All action owners" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All action owners</SelectItem>
-                    {ACTION_OWNERS.map((o) => (
-                      <SelectItem key={o.name} value={o.name}>
-                        {o.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={investor || "all"}
-                  onValueChange={(v) => {
-                    setInvestor(v === "all" ? "" : v);
-                    setSelectedKey(null);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-36 text-xs bg-card">
-                    <SelectValue placeholder="All investors" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All investors</SelectItem>
-                    {investors.map((i) => (
-                      <SelectItem key={i} value={i}>
-                        {i}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={sector || "all"}
-                  onValueChange={(v) => {
-                    setSector(v === "all" ? "" : v);
-                    setSelectedKey(null);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-36 text-xs bg-card">
-                    <SelectValue placeholder="All domains" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All domains</SelectItem>
-                    {sectors.map((sc) => (
-                      <SelectItem key={sc} value={sc}>
-                        {sc}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={priority || "all"}
-                  onValueChange={(v) => {
-                    setPriority(v === "all" ? "" : v);
-                    setSelectedKey(null);
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-36 text-xs bg-card">
-                    <SelectValue placeholder="All priorities" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All priorities</SelectItem>
-                    {priorities.map((pr) => (
-                      <SelectItem key={pr} value={pr}>
-                        {pr}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setEnlarged(true)}>
+                <Maximize2 className="h-3.5 w-3.5" /> Enlarge
+              </Button>
             </div>
-            {points.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-16 text-center">
-                Portfolio data is unavailable. Try refreshing.
+            {!enlarged && chart(1.7)}
+            {selected && (
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                Showing <b className="font-semibold text-foreground">{selected.name}</b> ·{" "}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => setSelectedKey(null)}>
+                  back to {isFiltered ? "filtered companies" : "all companies"}
+                </button>
               </p>
-            ) : view === "ownership" ? (
-              <OwnershipMatrix points={points} visible={inFilter} selectedKey={selectedKey} onSelect={setSelectedKey} />
-            ) : (
-              <PortcoMatrix
-                points={points}
-                investor={investor}
-                sector={sector}
-                priority={priority}
-                selectedKey={selectedKey}
-                onSelect={setSelectedKey}
-                allowedKeys={new Set(filtered.map(p => p.key))}
-                hideUnscored
-              />
             )}
           </CardContent>
         </Card>
+        <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} twoUp />
+        </div>
 
-        <MatrixStatsPanel
-          scope={scope}
-          scopeLabel={scopeLabel}
-          scopeKind={scopeKind}
-          contacts={contacts}
-          eventsByPortco={eventsByPortco}
-          onOpenCompany={setDetailKey}
-        />
+        <div className="lg:col-span-2 xl:col-span-1">
+          <MatrixStatsPanel
+            scope={scope}
+            scopeLabel={scopeLabel}
+            scopeKind={scopeKind}
+            contacts={contacts}
+            eventsByPortco={eventsByPortco}
+            onOpenCompany={setDetailKey}
+          >
+            <PortcoKpis kpis={kpis} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
+          </MatrixStatsPanel>
+        </div>
       </div>
 
-      <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} />
+      <PortcoFlowColumns
+        workstreams={scopeWorkstreams}
+        workstreamsLoading={workstreamsLoading}
+        keys={scopeKeys}
+        websiteOf={(key) => websiteByPortco[key] || ""}
+        scopeLabel={scopeLabel}
+        showCompany={!selected}
+        onOpenCompany={setDetailKey}
+      />
 
-      {owner && (
-        <>
-          <div ref={search.section === "workstreams" ? destination : undefined} className={search.section === "workstreams" ? "scroll-mt-6 min-h-screen" : "scroll-mt-6"}>
-          <WorkstreamOverview key={`${owner}:${search.section}`} initiallyOpen={search.section === "workstreams"} keys={scopeKeys} owner={owner} scopeLabel={scopeLabel} points={points}>
-            <WorkstreamSummary
-              keys={scopeKeys}
-              scopeLabel={scopeLabel}
-              actionOwner={owner}
-              points={points}
-            />
-          </WorkstreamOverview>
-          </div>
-        </>
-      )}
-      {scopeKind === "company" && (
-        <>
-          <ActivityFeed
-            keys={scopeKeys}
-            scopeLabel={scopeLabel}
-            showCompany={false}
-            allScope={false}
-          />
-          <KnowledgePanel company={scopeLabel} />
-        </>
-      )}
-      {owner && <div ref={search.section === "notes" ? destination : undefined} className={search.section === "notes" ? "scroll-mt-6 min-h-screen" : "scroll-mt-6"}><ReviewInboxes key={`${owner}:${search.section}`} initiallyOpen={search.section === "notes"} owner={owner} points={points} /></div>}
+      <Dialog open={enlarged} onOpenChange={setEnlarged}>
+        <DialogContent className="max-h-[92vh] w-[95vw] max-w-[1400px] overflow-y-auto sm:max-w-[1400px]">
+          <DialogHeader>
+            <DialogTitle>{viewTitle}</DialogTitle>
+          </DialogHeader>
+          {enlarged && chart(1)}
+        </DialogContent>
+      </Dialog>
 
       <PortfolioDetail
         company={detailCompany ?? null}
@@ -438,190 +360,6 @@ function DashboardPage() {
         crmContacts={detailContacts}
         crmIntros={detailIntros}
       />
-    </div>
-  );
-}
-
-
-function Stat({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="min-w-[72px]">
-      <div className="font-display text-2xl font-semibold leading-none text-foreground tabular-nums">{value}</div>
-      <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
-    </div>
-  );
-}
-
-const STATUS_DOT: [RegExp, string][] = [
-  [/stalled|blocked/i, "bg-red-500"],
-  [/early|not started|on hold/i, "bg-zinc-400"],
-  [/working|progress|active/i, "bg-emerald-500"],
-  [/^(completed?|done)$/i, "bg-sky-500"],
-];
-const PRIORITY_DOT: [RegExp, string][] = [
-  [/high|needle/i, "bg-red-500"],
-  [/medium|nurture/i, "bg-amber-400"],
-  [/low|back ?burner/i, "bg-zinc-400"],
-];
-const TRACK_DOT: Record<string, string> = {
-  BD: "bg-sky-500",
-  GTM: "bg-emerald-500",
-  Workstream: "bg-violet-500",
-  News: "bg-amber-400",
-};
-
-function dotFor(label: string, map: [RegExp, string][]): string {
-  for (const [re, cls] of map) if (re.test(label)) return cls;
-  return "bg-muted-foreground/40";
-}
-
-function DotChips({ counts, map }: { counts: Record<string, number>; map?: [RegExp, string][] }) {
-  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  if (rows.length === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {rows.map(([k, n]) => (
-        <span key={k} className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span className={`h-2 w-2 rounded-full ${map ? dotFor(k, map) : (TRACK_DOT[k] ?? "bg-muted-foreground/40")}`} />
-          {k} <b className="text-foreground tabular-nums">{n}</b>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function LogoCounts({ counts, points }: { counts: Record<string, number>; points: { name: string; website: string }[] }) {
-  const byName = useMemo(() => new Map(points.map((p) => [p.name, p])), [points]);
-  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  if (rows.length === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {rows.map(([name, n]) => (
-        <span
-          key={name}
-          title={`${name} · ${n}`}
-          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card py-0.5 pl-0.5 pr-2"
-        >
-          <span className="[&>span]:h-6 [&>span]:w-6 [&_img]:h-full [&_img]:w-full">
-            <CompanyLogo name={name} website={byName.get(name)?.website || ""} />
-          </span>
-          <span className="text-xs font-semibold text-foreground tabular-nums">{n}</span>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function tally(xs: string[]): Record<string, number> {
-  const o: Record<string, number> = {};
-  for (const x of xs) o[x || "None"] = (o[x || "None"] || 0) + 1;
-  return o;
-}
-
-function SummaryCard({ title, sub, onManage, children }: {
-  title: string; sub: string; onManage: () => void; children: ReactNode;
-}) {
-  return (
-    <Card className="border-border">
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-sm font-semibold text-foreground">{title}</h2>
-            <p className="text-xs text-muted-foreground">{sub}</p>
-          </div>
-          <Button size="sm" variant="outline" onClick={onManage}>
-            Manage
-          </Button>
-        </div>
-        <div className="mt-3 space-y-3">{children}</div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function WorkstreamOverview({ keys, owner, scopeLabel, points, children, initiallyOpen = false }: {
-  keys: string[]; owner: string; scopeLabel: string;
-  points: { name: string; website: string }[]; children: ReactNode; initiallyOpen?: boolean;
-}) {
-  void initiallyOpen; void children;
-  const go = useNavigate();
-  const { workstreams } = useWorkstreams();
-  const ws = useMemo(() => {
-    const set = new Set(keys);
-    return workstreams.filter((w) => set.has(w.companyKey) && (!owner || ownerMatches(w.owner, owner)));
-  }, [workstreams, keys, owner]);
-  const statuses = ws.map((w) => workstreamBarStatus(w));
-  const done = statuses.filter((s) => s === "Completed").length;
-  return (
-    <div className="space-y-3">
-      <SummaryCard title="Workstreams" sub={scopeLabel} onManage={() => void go({ to: "/my-actions", search: { tab: "actions", owner } })}>
-        <div className="flex flex-wrap items-start gap-8">
-          <div className="flex flex-wrap gap-8">
-            <Stat label="Streams" value={ws.length} />
-            <Stat label="Active" value={ws.length - done} />
-            <Stat label="Completed" value={done} />
-            <Stat label="PortCos" value={new Set(ws.map((w) => w.companyKey)).size} />
-          </div>
-          <div className="ml-auto flex w-fit max-w-full flex-col items-end gap-2 self-center pr-1">
-            <DotChips counts={tally(statuses)} map={STATUS_DOT} />
-            <DotChips counts={tally(ws.map((w) => (w.workstreamPriority || "No priority")))} map={PRIORITY_DOT} />
-          </div>
-        </div>
-        <LogoCounts counts={tally(ws.map((w) => w.company))} points={points} />
-      </SummaryCard>
-    </div>
-  );
-}
-
-function ReviewInboxes({ owner, points, initiallyOpen = false }: { owner: string; points: { name: string; website: string }[]; initiallyOpen?: boolean }) {
-  void initiallyOpen;
-  const go = useNavigate();
-  const [tab, setTab] = useState<"notes" | "activity">("notes");
-  const [counts, setCounts] = useState({ notes: 0, activity: 0 });
-  const [reviewed, setReviewed] = useState({ notes: 0, activity: 0 });
-  const [acts, setActs] = useState<NoteInboxItem[]>([]);
-  const [notes, setNotesItems] = useState<NoteInboxItem[]>([]);
-  const setNotesStats = useCallback((s: { pending: number; reviewed: number }) => {
-    setCounts((c) => ({ ...c, notes: s.pending }));
-    setReviewed((r) => ({ ...r, notes: s.reviewed }));
-  }, []);
-  const setActivityStats = useCallback((s: { pending: number; reviewed: number }) => {
-    setCounts((c) => ({ ...c, activity: s.pending }));
-    setReviewed((r) => ({ ...r, activity: s.reviewed }));
-  }, []);
-  return (
-    <div className="space-y-3">
-      <SummaryCard title="Notes & Activity" sub={`${owner} · Waiting for Review`} onManage={() => void go({ to: "/my-actions", search: { tab: "notes", owner } })}>
-        <div className="flex flex-wrap items-start gap-8">
-          <div className="flex flex-wrap gap-8">
-            <Stat label="To Review" value={counts.notes + counts.activity} />
-            <Stat label="Reviewed" value={reviewed.notes + reviewed.activity} />
-            <Stat label="Notes" value={counts.notes} />
-            <Stat label="Emails" value={counts.activity} />
-          </div>
-          <div className="ml-auto flex w-fit max-w-full flex-col items-end gap-2 self-center pr-1">
-            <DotChips counts={tally(acts.map((i) => i.track || "Untagged"))} />
-          </div>
-        </div>
-        <LogoCounts counts={tally([...notes, ...acts].map((i) => i.portco).filter(Boolean))} points={points} />
-      </SummaryCard>
-      {/* Hidden: still mounted to feed the counts above; managing happens on My Actions. */}
-      <div className="hidden">
-        <div className="inline-flex rounded-md border border-border p-0.5">
-          {(["notes", "activity"] as const).map((k) => (
-            <button
-              key={k}
-              onClick={() => setTab(k)}
-              className={`rounded px-3 py-1 text-sm ${tab === k ? "bg-secondary text-secondary-foreground" : "text-muted-foreground"}`}
-            >
-              {k === "notes" ? "Notes Imports" : "Activity Review"}
-              <span className="ml-1.5 rounded bg-muted px-1.5 text-xs text-muted-foreground">{counts[k]}</span>
-            </button>
-          ))}
-        </div>
-        <div className={tab === "notes" ? "" : "hidden"}><NotesImports actionOwner={owner} onItems={setNotesItems} onStats={setNotesStats} /></div>
-        <div className={tab === "activity" ? "" : "hidden"}><NotesImports kind="activity" actionOwner={owner} onItems={setActs} onStats={setActivityStats} /></div>
-      </div>
     </div>
   );
 }
