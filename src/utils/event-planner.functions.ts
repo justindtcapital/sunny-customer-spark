@@ -14,13 +14,19 @@ export const fetchPlannerFn = createServerFn({ method: "GET" }).handler(async ()
       readPlannerPartners().catch(() => [] as PlannerPartnerCategory[]),
       // Exit status lives in PortCo Profiles; the Events dashboard measures coverage against active companies and colors PortCos by domain.
       (async () => {
-        const [{ loadSignalPortfolio }, { isExitedSignalCompany }, { domainCategory }] = await Promise.all([import("./signal-company.server"), import("@/lib/signal-company"), import("@/lib/types")]);
+        const [{ loadSignalPortfolio }, { isExitedSignalCompany }, { domainCategory }, { applyProfileOverrides }, { cleanPriority }] = await Promise.all([import("./signal-company.server"), import("@/lib/signal-company"), import("@/lib/types"), import("@/lib/portco-list-view"), import("@/lib/portco-matrix")]);
         const companies = await loadSignalPortfolio();
         return {
           exitedPortcos: companies.filter(isExitedSignalCompany).map((c) => c.name.trim()).filter(Boolean),
           portcoDomains: Object.fromEntries(companies.filter((c) => c.name.trim()).map((c) => [c.name.trim(), domainCategory(c.domain || "")])) as Record<string, string>,
+          // DTC priority (Needle Mover / Nurture / Back Burner) per company, for the planning and white-space cards.
+          portcoPriorities: Object.fromEntries(companies.filter((c) => c.name.trim()).map((c) => {
+            const fields = applyProfileOverrides(c.asanaFields, c.profileOverrides) ?? {};
+            const raw = Object.entries(fields).find(([k]) => /^dtc\s+priority$/i.test(k.trim()))?.[1] ?? "";
+            return [c.name.trim(), cleanPriority(raw)];
+          })) as Record<string, string>,
         };
-      })().catch(() => ({ exitedPortcos: [] as string[], portcoDomains: {} as Record<string, string> })),
+      })().catch(() => ({ exitedPortcos: [] as string[], portcoDomains: {} as Record<string, string>, portcoPriorities: {} as Record<string, string> })),
     ]);
     // Show official PortCo spellings even for rows edited directly in the spreadsheet.
     // The primary partner owns partner-row categories (retired fixed partner categories read as Other).
@@ -29,7 +35,7 @@ export const fetchPlannerFn = createServerFn({ method: "GET" }).handler(async ()
     return { events, attendees, historyLinks, officialPortcos: [...officialPortcos].sort((x, y) => x.localeCompare(y)), partnerCategories, ...portfolio, error: "" };
   } catch (e) {
     console.error("[event-planner] read failed", e);
-    return { events: [] as PlannerEvent[], attendees: [] as PlannerAttendee[], historyLinks: [] as HistoryLink[], officialPortcos: [] as string[], partnerCategories: [] as PlannerPartnerCategory[], exitedPortcos: [] as string[], portcoDomains: {} as Record<string, string>, error: (e as Error).message };
+    return { events: [] as PlannerEvent[], attendees: [] as PlannerAttendee[], historyLinks: [] as HistoryLink[], officialPortcos: [] as string[], partnerCategories: [] as PlannerPartnerCategory[], exitedPortcos: [] as string[], portcoDomains: {} as Record<string, string>, portcoPriorities: {} as Record<string, string>, error: (e as Error).message };
   }
 });
 

@@ -43,7 +43,7 @@ export const fetchCampaigns = createServerFn({ method: "GET" }).handler(async ()
   }
 });
 
-/** Events dashboard read: event outreach and follow-up campaigns with their send dates (no people, messages or results). */
+/** Events dashboard read: event demand and follow-up campaigns from every teammate with their send dates (no people, messages or results). */
 export const fetchEventOutreachFn = createServerFn({ method: "GET" })
   .middleware([requireTeamAuth])
   .handler(async () => {
@@ -54,8 +54,9 @@ export const fetchEventOutreachFn = createServerFn({ method: "GET" })
     for (const m of members) count.set(m.campaignId, (count.get(m.campaignId) ?? 0) + 1);
     const campaigns = all.flatMap((c) => {
       const type = campaignTypeOf(c.purpose);
-      if (type !== "Event" && type !== "EventFollowUp") return [];
-      return [{ id: c.id, name: c.name, kind: type === "Event" ? ("Outreach" as const) : ("Follow-up" as const), events: c.events, owner: canonicalOwnerName(c.owner || c.createdBy) || "", created: c.created, status: c.status as string, members: count.get(c.id) ?? 0 }];
+      // Event campaigns by type, plus any other campaign that tags an event (counted as demand).
+      if (type !== "Event" && type !== "EventFollowUp" && !c.events.some((n) => n.trim())) return [];
+      return [{ id: c.id, name: c.name, kind: type === "EventFollowUp" ? ("Follow-up" as const) : ("Demand" as const), events: c.events, owner: canonicalOwnerName(c.owner || c.createdBy) || "", created: c.created, status: c.status as string, members: count.get(c.id) ?? 0 }];
     });
     const ids = new Set(campaigns.map((c) => c.id));
     return { campaigns, sends: members.filter((m) => m.sentDate && ids.has(m.campaignId)).map((m) => ({ campaignId: m.campaignId, date: m.sentDate })) };

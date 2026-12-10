@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activePortcos, audienceBreakdown, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, eventsWithoutFollowUpCampaign, OTHER_PARTNERS, NETWORK_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { activePortcos, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import type { PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -95,7 +95,7 @@ describe("event key metrics", () => {
   it("splits completed history from what is still being planned", () => {
     expect(m.past.completed).toBe(1);
     expect(m.past.attendees).toBe(3);
-    expect(m.planning).toEqual({ confirmed: 1, considering: 0, potential: 1, total: 2 });
+    expect(m.planning).toEqual({ confirmed: 1, considering: 0, potential: 1, total: 1 }); // planned = confirmed + considering, never potential
   });
   it("counts PortCo coverage over official companies, never declined events", () => {
     expect(m.coverage).toEqual({ covered: 2, total: 4, rate: 0.5, past: 1, upcoming: 1 });
@@ -111,12 +111,14 @@ describe("event key metrics", () => {
 describe("tile views", () => {
   const today = "2026-12-10";
   const list = [
-    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", partners: ["Vation"], portcos: ["VAST Data"], networkCount: 20 }),
+    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", partners: ["Vation"], portcos: ["VAST Data"], networkCount: 20, location: "Austin, TX" }),
     ev("quiet", "2026-10-20", "Other", { dtcStatus: "Completed", portcos: ["VAST Data", "Gone Co"], location: "Zoom", networkCount: 5 }),
+    ev("soon", "2027-01-12", "Other", { dtcStatus: "Considering", partners: ["Vation", "GBI"], portcos: ["Tetrate"], location: "Austin" }),
     ev("next", "2027-02-01", "Other", { dtcStatus: "Potential", partners: ["GBI"], portcos: ["MavenAGI"] }),
     ev("no", "2027-02-02", "Other", { dtcStatus: "Declined", partners: ["GBI"] }),
   ];
   const month = (rows: { key?: string }[], key: string) => rows.find((r) => r.key === key) as Record<string, number> | undefined;
+  const w = eventWindows(list, today);
 
   it("opens the Events tile when the link names no known view", () => {
     expect(eventViewOf("network")).toBe("network");
@@ -124,78 +126,100 @@ describe("tile views", () => {
     expect(eventViewOf(undefined)).toBe("events");
   });
 
+  it("plans only confirmed and considering events, never potential ones", () => {
+    expect(w.planned.map((e) => e.urid)).toEqual(["soon"]);
+    expect(w.ahead.map((e) => e.urid)).toEqual(["soon", "next"]);
+  });
+
   it("draws events by status and leaves declined ones out", () => {
     const c = eventsStatusChart(list, today);
     expect(month(c.rows, "2026-10")?.["Completed"]).toBe(2);
     expect(month(c.rows, "2027-02")?.["Potential"]).toBe(1);
     expect(month(c.rows, "2027-02")?.["total"]).toBe(1);
-    expect(c.series.map((s) => s.key)).toEqual(["Completed", "Potential"]);
+    expect(c.series.map((s) => s.key)).toEqual(["Completed", "Considering", "Potential"]);
   });
 
-  it("splits partner events by the top three partners and groups the rest", () => {
-    const many = ["A", "A", "A", "B", "B", "C", "C", "D", "E"].map((p, i) => ev(`p${i}`, "2026-11-03", "Other", { dtcStatus: "Completed", partners: [p] }));
-    const c = partnersChart(many, today);
-    expect(c.series.map((s) => s.key)).toEqual(["A", "B", "C", OTHER_PARTNERS]);
-    expect(month(c.rows, "2026-11")?.[OTHER_PARTNERS]).toBe(2);
+  it("gives every partner its own series and leaves potential events out", () => {
+    const c = partnersChart(list, today);
+    expect(c.series.map((s) => s.key)).toEqual(["Vation", "GBI"]);
+    expect(month(c.rows, "2027-01")).toMatchObject({ Vation: 1, GBI: 1 });
+    expect(month(c.rows, "2027-02")?.["total"]).toBe(0);
   });
 
-  it("counts each active PortCo once a month under its own domain", () => {
-    const c = portcosChart(list, today, ["VAST Data", "MavenAGI"], { "VAST Data": "Data", MavenAGI: "AI" });
+  it("counts each active PortCo once a month under its own domain, without potential events", () => {
+    const c = portcosChart(list, today, ["VAST Data", "MavenAGI", "Tetrate"], { "VAST Data": "Data", MavenAGI: "AI", Tetrate: "Cloud" });
     expect(month(c.rows, "2026-10")?.["Data"]).toBe(1); // two events, one company; exited Gone Co not counted
     expect(month(c.rows, "2026-10")?.["total"]).toBe(1);
-    expect(month(c.rows, "2027-02")?.["AI"]).toBe(1);
+    expect(month(c.rows, "2027-01")?.["Cloud"]).toBe(1);
+    expect(month(c.rows, "2027-02")?.["total"]).toBe(0);
   });
 
-  it("splits attendees between in-person and virtual events", () => {
+  it("shows attendees for the last twelve months only, in person against virtual", () => {
     const c = attendeesChart(list, today, (e) => e.networkCount);
+    expect(c.rows).toHaveLength(12);
+    expect(c.rows[0]?.key).toBe("2026-01");
+    expect(c.rows[11]?.key).toBe("2026-12");
     expect(month(c.rows, "2026-10")).toMatchObject({ "In person": 20, Virtual: 5 });
   });
 
   const people = [
     { eventUrid: "done", email: "a@x.com", name: "Ann", kind: "Network", status: "Attended" },
     { eventUrid: "quiet", email: "A@x.com", name: "Ann", kind: "Network", status: "Attended" },
-    { eventUrid: "done", email: "b@x.com", name: "Bo", kind: "Prospect", status: "Invited" },
+    { eventUrid: "done", email: "b@x.com", name: "Bo", kind: "Prospect", status: "Attended" },
     { eventUrid: "done", email: "c@x.com", name: "Cy", kind: "Guest", status: "Attended" },
+    { eventUrid: "done", email: "d@x.com", name: "Di", kind: "Prospect", status: "Invited" },
   ] as never;
 
-  it("counts invited people too when comparing network with new people", () => {
+  it("splits people who came into in-network, new prospects and new to the network", () => {
     const c = networkChart(list, today, people);
-    expect(month(c.rows, "2026-10")).toMatchObject({ [NETWORK_SERIES]: 2, [NEW_SERIES]: 2 });
-    expect(networkMix(list, people)).toMatchObject({ total: 3, network: 1, fresh: 2 });
+    expect(month(c.rows, "2026-10")).toMatchObject({ [NETWORK_SERIES]: 2, [PROSPECT_SERIES]: 1, [NEW_SERIES]: 1 });
+    const mix = networkMix(w.past, people);
+    expect(mix).toMatchObject({ total: 3, network: 1, prospects: 1, fresh: 1 });
+    expect(mix.newPerEvent).toEqual([{ label: "done", value: 2 }]);
   });
 
   const campaigns = [
-    { id: "c1", name: "Out", kind: "Outreach" as const, events: ["next"], owner: "", created: "2026-11-01", status: "sent", members: 3 },
-    { id: "c2", name: "Follow", kind: "Follow-up" as const, events: ["Done"], owner: "", created: "2026-10-06", status: "sent", members: 2 },
-    { id: "old", name: "Old", kind: "Outreach" as const, events: [], owner: "", created: "2025-01-01", status: "closed", members: 9 },
+    { id: "c1", name: "Out", kind: "Demand" as const, events: ["soon"], owner: "", created: "2026-11-01", status: "sent", members: 3 },
+    { id: "c2", name: "Follow-up — done", kind: "Follow-up" as const, events: [], owner: "", created: "2026-10-06", status: "sent", members: 2 },
+    { id: "old", name: "Old", kind: "Demand" as const, events: [], owner: "", created: "2025-01-01", status: "closed", members: 9 },
   ];
-  const sends = [{ campaignId: "c1", date: "2026-11-02" }, { campaignId: "c1", date: "2026-11-03" }, { campaignId: "c2", date: "2026-10-07" }, { campaignId: "old", date: "2025-01-02" }, { campaignId: "other", date: "2026-11-02" }];
+  const sends = [{ campaignId: "c1", date: "2026-11-02" }, { campaignId: "c1", date: "2026-11-03" }, { campaignId: "c2", date: "2026-10-20" }, { campaignId: "old", date: "2025-01-02" }, { campaignId: "other", date: "2026-11-02" }];
 
-  it("counts messages sent in the window by outreach and follow-up campaigns", () => {
-    expect(month(outreachChart(campaigns, sends, today).rows, "2026-11")?.["Outreach"]).toBe(2);
-    const all = outreachSummary(campaigns, sends, today);
-    expect(all).toMatchObject({ sent: 3, outreachSent: 2, followUpSent: 1 });
-    expect(all.outreach.map((c) => c.id)).toEqual(["c1"]);
-    expect(outreachSummary(campaigns, sends, today, "2026-10").sent).toBe(1);
+  it("charts messages by week from 60 days back to 60 days ahead", () => {
+    const weeks = outreachWeeks(today);
+    expect(weeks[0]?.key).toBe("2026-10-05"); // Monday of the week holding Oct 11
+    expect(weeks[weeks.length - 1]?.key).toBe("2027-02-08");
+    const c = outreachChart(campaigns, sends, today);
+    expect(month(c.rows, "2026-11-02")?.["Demand"]).toBe(2);
+    expect(month(c.rows, "2026-10-19")?.["Follow-up"]).toBe(1);
+    expect(c.rows.reduce((n, r) => n + r.total, 0)).toBe(3);
+    const all = outreachSummary(campaigns, sends, (d) => c.bucketOf(d) != null);
+    expect(all).toMatchObject({ sent: 3, demandSent: 2, followUpSent: 1 });
+    expect(all.demand.map((x) => x.id)).toEqual(["c1"]);
   });
 
-  it("lists completed events no follow-up campaign names", () => {
-    expect(eventsWithoutFollowUpCampaign(list.slice(0, 2), campaigns).map((e) => e.urid)).toEqual(["quiet"]);
+  it("measures campaign coverage by a tagged event or the event's name in the campaign name", () => {
+    expect(campaignCoverage(w.planned, campaigns, "Demand")).toMatchObject({ covered: 1, total: 1, rate: 1 });
+    const follow = campaignCoverage(w.past, campaigns, "Follow-up");
+    expect(follow).toMatchObject({ covered: 0, total: 2, rate: 0 }); // "done" is too short a name to match on
+    expect(campaignCoverage([ev("Vation - London", "2026-11-04", "Other")], [{ ...campaigns[1]!, name: "Follow-up — Vation - London" }], "Follow-up").covered).toBe(1);
+  });
+
+  it("puts completed beside planned for each label", () => {
+    expect(splitBars(w.past, w.planned, (e) => e.partners ?? [])).toEqual([{ label: "Vation", completed: 1, planned: 1 }, { label: "GBI", completed: 0, planned: 1 }]);
+  });
+
+  it("counts PortCos in planning by priority", () => {
+    expect(portcosByPriority(w.planned, ["Tetrate", "VAST Data"], { tetrate: "1 - Needle Mover", "VAST Data": "Nurture" })).toEqual([{ label: "Needle Mover", value: 1 }]);
   });
 
   it("lists PortCos named on no event", () => {
-    expect(portcosWithoutEvents(list, ["VAST Data", "MavenAGI", "Tetrate"])).toEqual(["Tetrate"]);
+    expect(portcosWithoutEvents(list, ["VAST Data", "MavenAGI", "Akka"])).toEqual(["Akka"]);
   });
 
-  it("finds people at more than one event and leaves out invitees", () => {
-    const a = audienceBreakdown(list, people);
-    expect(a.repeat).toEqual([{ label: "Ann", value: 2 }]);
-    expect(a.perKind).toEqual([{ label: "Network", value: 2 }, { label: "Guest", value: 1 }]);
-  });
-
-  it("measures coverage against active companies only", () => {
-    const active = activePortcos(["VAST Data", "MavenAGI", "Gone Co"], ["gone co "]);
-    expect(active).toEqual(["VAST Data", "MavenAGI"]);
-    expect(eventKeyMetrics(list, [], today, active).coverage).toMatchObject({ covered: 2, total: 2, rate: 1 });
+  it("measures coverage against active companies only, over completed and planned events", () => {
+    const active = activePortcos(["VAST Data", "MavenAGI", "Tetrate", "Gone Co"], ["gone co "]);
+    expect(active).toEqual(["VAST Data", "MavenAGI", "Tetrate"]);
+    expect(eventKeyMetrics(list, [], today, active).coverage).toMatchObject({ covered: 2, total: 3 }); // MavenAGI is only on a potential event
   });
 });
