@@ -13,18 +13,18 @@ export interface FilterGroup {
   /** Choices left out of the page. With onExclude, each box is three-way: empty, ticked, excluded (X). */
   excluded?: string[];
   onExclude?: (next: string[]) => void;
+  /** Starts expanded. */
+  defaultOpen?: boolean;
 }
 
 function Group({ group }: { group: FilterGroup }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!group.defaultOpen);
   const bodyId = useId();
   const { selected, options } = group;
   const excluded = group.excluded ?? [];
   const summary =
     selected.length === 1 ? selected[0]
     : selected.length > 1 ? `${selected.length} selected`
-    : excluded.length === 1 ? `No ${excluded[0]}`
-    : excluded.length > 1 ? `${excluded.length} excluded`
     : "All";
   const stateOf = (value: string): FacetState => (excluded.includes(value) ? "excluded" : selected.includes(value) ? "on" : "off");
   const toggle = (value: string) => {
@@ -96,7 +96,7 @@ function Group({ group }: { group: FilterGroup }) {
   );
 }
 
-/** Left-hand filter list: every group starts collapsed on "All" and takes one or more choices. */
+/** Left-hand filter list: groups marked defaultOpen start expanded, the rest collapsed; each takes one or more choices. */
 export function PortcoFilterNav({ groups, onClear, canClear }: { groups: FilterGroup[]; onClear: () => void; canClear?: boolean }) {
   const active = canClear ?? groups.some((g) => g.selected.length > 0);
   return (

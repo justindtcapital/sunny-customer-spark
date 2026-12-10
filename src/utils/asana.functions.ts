@@ -95,7 +95,13 @@ export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
       const recordById = new Map(records.map((r) => [r.recordId, r]));
       const registered = (row: { recordId: string }) => isRegisteredActivity(recordById.get(row.recordId)?.sourceType || "", reviews.get(row.recordId));
       const recordOf = (id: string) => recordById.get(id);
-      const introductions = recordedIntroductions(rows, { recordOf, registered, isTeammate: (name) => !!teamMemberFor(name) });
+      const { ACTION_OWNERS } = await import("@/lib/action-owners");
+      const teamNames = ACTION_OWNERS.map((o) => o.name.toLowerCase());
+      const introductions = recordedIntroductions(rows, {
+        recordOf, registered,
+        isTeammate: (name) => !!teamMemberFor(name),
+        namesTeammate: (title) => teamNames.some((n) => title.toLowerCase().includes(n)),
+      });
       const harvested = harvestedTouches(rows, {
         recordOf,
         reviewTracksOf: (id) => reviews.get(id)?.activityTracks,

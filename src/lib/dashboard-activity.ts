@@ -14,6 +14,7 @@ import type { Contact, PortfolioEvent } from "@/lib/types";
 import { portCoKey } from "@/lib/portco-canonical";
 import { parseToIsoDate } from "@/lib/sheet-date";
 import { priorityRank } from "@/lib/action-owners";
+import { isSharedEmailDomain } from "@/lib/company-domains";
 
 export interface Windowed {
   all: number;
@@ -64,17 +65,32 @@ export interface ScopeTouch {
 export interface ScopeIntroduction {
   companyKey: string;
   title: string;
+  /** Outside person the company was introduced to, when the record names one. */
   person?: string;
+  /** That person's company and website, when the CRM knows them. */
+  company?: string;
+  website?: string;
+  /** What the note or email says about the introduction. */
+  note?: string;
   /** YYYY-MM-DD */
   date: string;
 }
 
-/** One record behind a bar in the monthly charts (trailing 12 months only). */
+/** Who a portfolio company was introduced to. */
+export interface IntroParty {
+  person: string;
+  company: string;
+  website: string;
+  /** Where it was recorded, or what the record says. */
+  note: string;
+}
+
+/** One counted record: behind a bar in the monthly charts, or outside the 12 charted months. */
 export interface ActivityDetail {
   series: ActivitySeries;
-  /** "2025-03" — the bar this record is counted in. */
+  /** "2025-03" — the bar this record is counted in ("" when undated). */
   month: string;
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD ("" when undated) */
   date: string;
   title: string;
   sub: string;
@@ -85,6 +101,8 @@ export interface ActivityDetail {
   owner?: string;
   /** Workstream priority. */
   priority?: string;
+  /** Introductions only: who the company was introduced to. */
+  intro?: IntroParty;
 }
 
 export type ActivityDetailSort = "newest" | "owner" | "priority";
@@ -118,6 +136,31 @@ export function activityDetails(details: ActivityDetail[], series: ActivitySerie
     .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
 }
 
+/** A single month ("2026-12") or a rolling window. */
+export type ActivityPeriod = string;
+const isWindow = (p: ActivityPeriod): p is keyof Windowed => p === "t90" || p === "ttm" || p === "all";
+
+/** The number shown for one chart over a month or a window. */
+export function periodCount(a: ScopeActivity, series: ActivitySeries, period: ActivityPeriod): number {
+  if (isWindow(period)) return seriesWindow(a, series)[period];
+  const point = a.monthly.find((m) => m.month === period);
+  return point ? seriesCount(point, series) : 0;
+}
+
+/** The records behind that number, newest first (undated last). */
+export function periodDetails(a: ScopeActivity, series: ActivitySeries, period: ActivityPeriod): ActivityDetail[] {
+  if (!isWindow(period)) return activityDetails(a.details, series, period);
+  const from = period === "all" ? "" : a.from[period];
+  return activityDetails([...a.details, ...a.older], series, null).filter((d) => !from || (!!d.date && d.date >= from));
+}
+
+/** Charted months a period covers, for highlighting bars. */
+export function periodMonths(a: ScopeActivity, period: ActivityPeriod): Set<string> {
+  const months = a.monthly.map((m) => m.month);
+  if (!isWindow(period)) return new Set(months.filter((m) => m === period));
+  return new Set(period === "t90" ? months.filter((m) => m >= a.from.t90.slice(0, 7)) : months);
+}
+
 export interface ScopeActivity {
   introductions: Windowed;
   connections: Windowed;
@@ -130,6 +173,10 @@ export interface ScopeActivity {
   monthly: MonthlyPoint[];
   /** Every record counted in `monthly`, so each bar can list what is behind it. */
   details: ActivityDetail[];
+  /** Counted records outside the 12 charted months (earlier, later or undated), for the window lists. */
+  older: ActivityDetail[];
+  /** First day (YYYY-MM-DD) inside the 90-day and 12-month windows. */
+  from: { t90: string; ttm: string };
 }
 
 function ms(iso: string): number | null {
@@ -213,19 +260,21 @@ export function computeScopeActivity(
     });
   }
   const details: ActivityDetail[] = [];
+  const older: ActivityDetail[] = [];
+  // A record is dated at noon, so the first day inside a window is the first whose noon is not before it.
+  const firstDay = (fromMs: number) => new Date(Math.ceil((fromMs - 43_200_000) / 86_400_000) * 86_400_000).toISOString().slice(0, 10);
   type Counted = "introductions" | "connections" | "interactions" | "events" | "workstreams" | "gtm" | "bd";
   const addMonthly = (
     t: number | null, field: Counted, title: string, sub: string, companyKey?: string,
-    extra: Pick<ActivityDetail, "track" | "owner" | "priority"> = {},
+    extra: Pick<ActivityDetail, "track" | "owner" | "priority" | "intro"> = {},
   ) => {
-    if (t === null) return;
-    const b = buckets.get(monthKey(t));
-    if (!b) return;
-    b[field] += 1;
+    const b = t === null ? undefined : buckets.get(monthKey(t));
+    if (b) b[field] += 1;
     // Connections and interactions are still counted for other pages but have no chart here.
     if (field === "connections" || field === "interactions") return;
-    details.push({
-      series: field === "gtm" || field === "bd" ? "activity" : field, month: b.month, date: new Date(t).toISOString().slice(0, 10),
+    (b ? details : older).push({
+      series: field === "gtm" || field === "bd" ? "activity" : field,
+      month: t === null ? "" : monthKey(t), date: t === null ? "" : new Date(t).toISOString().slice(0, 10),
       title: title.trim() || "Unnamed", sub: sub.trim(), ...(companyKey ? { companyKey } : {}), ...extra,
     });
   };
@@ -253,6 +302,8 @@ export function computeScopeActivity(
     const who = [c.title, c.company].map((v) => (v || "").trim()).filter(Boolean).join(", ");
     addMonthly(firstTouch, "connections", c.name || "", [who, portcos.length ? `connected to ${portcos.join(", ")}` : ""].filter(Boolean).join(" · "), mainKey);
 
+    const mail = (c.email || "").split("@")[1]?.trim().toLowerCase() || "";
+    const party: IntroParty = { person: (c.name || "").trim(), company: (c.company || "").trim(), website: isSharedEmailDomain(mail) ? "" : mail, note: "" };
     if (engagements.length > 0) {
       for (const e of engagements) {
         const isIntro = (e.sources || []).some((s) =>
@@ -262,10 +313,11 @@ export function computeScopeActivity(
         const t = ms(e.date || "");
         if (t !== null) registerIntroDays.add(`${portCoKey(e.portco || "")}|${new Date(t).toISOString().slice(0, 10)}`);
         bump(introductions, t, ttmFrom, t90From);
-        addMonthly(t, "introductions", c.name || "", [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), portCoKey(e.portco || ""));
+        addMonthly(t, "introductions", c.name || "", [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), portCoKey(e.portco || ""), { intro: party });
       }
     } else {
       introductions.all += legacyIntros.length;
+      for (const k of legacyIntros) addMonthly(null, "introductions", c.name || "", (c.company || "").trim(), k, { intro: party });
     }
 
     for (const i of c.interactions || []) {
@@ -312,7 +364,9 @@ export function computeScopeActivity(
     if (!keys.has(i.companyKey) || registerIntroDays.has(`${i.companyKey}|${i.date}`)) continue;
     const t = ms(i.date);
     bump(introductions, t, ttmFrom, t90From);
-    addMonthly(t, "introductions", i.title || i.person || "Introduction", parts(i.person, "recorded in notes").join(" · "), i.companyKey);
+    addMonthly(t, "introductions", i.title || i.person || "Introduction", parts(i.person, "recorded in notes").join(" · "), i.companyKey, {
+      intro: { person: (i.person || "").trim(), company: (i.company || "").trim(), website: (i.website || "").trim(), note: (i.note || i.title || "").trim() },
+    });
   }
   for (const a of portdev.touches || []) {
     if (!keys.has(a.companyKey)) continue;
@@ -335,5 +389,7 @@ export function computeScopeActivity(
     bd,
     monthly: order.map((k) => buckets.get(k)!),
     details,
+    older,
+    from: { t90: firstDay(t90From), ttm: firstDay(ttmFrom) },
   };
 }

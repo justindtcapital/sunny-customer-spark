@@ -25,6 +25,7 @@ import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
 import { DEFAULT_EXCLUSIONS, sameFacets, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
 import { usePortdevActivities } from "@/lib/use-activities";
 import { touchCompanies } from "@/lib/portdev-touches";
+import { isSharedEmailDomain } from "@/lib/company-domains";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { portCoKey } from "@/lib/portco-canonical";
@@ -87,13 +88,14 @@ export const Route = createFileRoute("/dashboards/portco")({
 });
 
 
-const FACET_LABELS: [keyof PortcoFacets, string][] = [
-  ["phases", "Investment phase"],
-  ["roundYears", "Latest round year"],
-  ["originalYears", "Original investment year"],
-  ["investors", "Lead investor"],
-  ["domains", "Domain"],
-  ["priorities", "DTC PortDev priority"],
+// The first three open expanded at the top of the filter list; the rest sit collapsed underneath.
+const FACET_LABELS: [keyof PortcoFacets, string, boolean][] = [
+  ["investors", "Lead investor", true],
+  ["domains", "Domain", true],
+  ["priorities", "DTC PortDev priority", true],
+  ["phases", "Investment phase", false],
+  ["roundYears", "Latest round year", false],
+  ["originalYears", "Original investment year", false],
 ];
 
 function DashboardPage() {
@@ -140,7 +142,7 @@ function DashboardPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
-  const [activitySelection, setActivitySelection] = useState<ActivitySelection>({ series: "introductions", month: null });
+  const [activitySelection, setActivitySelection] = useState<ActivitySelection>({ series: "introductions", period: null });
   const [refreshing, setRefreshing] = useState(false);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -224,6 +226,14 @@ function DashboardPage() {
   );
   const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
   const { activities: portdevActivities, introductions: recordedIntros, loading: activitiesLoading } = usePortdevActivities();
+  const contactsByName = useMemo(() => {
+    const map = new Map<string, Contact[]>();
+    for (const c of contacts) {
+      const k = (c.name || "").trim().toLowerCase();
+      if (k) map.set(k, [...(map.get(k) || []), c]);
+    }
+    return map;
+  }, [contacts]);
   const activity = useMemo(
     () =>
       computeScopeActivity(scopeKeys, contacts, eventsByPortco, new Date(), {
@@ -236,9 +246,19 @@ function DashboardPage() {
           owner: canonicalOwnerName(w.owner) || w.owner,
           lastActivity: w.lastActivity,
         })),
-        introductions: recordedIntros.flatMap((i) =>
-          [...new Set(i.companies.map(portCoKey))].map((companyKey) => ({ companyKey, title: i.title, date: i.date, ...(i.person ? { person: i.person } : {}) })),
-        ),
+        introductions: recordedIntros.flatMap((i) => {
+          // The person's company comes from the CRM only when exactly one contact carries that full name.
+          const known = i.person.includes(" ") ? contactsByName.get(i.person.trim().toLowerCase()) : undefined;
+          const who = known?.length === 1 ? known[0] : undefined;
+          const mail = (who?.email || "").split("@")[1]?.trim().toLowerCase() || "";
+          const party = {
+            ...(i.person ? { person: i.person } : {}),
+            ...(who?.company ? { company: who.company } : {}),
+            ...(mail && !isSharedEmailDomain(mail) ? { website: mail } : {}),
+            ...(i.note ? { note: i.note } : {}),
+          };
+          return [...new Set(i.companies.map(portCoKey))].map((companyKey) => ({ companyKey, title: i.title, date: i.date, ...party }));
+        }),
         touches: portdevActivities.map((a) => {
           const owner = canonicalOwnerName(a.owner || "") || a.owner;
           // An activity tagged with several companies counts once, under the first one in view.
@@ -247,7 +267,7 @@ function DashboardPage() {
           return { track: a.track, companyKey, name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
         }),
       }),
-    [scopeKeys, contacts, eventsByPortco, scopeWorkstreams, portdevActivities, recordedIntros],
+    [scopeKeys, contacts, contactsByName, eventsByPortco, scopeWorkstreams, portdevActivities, recordedIntros],
   );
   const coverage = useMemo(
     () =>
@@ -262,9 +282,10 @@ function DashboardPage() {
   );
 
   const groups: FilterGroup[] = [
-    ...FACET_LABELS.map(([key, label]) => ({
+    ...FACET_LABELS.map(([key, label, defaultOpen]) => ({
       id: key,
       label,
+      defaultOpen,
       options: options[key],
       selected: facets[key],
       onChange: (next: string[]) => {
@@ -347,8 +368,8 @@ function DashboardPage() {
         </div>
 
         <Card className="min-w-0 border-border">
-          <CardContent className="p-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <CardContent className="px-4 py-3">
+            <div className="mb-1 flex items-center justify-between gap-2">
               <Select value={view} onValueChange={(v) => setView(v as "maturity" | "ownership")}>
                 <SelectTrigger className="h-8 w-auto gap-2 border-none px-1 font-display text-sm font-semibold text-foreground shadow-none" aria-label="Chart view">
                   <SelectValue />
@@ -362,7 +383,7 @@ function DashboardPage() {
                 <Maximize2 className="h-3.5 w-3.5" /> Enlarge
               </Button>
             </div>
-            {!enlarged && chart(1.7)}
+            {!enlarged && <div className="mx-auto w-full max-w-[86%]">{chart(1.7)}</div>}
             {selected && (
               <p className="mt-2 text-center text-xs text-muted-foreground">
                 Showing <b className="font-semibold text-foreground">{selected.name}</b> ·{" "}
@@ -394,7 +415,7 @@ function DashboardPage() {
         {/* Activity: the four charts stacked on the left, the numbers and records behind the clicked one on the right. */}
         <div className="grid min-w-0 grid-cols-1 gap-5 lg:col-span-2 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <div className="min-w-0">
-            <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} selected={activitySelection} onSelect={setActivitySelection} />
+            <ActivityCharts activity={activity} scopeLabel={scopeLabel} selected={activitySelection} onSelect={setActivitySelection} />
           </div>
           <div className="relative min-w-0">
             <div className="xl:absolute xl:inset-x-0 xl:bottom-0 xl:top-7">

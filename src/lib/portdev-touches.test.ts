@@ -99,6 +99,18 @@ describe("recordedIntroductions", () => {
   });
 });
 
+describe("teammate introductions", () => {
+  it("leaves out a teammate being introduced, keeps a teammate introducing a company", () => {
+    const rows = [
+      row({ activityId: "i1", recordId: "n1", type: "introduction made", title: "Shane Earley Introduction", portco: "Skan, Redis", person: "Shane Earley" }),
+      row({ activityId: "i2", recordId: "n2", type: "introduction made", title: "Introduction to JLL", portco: "IOTech", person: "Shane Earley", summary: "Shane introduced IOTech to JLL." }),
+    ];
+    const team = (n: string) => n === "Shane Earley";
+    const out = recordedIntroductions(rows, { recordOf: () => undefined, registered: () => true, isTeammate: team, namesTeammate: (t) => t.includes("Shane Earley") });
+    expect(out).toEqual([{ date: "2026-11-03", title: "Introduction to JLL", person: "", companies: ["IOTech"], note: "Shane introduced IOTech to JLL." }]);
+  });
+});
+
 describe("touchCompanies", () => {
   it("splits a multi-company tag", () => {
     expect(touchCompanies("Sycamore, MavenAGI; Skan")).toEqual(["Sycamore", "MavenAGI", "Skan"]);

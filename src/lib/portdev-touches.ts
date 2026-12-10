@@ -121,8 +121,11 @@ export interface RecordedIntroduction {
   /** YYYY-MM-DD */
   date: string;
   title: string;
+  /** Outside person the companies were introduced to; "" when the record names nobody outside the team. */
   person: string;
   companies: string[];
+  /** What the record says about the introduction. */
+  note?: string;
 }
 
 /**
@@ -138,6 +141,8 @@ export function recordedIntroductions(
     recordOf: (recordId: string) => HarvestRecordInfo | undefined;
     registered: (row: HarvestRow) => boolean;
     isTeammate?: (name: string) => boolean;
+    /** True when a title names a teammate, e.g. "Shane Earley Introduction". */
+    namesTeammate?: (title: string) => boolean;
   },
 ): RecordedIntroduction[] {
   const out: RecordedIntroduction[] = [];
@@ -149,6 +154,9 @@ export function recordedIntroductions(
     const date = activityDay(row.date) || activityDay(opts.recordOf(row.recordId)?.date || "");
     if (!date) continue;
     const outside = touchCompanies(row.person).filter((p) => !opts.isTeammate?.(p));
+    // A teammate being introduced to someone is not a portfolio company introduction.
+    if (!outside.length && opts.namesTeammate?.(row.title)) continue;
+    const note = row.summary.replace(/\s+/g, " ").trim().slice(0, 240);
     for (const person of outside.length ? outside : [""]) {
       const companies = touchCompanies(row.portco).filter((c) => {
         const any = `${row.recordId}|${c.toLowerCase()}`;
@@ -159,7 +167,7 @@ export function recordedIntroductions(
         seen.add(any);
         return true;
       });
-      if (companies.length) out.push({ date, title: row.title, person: person || row.person, companies });
+      if (companies.length) out.push({ date, title: row.title, person, companies, ...(note ? { note } : {}) });
     }
   }
   return out;

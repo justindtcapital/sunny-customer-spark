@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDetails, computeScopeActivity, seriesCount, seriesWindow, sortActivityDetails } from "./dashboard-activity";
+import { activityDetails, computeScopeActivity, periodCount, periodDetails, periodMonths, seriesCount, seriesWindow, sortActivityDetails } from "./dashboard-activity";
 import type { Contact } from "./types";
 
 const contact = (over: Partial<Contact>): Contact =>
@@ -58,9 +58,22 @@ describe("records behind the activity bars", () => {
     expect(sortActivityDetails(ws, "owner").map((d) => d.title)).toEqual(["Old motion", "Storage pilot"]);
     expect(sortActivityDetails(activityDetails(a.details, "activity", null), "owner").map((d) => d.title)).toEqual(["Pitch review", "Buyer call"]);
   });
+  it("lists exactly the records behind the 90-day, 12-month and all-time numbers", () => {
+    for (const series of ["introductions", "events", "workstreams", "activity"] as const) {
+      for (const period of ["t90", "ttm", "all"]) expect(periodDetails(a, series, period)).toHaveLength(periodCount(a, series, period));
+    }
+    expect(periodDetails(a, "introductions", "all").map((d) => d.title)).toEqual(["Jane Smith", "Old Timer"]);
+    expect(periodDetails(a, "workstreams", "all").map((d) => d.title)).toEqual(["Storage pilot", "Old motion", "Never touched"]);
+    expect(periodCount(a, "workstreams", "2026-11")).toBe(2);
+  });
+  it("highlights the months a period covers", () => {
+    expect([...periodMonths(a, "2026-11")]).toEqual(["2026-11"]);
+    expect([...periodMonths(a, "t90")]).toEqual(["2026-09", "2026-10", "2026-11", "2026-12"]);
+    expect(periodMonths(a, "all").size).toBe(12);
+  });
   it("names the person and company for an introduction, and the event for an event", () => {
     expect(activityDetails(a.details, "introductions", "2026-10")).toEqual([
-      { series: "introductions", month: "2026-10", date: "2026-10-05", title: "Jane Smith", sub: "BigCo · introduced to Acme", companyKey: "acme" },
+      { series: "introductions", month: "2026-10", date: "2026-10-05", title: "Jane Smith", sub: "BigCo · introduced to Acme", companyKey: "acme", intro: { person: "Jane Smith", company: "BigCo", website: "", note: "" } },
     ]);
     expect(activityDetails(a.details, "events", null).map((d) => d.title)).toEqual(["Summit"]);
     expect(activityDetails(a.details, "introductions", null).map((d) => d.title)).toEqual(["Jane Smith"]);
@@ -78,5 +91,11 @@ describe("recorded introductions", () => {
     });
     expect(out.monthly.find((m) => m.month === "2026-11")?.introductions).toBe(1);
     expect(out.introductions.ttm).toBe(1);
+  });
+  it("carries who the company was introduced to", () => {
+    const out = computeScopeActivity(new Set(["skan"]), [], {}, new Date("2026-12-10T00:00:00Z"), {
+      introductions: [{ companyKey: "skan", title: "Intro to JPMC", person: "Andrew Stugart", company: "JPMC", website: "jpmorgan.com", note: "Founders met Andrew.", date: "2026-12-02" }],
+    });
+    expect(periodDetails(out, "introductions", "2026-12")[0]?.intro).toEqual({ person: "Andrew Stugart", company: "JPMC", website: "jpmorgan.com", note: "Founders met Andrew." });
   });
 });

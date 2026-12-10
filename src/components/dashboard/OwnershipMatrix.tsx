@@ -76,6 +76,8 @@ export function OwnershipMatrix({
   // Compact tiles render the chart small, so tick labels scale up to stay readable.
   const tickFs = compact ? 26 : 12 * fontScale;
   const noteFs = Math.min(fontScale, 1.35);
+  // Axis titles stay small and muted so they never crowd the tick values.
+  const titleFs = 11 * Math.min(fontScale, 1.3);
   return (
     <div>
       {!compact && (
@@ -137,8 +139,8 @@ export function OwnershipMatrix({
         ))}
         {!compact && (
           <>
-            <text x={PAD.left + PW / 2} y={H - 10} textAnchor="middle" className="fill-foreground font-medium" fontSize={13 * Math.min(fontScale, 1.5)}>DTC invested ($M){logNote}</text>
-            <text transform={`translate(20 ${PAD.top + PH / 2}) rotate(-90)`} textAnchor="middle" className="fill-foreground font-medium" fontSize={13 * Math.min(fontScale, 1.5)}>DTC ownership{logNote}</text>
+            <text x={PAD.left + PW / 2} y={H - 6} textAnchor="middle" className="fill-muted-foreground" fontSize={titleFs}>DTC invested ($M){logNote}</text>
+            <text transform={`translate(${titleFs} ${PAD.top + PH / 2}) rotate(-90)`} textAnchor="middle" className="fill-muted-foreground" fontSize={titleFs}>DTC ownership{logNote}</text>
           </>
         )}
         {[...layout.plotted]
