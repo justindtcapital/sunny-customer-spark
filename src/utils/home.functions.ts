@@ -150,8 +150,34 @@ export const fetchHomeMomentum = createServerFn({ method: "POST" })
     const directory = [...contacts, ...targets].map((p) => ({ name: p.name || "", email: p.email || "", company: p.company || "" }));
     // A follow-up scheduled from an earlier step stays on that step's workstream (read-time, never written).
     const priorStep = (id: string) => { const p = activityById.get(id); return p ? { recordId: p.recordId, workstreamGid: edits.get(id)?.workstreamGid || undefined } : undefined; };
+    const { inferActionTracks } = await import("@/lib/portdev-touches");
+    const segmentByGid = new Map(workstreams.map((w) => [w.gid, w.segment as string]));
+    const trackEvidence = (r: HomeReminder) => {
+      const gid = r.workstreamGid || (r.recordId?.startsWith("ws:") ? r.recordId.slice(3) : "");
+      // Walk back through chained steps to the note or email this follow-up came from.
+      let id = r.recordId || "";
+      let priorTrack = "";
+      for (let hop = 0; hop < 6 && id && !recordById.has(id); hop++) {
+        const prior = activityById.get(id);
+        if (!prior) break;
+        if (!priorTrack && (prior.track === "BD" || prior.track === "GTM")) priorTrack = prior.track;
+        id = prior.recordId;
+      }
+      return {
+        workstreamSegment: gid ? segmentByGid.get(gid) : undefined,
+        reviewTracks: reviews.get(id)?.activityTracks,
+        priorTrack,
+        sourceType: sources.get(id),
+      };
+    };
     const editedReminders = dedupeReminders(reminders).map((r) => applyFollowUpEdit(r, edits.get(r.id)))
       .map((r) => r.workstreamGid || !r.recordId || r.recordId.startsWith("ws:") ? r : (() => { const gid = inheritedWorkstream(r.recordId!, priorStep); return gid ? { ...r, workstreamGid: gid } : r; })())
+      .map((r) => {
+        // A follow-up nobody tagged BD/GTM opens with its workstream's, source note's or mailbox's track (read-time, never written).
+        if (r.tracks?.length) return r;
+        const tracks = inferActionTracks(trackEvidence(r));
+        return tracks.length ? { ...r, tracks } : r;
+      })
       .filter((r) => matches(r.owner))
       .map((r) => {
         // Read-time grouping only: the outside person's company, never written back.

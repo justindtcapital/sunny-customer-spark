@@ -198,6 +198,9 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
     const resolved = contextQuery.data?.resolvedTagged;
     if (!resolved) return;
     hydratedTaggedSession.current = session.current;
+    // A fresh draft nobody tagged opens with the track of its workstream or source note.
+    const inherited = contextQuery.data?.tracks || [];
+    if (inherited.length) setTracks((x) => (x.length ? x : inherited));
     if (!resolved.length) return;
     setTo((prev) => {
       const seen = new Set(prev.map((x) => x.email.trim().toLowerCase()).filter(Boolean));
@@ -376,6 +379,8 @@ export function ActionComposer({ ctx, onClose, onDone }: { ctx: ActionContext | 
         else if (result.missing.length) notices.push(`No approved description on file for: ${result.missing.join(", ")}.`);
       }
       setMode(r.mode);
+      // Only fills an empty choice; a track the user picked is never replaced.
+      if (r.tracks.length) setTracks((x) => (x.length ? x : r.tracks));
       if (r.subject) setSubject(r.subject);
       if (nextBody) { if (r.mode === "log") setLogNote(nextBody); else setBody(nextBody); }
       setPortcos(selectedPortcos);

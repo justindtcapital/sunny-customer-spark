@@ -271,7 +271,8 @@ export const interpretActionRequestFn = createServerFn({ method: "POST" }).middl
     const canonicalNames = [...new Set([...data.portcos, ...hydrated.companies, ...confirmed.map((p) => p.company).filter(Boolean), ...onRecord.map((p) => p.name).filter(Boolean)])];
     const system = `You are V.I.C., assistant to a venture investor at DT Capital (Dell Technologies Capital).
 Interpret the user's request about an action. Output ONLY JSON:
-{"mode":"email"|"log","people":[{"phrase":"exact words used","name":"full name if given","company":"company if given","role":"title like CEO if given","count":number if a count was given}],"portcos":["PortCo names mentioned"],"subject":"...","body":"email body or log notes","reply":"Conversational response explaining changes or asking a clarification question"}
+{"mode":"email"|"log","people":[{"phrase":"exact words used","name":"full name if given","company":"company if given","role":"title like CEO if given","count":number if a count was given}],"portcos":["PortCo names mentioned"],"subject":"...","body":"email body or log notes","track":"BD"|"GTM"|"","reply":"Conversational response explaining changes or asking a clarification question"}
+- track: whether this action is business development ("BD") or go-to-market ("GTM") activity. Use the track of the workstream or source it belongs to when the context states one, otherwise the one the request clearly describes; "" when unclear. Never guess.
 - mode "log" when they describe something already done (called, met, introduced, logged); otherwise "email".
 - You already have the full context for this action in "Current recipients", "People on this source", and "Source notes & context".
 - NEVER ask the user for full names, emails, or companies for anyone who is already in "Current recipients" or "People on this source".
@@ -299,7 +300,7 @@ Interpret the user's request about an action. Output ONLY JSON:
       data.senderName ? `Sender: ${data.senderName}` : "",
       data.currentDraft ? `Current draft:\n${data.currentDraft}` : "",
     ].filter(Boolean).join("\n\n");
-    const r = await callGeminiJSON<{ mode?: string; people?: Array<{ phrase?: string; name?: string; company?: string; role?: string; count?: number }>; portcos?: string[]; subject?: string; body?: string; reply?: string }>(system, user, 2000);
+    const r = await callGeminiJSON<{ mode?: string; people?: Array<{ phrase?: string; name?: string; company?: string; role?: string; count?: number }>; portcos?: string[]; subject?: string; body?: string; track?: string; reply?: string }>(system, user, 2000);
     if (!r.ok || !r.data) return { ok: false as const, error: r.error || "V.I.C. couldn't read that request." };
     const resolved = (r.data.people || []).slice(0, 10).map((q) => resolveInContext({
       phrase: String(q.phrase || ""), name: q.name || undefined, company: q.company || (q.name ? undefined : focusCompany), role: q.role || undefined,
@@ -312,7 +313,10 @@ Interpret the user's request about an action. Output ONLY JSON:
       ...portcosMentioned(data.request, data.portcoOptions),
     ])];
     const names = [...canonicalNames, ...portcos];
-    return { ok: true as const, mode: r.data.mode === "log" ? "log" as const : "email" as const, people, portcos, subject: canonicalActionNames(String(r.data.subject || ""), names), body: stripActionPortcoBullets(canonicalActionNames(String(r.data.body || ""), names), data.portcoOptions), reply: String(r.data.reply || "") };
+    // Recorded evidence (workstream, reviewed note, mailbox) beats V.I.C.'s reading of the request.
+    const suggested = r.data.track === "BD" || r.data.track === "GTM" ? [r.data.track] : [];
+    const tracks: ("BD" | "GTM")[] = hydrated.tracks.length ? hydrated.tracks : suggested;
+    return { ok: true as const, tracks, mode: r.data.mode === "log" ? "log" as const : "email" as const, people, portcos, subject: canonicalActionNames(String(r.data.subject || ""), names), body: stripActionPortcoBullets(canonicalActionNames(String(r.data.body || ""), names), data.portcoOptions), reply: String(r.data.reply || "") };
   });
 
 const contextPeopleInput = z.object({
@@ -343,5 +347,5 @@ export const actionContextPeopleFn = createServerFn({ method: "POST" }).middlewa
       ...(data.stakeholders ? { stakeholders: data.stakeholders } : {}),
       ...(data.people?.length ? { people: data.people } : {}),
     });
-    return { people: hydrated.people, resolvedTagged: hydrated.resolvedTagged };
+    return { people: hydrated.people, resolvedTagged: hydrated.resolvedTagged, tracks: hydrated.tracks };
   });

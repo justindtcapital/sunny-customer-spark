@@ -82,7 +82,7 @@ const fromNote = (i: NoteInboxItem, kind: "note" | "activity"): ActionContext =>
   people: i.people.filter((p) => p.where !== "Team").map((p) => ({ name: p.name, email: p.email })),
   portcos: (i.portco || "").split(/\s*[,;]\s*/).filter(Boolean),
   focusCompany: (i.portco || "").split(/\s*[,;]\s*/).map((s) => s.trim()).filter(Boolean)[0] || undefined,
-  tracks: (["BD", "GTM"] as const).filter((t) => i.track === t),
+  tracks: (["BD", "GTM"] as const).filter((t) => i.track === t || !!i.review?.activityTracks?.includes(t)),
 });
 
 function MyActionsPage() {

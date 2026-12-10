@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { activityDay, harvestedTouches, inferActionTracks, mergeTouches, touchCompanies, type HarvestRow } from "./portdev-touches";
+
+const row = (p: Partial<HarvestRow>): HarvestRow => ({
+  activityId: "a1", recordId: "r1", date: "2026-11-03", track: "BD", type: "meeting", title: "Call",
+  portco: "Skan", person: "", owner: "Chris Falloon", summary: "", sourceUrl: "", ...p,
+});
+const opts = (records: Record<string, { sourceType: string; sourceId: string; title: string; date: string }> = {}, reviews: Record<string, string[]> = {}, unregistered: string[] = []) => ({
+  recordOf: (id: string) => records[id],
+  reviewTracksOf: (id: string) => reviews[id],
+  registered: (r: HarvestRow) => !unregistered.includes(r.recordId),
+});
+
+describe("harvestedTouches", () => {
+  it("counts a completed action in its own track and month", () => {
+    const out = harvestedTouches([row({ activityId: "action:abc:GTM", track: "GTM", type: "follow-up" })], opts());
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ track: "GTM", date: "2026-11-03", company: "Skan" });
+  });
+
+  it("never counts scheduled reminders or untagged actions", () => {
+    const out = harvestedTouches([
+      row({ activityId: "followup:1", track: "Follow-up", type: "follow-up" }),
+      row({ activityId: "x2", track: "BD", type: "follow-up" }),
+      row({ activityId: "action:none", track: "" }),
+    ], opts());
+    expect(out).toEqual([]);
+  });
+
+  it("counts a reviewed meeting note once per chosen track, not once per extracted item", () => {
+    const records = { n1: { sourceType: "granola", sourceId: "g", title: "Skan sync", date: "2026-11-05" } };
+    const rows = [
+      row({ activityId: "i1", recordId: "n1", track: "Meeting – Granola", type: "discussion", title: "Item one" }),
+      row({ activityId: "i2", recordId: "n1", track: "Meeting – Granola", type: "status update", title: "Item two" }),
+    ];
+    const out = harvestedTouches(rows, opts(records, { n1: ["BD", "GTM"] }));
+    expect(out.map((a) => a.track).sort()).toEqual(["BD", "GTM"]);
+    expect(out[0]?.name).toBe("Skan sync");
+    expect(harvestedTouches(rows, opts(records))).toEqual([]);
+  });
+
+  it("leaves out alias email nobody has confirmed", () => {
+    const records = { e1: { sourceType: "gmail-bd", sourceId: "t1", title: "FW: intro", date: "2026-11-05" } };
+    const rows = [row({ recordId: "e1" })];
+    expect(harvestedTouches(rows, opts(records, {}, ["e1"]))).toEqual([]);
+    expect(harvestedTouches(rows, opts(records))[0]?.gid).toBe("gmail-t1");
+  });
+
+  it("reads spreadsheet day serials as dates", () => {
+    expect(activityDay("46279")).toBe("2026-09-14");
+    expect(activityDay("2026-12-01T10:00:00Z")).toBe("2026-12-01");
+    expect(activityDay("")).toBe("");
+  });
+});
+
+describe("mergeTouches", () => {
+  it("counts an item once when it is in both the older log and the saved records", () => {
+    const legacy = [{ gid: "123", track: "BD" as const, name: "Maven BD Call", date: "2026-10-08", completed: true }];
+    const harvested = harvestedTouches([
+      row({ activityId: "h1", recordId: "asana-123", date: "2026-10-08", title: "Maven BD Call" }),
+      row({ activityId: "h2", recordId: "asana-999", date: "2026-10-08", title: "maven bd call " }),
+      row({ activityId: "action:new", date: "2026-11-20", title: "Sent deck" }),
+    ], opts());
+    const out = mergeTouches(legacy, harvested);
+    expect(out.map((a) => a.name)).toEqual(["Sent deck", "Maven BD Call"]);
+  });
+});
+
+describe("inferActionTracks", () => {
+  it("uses the linked workstream first, then the reviewed note, then the mailbox", () => {
+    expect(inferActionTracks({ workstreamSegment: "GTM", reviewTracks: ["BD"], sourceType: "gmail-bd" })).toEqual(["GTM"]);
+    expect(inferActionTracks({ workstreamSegment: "Other", reviewTracks: ["BD", "GTM"] })).toEqual(["BD", "GTM"]);
+    expect(inferActionTracks({ priorTrack: "BD" })).toEqual(["BD"]);
+    expect(inferActionTracks({ sourceType: "gmail-gtm" })).toEqual(["GTM"]);
+    expect(inferActionTracks({ sourceType: "granola", reviewTracks: ["Network"] })).toEqual([]);
+  });
+});
+
+describe("touchCompanies", () => {
+  it("splits a multi-company tag", () => {
+    expect(touchCompanies("Sycamore, MavenAGI; Skan")).toEqual(["Sycamore", "MavenAGI", "Skan"]);
+  });
+});

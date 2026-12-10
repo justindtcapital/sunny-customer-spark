@@ -23,7 +23,8 @@ import { workstreamBarStatus } from "@/lib/workstream-parse";
 import { canonicalOwnerName } from "@/lib/user-ownership";
 import { ACTION_OWNERS, ownerMatches } from "@/lib/action-owners";
 import { DEFAULT_EXCLUSIONS, sameFacets, EMPTY_FACETS, facetOptions, hasActiveFacets, matchesFacets, portcoKpis, portdevCoverage, type PortcoFacets } from "@/lib/portco-dashboard";
-import { useAsanaActivities } from "@/lib/use-activities";
+import { usePortdevActivities } from "@/lib/use-activities";
+import { touchCompanies } from "@/lib/portdev-touches";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { portCoKey } from "@/lib/portco-canonical";
@@ -222,7 +223,7 @@ function DashboardPage() {
     [ownedWorkstreams, scopeKeys],
   );
   const kpis = useMemo(() => portcoKpis(scope, scopeWorkstreams), [scope, scopeWorkstreams]);
-  const { activities: portdevActivities, loading: activitiesLoading } = useAsanaActivities();
+  const { activities: portdevActivities, loading: activitiesLoading } = usePortdevActivities();
   const activity = useMemo(
     () =>
       computeScopeActivity(scopeKeys, contacts, eventsByPortco, new Date(), {
@@ -237,7 +238,10 @@ function DashboardPage() {
         })),
         touches: portdevActivities.map((a) => {
           const owner = canonicalOwnerName(a.owner || "") || a.owner;
-          return { track: a.track, companyKey: portCoKey(a.company || ""), name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
+          // An activity tagged with several companies counts once, under the first one in view.
+          const keys = touchCompanies(a.company).map(portCoKey);
+          const companyKey = keys.find((k) => scopeKeys.has(k)) ?? keys[0] ?? "";
+          return { track: a.track, companyKey, name: a.name, ...(a.date ? { date: a.date } : {}), ...(owner ? { owner } : {}) };
         }),
       }),
     [scopeKeys, contacts, eventsByPortco, scopeWorkstreams, portdevActivities],
@@ -246,7 +250,9 @@ function DashboardPage() {
     () =>
       portdevCoverage(
         scopeKeys,
-        portdevActivities.map((a) => ({ track: a.track, companyKey: portCoKey(a.company || ""), ...(a.date ? { date: a.date } : {}) })),
+        portdevActivities.flatMap((a) =>
+          touchCompanies(a.company).map((c) => ({ track: a.track, companyKey: portCoKey(c), ...(a.date ? { date: a.date } : {}) })),
+        ),
         eventsByPortco,
       ),
     [scopeKeys, portdevActivities, eventsByPortco],

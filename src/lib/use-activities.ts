@@ -4,7 +4,7 @@
 // (which is itself cached 5 min). Refreshes once per page load.
 
 import { useEffect, useState } from "react";
-import { fetchAsanaActivities } from "@/utils/asana.functions";
+import { fetchAsanaActivities, fetchPortdevActivitiesFn } from "@/utils/asana.functions";
 import type { AsanaActivity } from "@/lib/types";
 
 let cache: AsanaActivity[] | null = null;
@@ -29,6 +29,42 @@ export function useAsanaActivities() {
         });
     }
     inflight.then((a) => {
+      if (!cancelled) {
+        setActivities(a);
+        setLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return { activities, loading };
+}
+
+let portdevCache: AsanaActivity[] | null = null;
+let portdevInflight: Promise<AsanaActivity[]> | null = null;
+
+/** BD/GTM activity for dashboards: the older log plus everything recorded in Venture Pulse. */
+export function usePortdevActivities() {
+  const [activities, setActivities] = useState<AsanaActivity[]>(portdevCache ?? []);
+  const [loading, setLoading] = useState(portdevCache === null);
+
+  useEffect(() => {
+    if (portdevCache !== null) return;
+    let cancelled = false;
+    if (!portdevInflight) {
+      portdevInflight = fetchPortdevActivitiesFn()
+        .then((a) => {
+          portdevCache = a;
+          return a;
+        })
+        .catch(() => {
+          portdevInflight = null;
+          return [];
+        });
+    }
+    portdevInflight.then((a) => {
       if (!cancelled) {
         setActivities(a);
         setLoading(false);

@@ -74,6 +74,36 @@ export const fetchAsanaActivities = createServerFn({ method: "GET" }).handler(
   }
 );
 
+/**
+ * BD + GTM activity for dashboards: the older BD / GTM tabs plus what Venture
+ * Pulse records now (reviewed notes and email, Action with V.I.C., completed
+ * follow-ups), each item once. Read-only.
+ */
+export const fetchPortdevActivitiesFn = createServerFn({ method: "GET" })
+  .middleware([requireTeamAuth])
+  .handler(async (): Promise<AsanaActivity[]> => {
+    const { listHarvestedActivities, listKnowledgeRecords } = await import("./knowledge.server");
+    const { reviewMap, isRegisteredActivity } = await import("./notes-inbox.server");
+    const { harvestedTouches, mergeTouches } = await import("@/lib/portdev-touches");
+    const { canonicalOwnerName } = await import("@/lib/user-ownership");
+    const legacy = await buildActivities()
+      .then(async (a) => applyAttributionCorrections(a, await loadAttributionCorrections().catch(() => [])))
+      .catch((err) => { console.error("[activity] legacy BD/GTM read failed:", err); return [] as AsanaActivity[]; });
+    try {
+      const [rows, records, reviews] = await Promise.all([listHarvestedActivities(), listKnowledgeRecords(), reviewMap()]);
+      const recordById = new Map(records.map((r) => [r.recordId, r]));
+      const harvested = harvestedTouches(rows, {
+        recordOf: (id) => recordById.get(id),
+        reviewTracksOf: (id) => reviews.get(id)?.activityTracks,
+        registered: (row) => isRegisteredActivity(recordById.get(row.recordId)?.sourceType || "", reviews.get(row.recordId)),
+      }).map((a) => (a.owner ? { ...a, owner: canonicalOwnerName(a.owner) || a.owner } : a));
+      return mergeTouches(legacy, harvested);
+    } catch (err) {
+      console.error("[activity] saved activity read failed:", err);
+      return legacy;
+    }
+  });
+
 // Flat workstream list (Asana subtasks under each portco task) for the
 // portfolio-company Workstreams panel and the investor dashboards.
 export const fetchPortcoWorkstreamsFn = createServerFn({ method: "GET" }).handler(

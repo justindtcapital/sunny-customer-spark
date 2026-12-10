@@ -41,6 +41,8 @@ export interface HydratedActionContext {
   companies: string[];
   focusCompany: string;
   contextNotes: string;
+  /** BD/GTM track this action inherits from its workstream, reviewed source note or mailbox ([] when none). */
+  tracks: ("BD" | "GTM")[];
 }
 
 function parseParticipantsList(s: string): ActionPersonSeed[] {
@@ -263,7 +265,15 @@ export async function hydrateActionContext(ref: ActionContextRef): Promise<Hydra
   });
   const resolvedTagged = resolveTaggedRecipients(taggedPeople, directory, people);
 
+  const { inferActionTracks } = await import("@/lib/portdev-touches");
+  const tracks = inferActionTracks({
+    workstreamSegment: ws?.segment,
+    reviewTracks: linkedRecord ? reviews.get(linkedRecord.recordId)?.activityTracks : undefined,
+    sourceType: linkedRecord?.sourceType,
+  });
+
   return {
+    tracks,
     directory,
     people,
     resolvedTagged,
