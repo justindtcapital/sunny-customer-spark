@@ -11,6 +11,7 @@ import { PROFILE_FIELD_DEFS } from "@/lib/portco-fields-schema";
 import { buildMatrixPoints, type MatrixPoint } from "@/lib/portco-matrix";
 import { PortcoMatrix } from "@/components/dashboard/PortcoMatrix";
 import { OwnershipMatrix } from "@/components/dashboard/OwnershipMatrix";
+import type { AxisKind } from "@/lib/portco-ownership";
 import { MatrixStatsPanel } from "@/components/dashboard/MatrixStatsPanel";
 import { ActivityCharts } from "@/components/dashboard/ActivityCharts";
 import { ActivityDetailPane, type ActivitySelection } from "@/components/dashboard/ActivityDetailPane";
@@ -141,6 +142,7 @@ function DashboardPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
+  const [axisScale, setAxisScale] = useState<AxisKind>("log");
   const [activitySelection, setActivitySelection] = useState<ActivitySelection>({ series: "introductions", period: null });
   const [refreshing, setRefreshing] = useState(false);
   const search = Route.useSearch();
@@ -319,7 +321,7 @@ function DashboardPage() {
     points.length === 0 ? (
       <p className="text-sm text-muted-foreground py-16 text-center">Portfolio data is unavailable. Try refreshing.</p>
     ) : view === "ownership" ? (
-      <OwnershipMatrix points={points} visible={inFilter} selectedKey={selectedKey} onSelect={setSelectedKey} fontScale={fontScale} />
+      <OwnershipMatrix points={points} visible={inFilter} selectedKey={selectedKey} onSelect={setSelectedKey} fontScale={fontScale} axisScale={axisScale} onAxisScaleChange={setAxisScale} hideScaleControls={fontScale !== 1} />
     ) : (
       <PortcoMatrix points={points} investor="" sector="" priority="" selectedKey={selectedKey} onSelect={setSelectedKey} allowedKeys={filteredKeys} hideUnscored />
     );
@@ -381,9 +383,9 @@ function DashboardPage() {
 
         </div>
 
-        <Card className="min-w-0 border-border">
+        <Card className="min-w-0 border-border xl:min-h-[440px]">
           <CardContent className="px-4 py-3">
-            <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="mb-1 flex items-start justify-between gap-2">
               <Select value={view} onValueChange={(v) => setView(v as "maturity" | "ownership")}>
                 <SelectTrigger className="h-8 w-auto gap-2 border-none px-1 font-display text-sm font-semibold text-foreground shadow-none" aria-label="Chart view">
                   <SelectValue />
@@ -393,9 +395,23 @@ function DashboardPage() {
                   <SelectItem value="ownership">PortCo Ownership & Investment</SelectItem>
                 </SelectContent>
               </Select>
-              <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setEnlarged(true)}>
-                <Maximize2 className="h-3.5 w-3.5" /> Enlarge
-              </Button>
+              <div className="flex shrink-0 flex-col items-end">
+                <Button type="button" variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-[11px] text-muted-foreground" onClick={() => setEnlarged(true)}>
+                  <Maximize2 className="h-3 w-3" /> Enlarge
+                </Button>
+                {view === "ownership" && (
+                  <div role="group" aria-label="Axis scale" className="flex items-center text-[11px] text-muted-foreground">
+                    {(["log", "linear"] as const).map((value, i) => (
+                      <span key={value} className="flex items-center">
+                        {i > 0 && <span aria-hidden>/</span>}
+                        <button type="button" aria-pressed={axisScale === value} onClick={() => setAxisScale(value)} className={`px-1.5 py-1 hover:text-foreground ${axisScale === value ? "font-semibold text-primary" : ""}`}>
+                          {value === "log" ? "Log" : "Linear"}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             {!enlarged && <div className="mx-auto w-full max-w-[86%]">{chart(1.7)}</div>}
             {selected && (
@@ -408,9 +424,8 @@ function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        {/* On wide screens each right-hand pane takes the height of what sits beside it and scrolls inside. */}
-        <div className="relative lg:col-span-2 xl:col-span-1">
-          <div className="xl:absolute xl:inset-0">
+        {/* Natural content height keeps all top-right measures visible without an inner scroll. */}
+        <div className="min-w-0 lg:col-span-2 xl:col-span-1">
           <MatrixStatsPanel
             scope={scope}
             scopeLabel={scopeLabel}
@@ -423,7 +438,6 @@ function DashboardPage() {
           >
             <PortcoKpis kpis={kpis} coverage={coverage} coverageLoading={activitiesLoading} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
           </MatrixStatsPanel>
-          </div>
         </div>
 
         {/* Activity: the four charts stacked on the left, the numbers and records behind the clicked one on the right. */}

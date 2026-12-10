@@ -46,6 +46,9 @@ export function OwnershipMatrix({
   onSelect,
   compact = false,
   fontScale = 1,
+  axisScale,
+  onAxisScaleChange,
+  hideScaleControls = false,
 }: {
   points: MatrixPoint[];
   /** Keys passing the page filters; others are dimmed. */
@@ -55,8 +58,13 @@ export function OwnershipMatrix({
   compact?: boolean;
   /** Enlarges axis text when the chart is drawn in a narrow column. */
   fontScale?: number;
+  axisScale?: AxisKind;
+  onAxisScaleChange?: (scale: AxisKind) => void;
+  hideScaleControls?: boolean;
 }) {
-  const [scale, setScale] = useState<AxisKind>("log");
+  const [localScale, setLocalScale] = useState<AxisKind>("log");
+  const scale = axisScale ?? localScale;
+  const setScale = onAxisScaleChange ?? setLocalScale;
   const layout = useMemo(() => ownershipLayout(points, scale), [points, scale]);
   const xa = layout.investment;
   const ya = layout.ownership;
@@ -80,7 +88,7 @@ export function OwnershipMatrix({
   const titleFs = 11 * Math.min(fontScale, 1.3);
   return (
     <div>
-      {!compact && (
+      {!compact && !hideScaleControls && (
         <div className="flex justify-end mb-2">
           <ToggleGroup
             type="single"

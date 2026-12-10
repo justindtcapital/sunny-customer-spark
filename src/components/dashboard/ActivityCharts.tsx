@@ -88,21 +88,6 @@ function MiniChart({ activity, series, label, bars, period, onPick }: {
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {on && onPick && (
-              <div className="flex overflow-hidden rounded-md border border-border" role="group" aria-label={`${label} period`}>
-                {periodChoices(activity, period).map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    aria-pressed={c.value === period}
-                    onClick={(e) => { e.stopPropagation(); onPick(c.value); }}
-                    className={`border-l border-border px-1.5 py-0.5 text-[10px] font-medium first:border-l-0 ${c.value === period ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"}`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-            )}
             <p className="text-sm font-semibold tabular-nums text-foreground" title="Last 12 months">{total}</p>
           </div>
         </div>

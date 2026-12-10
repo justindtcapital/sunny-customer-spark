@@ -109,7 +109,7 @@ export function MatrixStatsPanel({
   const a = stats.activity;
 
   return (
-    <Card className="border-border h-full overflow-y-auto">
+    <Card className="border-border h-full">
       <CardContent className="px-4 py-3 space-y-2.5">
         <div>
           <p className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">

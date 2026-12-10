@@ -83,9 +83,6 @@ function Group({ group }: { group: FilterGroup }) {
             })}
           </ul>
         )}
-        {group.onExclude && options.length > 0 && (
-          <p className="mt-1.5 text-[10px] leading-snug text-muted-foreground">Click once to show only, twice to exclude.</p>
-        )}
         {(selected.length > 0 || excluded.length > 0) && (
           <button type="button" onClick={() => { group.onChange([]); group.onExclude?.([]); }} className="mt-1.5 text-[11px] font-medium text-primary hover:underline">
             Show all
