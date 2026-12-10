@@ -19,6 +19,8 @@ interface Props {
   children?: ReactNode;
   /** Extra detail shown under the activity numbers. */
   below?: ReactNode;
+  /** The page shows the activity numbers elsewhere. */
+  hideActivity?: boolean;
 }
 
 
@@ -44,7 +46,7 @@ function Stat({
       <p className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
         {label}
       </p>
-      <p className="text-xl font-semibold tabular-nums text-foreground leading-tight mt-0.5">
+      <p className="text-lg font-semibold tabular-nums text-foreground leading-tight">
         {value}
       </p>
       {sub && <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>}
@@ -78,6 +80,7 @@ export function MatrixStatsPanel({
   onOpenCompany,
   children,
   below,
+  hideActivity = false,
 }: Props) {
   const stats = useMemo(() => {
     const keys = new Set(scope.map((p) => p.key));
@@ -106,8 +109,8 @@ export function MatrixStatsPanel({
   const a = stats.activity;
 
   return (
-    <Card className="border-border h-full">
-      <CardContent className="p-4 space-y-4">
+    <Card className="border-border h-full overflow-y-auto">
+      <CardContent className="px-4 py-3 space-y-2.5">
         <div>
           <p className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
             {scopeKind === "all"
@@ -116,16 +119,13 @@ export function MatrixStatsPanel({
                 ? "Filtered view"
                 : "Portfolio company"}
           </p>
-          <h2 className="font-display text-lg font-semibold text-foreground mt-0.5">
+          <h2 className="font-display text-base font-semibold text-foreground">
             {scopeLabel}
           </h2>
         </div>
 
         {/* Investment block */}
-        <div className="grid grid-cols-2 gap-3 pb-3 border-b border-border">
-          <p className="col-span-2 text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
-            Investment
-          </p>
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 pb-2.5 border-b border-border">
           <Stat label="Invested" value={money(stats.invested)} />
           <Stat
             label={scopeKind === "company" ? "Ownership" : "Avg ownership"}
@@ -143,7 +143,7 @@ export function MatrixStatsPanel({
         {children}
 
         {/* Relationship block — trailing windows */}
-        <div className="space-y-2">
+        <div className="space-y-2" hidden={hideActivity}>
           <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2">
             <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">
               Activity

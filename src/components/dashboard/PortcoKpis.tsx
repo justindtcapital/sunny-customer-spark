@@ -10,7 +10,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
   return (
     <div>
       <p className={LABEL}>{label}</p>
-      <p className="mt-0.5 text-xl font-semibold leading-tight tabular-nums text-foreground">{value}</p>
+      <p className="text-lg font-semibold leading-tight tabular-nums text-foreground">{value}</p>
       {sub && <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{sub}</p>}
     </div>
   );
@@ -32,12 +32,12 @@ export function PortcoKpis({ kpis, coverage, coverageLoading, single, loading, o
   const seg = kpis.activeBySegment;
   const mix = [`GTM ${seg.GTM}`, `BD ${seg.BD}`, seg.Other ? `Other ${seg.Other}` : ""].filter(Boolean).join(" · ");
   return (
-    <div className="space-y-3 border-b border-border pb-3">
+    <div className="space-y-2 border-b border-border pb-2.5">
       <div className="flex items-baseline justify-between gap-2">
         <p className={LABEL}>PortDev coverage</p>
         <p className="text-[11px] text-muted-foreground">{single ? "Activity in the last 12 months" : "Companies active, last 12 months"}</p>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-x-3">
         {([["BD", coverage.bd], ["GTM", coverage.gtm], ["Events", coverage.events]] as [string, CoverageRate][]).map(([label, c]) => (
           <Tile
             key={label}
@@ -47,7 +47,7 @@ export function PortcoKpis({ kpis, coverage, coverageLoading, single, loading, o
           />
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-x-3">
         <Tile label="Active workstreams" value={String(kpis.activeWorkstreams)} sub={mix} />
         <Tile label="Dell workstreams" value={String(kpis.dellWorkstreams)} sub="Sell-In or Sell-With" />
       </div>
@@ -94,22 +94,17 @@ export function PortcoKpis({ kpis, coverage, coverageLoading, single, loading, o
 export function WorkstreamInventory({ kpis, loading }: { kpis: Kpis; loading: boolean }) {
   if (loading) return null;
   return (
-    <div className="border-t border-border pt-3">
+    <div>
       <p className={LABEL}>Workstream inventory</p>
       {kpis.statusCounts.length === 0 ? (
         <p className="mt-1 text-xs text-muted-foreground">No active workstreams.</p>
       ) : (
-        <ul className="mt-1.5 space-y-1">
-          {kpis.statusCounts.map(([status, n]) => (
-            <li key={status} className="flex items-baseline justify-between gap-3 text-xs">
-              <span className="truncate text-muted-foreground">{status}</span>
-              <span className="font-semibold tabular-nums text-foreground">{n}</span>
+        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+          {[...kpis.statusCounts, ["Completed", kpis.completedWorkstreams] as [string, number]].map(([status, n]) => (
+            <li key={status} className="whitespace-nowrap text-muted-foreground">
+              {status} <b className="font-semibold tabular-nums text-foreground">{n}</b>
             </li>
           ))}
-          <li className="flex items-baseline justify-between gap-3 border-t border-border pt-1 text-xs">
-            <span className="text-muted-foreground">Completed</span>
-            <span className="tabular-nums text-muted-foreground">{kpis.completedWorkstreams}</span>
-          </li>
         </ul>
       )}
     </div>

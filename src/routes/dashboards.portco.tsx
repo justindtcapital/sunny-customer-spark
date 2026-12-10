@@ -13,6 +13,7 @@ import { PortcoMatrix } from "@/components/dashboard/PortcoMatrix";
 import { OwnershipMatrix } from "@/components/dashboard/OwnershipMatrix";
 import { MatrixStatsPanel } from "@/components/dashboard/MatrixStatsPanel";
 import { ActivityCharts } from "@/components/dashboard/ActivityCharts";
+import { ActivityDetailPane, type ActivitySelection } from "@/components/dashboard/ActivityDetailPane";
 import { PortcoFilterNav, type FilterGroup } from "@/components/dashboard/PortcoFilterNav";
 import { PortcoKpis, WorkstreamInventory } from "@/components/dashboard/PortcoKpis";
 import { PortcoFlowColumns } from "@/components/dashboard/PortcoFlowColumns";
@@ -137,6 +138,7 @@ function DashboardPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [detailKey, setDetailKey] = useState<string | null>(null);
   const [enlarged, setEnlarged] = useState(false);
+  const [activitySelection, setActivitySelection] = useState<ActivitySelection>({ series: "introductions", month: null });
   const [refreshing, setRefreshing] = useState(false);
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -304,7 +306,8 @@ function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[230px_minmax(0,1fr)_330px]">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[230px_minmax(0,1fr)_330px] xl:items-stretch">
+        <div className="xl:row-span-2 xl:self-start">
         <PortcoFilterNav
           groups={groups}
           canClear={hasActiveFacets(facets) || owners.length > 0 || !sameFacets(exclusions, DEFAULT_EXCLUSIONS)}
@@ -316,8 +319,9 @@ function DashboardPage() {
           }}
         />
 
-        <div className="min-w-0 space-y-5">
-        <Card className="border-border">
+        </div>
+
+        <Card className="min-w-0 border-border">
           <CardContent className="p-4">
             <div className="mb-2 flex items-center justify-between gap-2">
               <Select value={view} onValueChange={(v) => setView(v as "maturity" | "ownership")}>
@@ -344,10 +348,9 @@ function DashboardPage() {
             )}
           </CardContent>
         </Card>
-        <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} twoUp />
-        </div>
-
-        <div className="lg:col-span-2 xl:col-span-1">
+        {/* On wide screens each right-hand pane takes the height of what sits beside it and scrolls inside. */}
+        <div className="relative lg:col-span-2 xl:col-span-1">
+          <div className="xl:absolute xl:inset-0">
           <MatrixStatsPanel
             scope={scope}
             scopeLabel={scopeLabel}
@@ -355,10 +358,28 @@ function DashboardPage() {
             contacts={contacts}
             eventsByPortco={eventsByPortco}
             onOpenCompany={setDetailKey}
+            hideActivity
             below={<WorkstreamInventory kpis={kpis} loading={workstreamsLoading} />}
           >
             <PortcoKpis kpis={kpis} coverage={coverage} coverageLoading={activitiesLoading} single={!!selected} loading={workstreamsLoading} onSelectCompany={setSelectedKey} />
           </MatrixStatsPanel>
+          </div>
+        </div>
+
+        <div className="min-w-0 lg:col-span-2 xl:col-span-1">
+          <ActivityCharts monthly={activity.monthly} scopeLabel={scopeLabel} twoUp selected={activitySelection} onSelect={setActivitySelection} />
+        </div>
+        <div className="relative lg:col-span-2 xl:col-span-1">
+          <div className="xl:absolute xl:inset-x-0 xl:bottom-0 xl:top-7">
+            <ActivityDetailPane
+              activity={activity}
+              selection={activitySelection}
+              onSelect={setActivitySelection}
+              nameOf={(key) => portcoNames[key] || key}
+              websiteOf={(key) => websiteByPortco[key] || ""}
+              onOpenCompany={setDetailKey}
+            />
+          </div>
         </div>
       </div>
 

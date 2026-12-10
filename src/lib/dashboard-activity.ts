@@ -31,12 +31,36 @@ export interface MonthlyPoint {
   connections: number;
 }
 
+export type ActivitySeries = "introductions" | "connections" | "interactions" | "events";
+
+/** One record behind a bar in the monthly charts (trailing 12 months only). */
+export interface ActivityDetail {
+  series: ActivitySeries;
+  /** "2025-03" — the bar this record is counted in. */
+  month: string;
+  /** YYYY-MM-DD */
+  date: string;
+  title: string;
+  sub: string;
+  /** Portfolio company the record belongs to, when there is one. */
+  companyKey?: string;
+}
+
+/** Records for one chart, optionally one month, newest first. */
+export function activityDetails(details: ActivityDetail[], series: ActivitySeries, month: string | null): ActivityDetail[] {
+  return details
+    .filter((d) => d.series === series && (!month || d.month === month))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
+}
+
 export interface ScopeActivity {
   introductions: Windowed;
   connections: Windowed;
   interactions: Windowed;
   events: Windowed;
   monthly: MonthlyPoint[];
+  /** Every record counted in `monthly`, so each bar can list what is behind it. */
+  details: ActivityDetail[];
 }
 
 function ms(iso: string): number | null {
@@ -111,10 +135,16 @@ export function computeScopeActivity(
       connections: 0,
     });
   }
-  const addMonthly = (t: number | null, field: keyof MonthlyPoint) => {
+  const details: ActivityDetail[] = [];
+  const addMonthly = (t: number | null, field: ActivitySeries, title: string, sub: string, companyKey?: string) => {
     if (t === null) return;
     const b = buckets.get(monthKey(t));
-    if (b && typeof b[field] === "number") (b[field] as number) += 1;
+    if (!b) return;
+    b[field] += 1;
+    details.push({
+      series: field, month: b.month, date: new Date(t).toISOString().slice(0, 10),
+      title: title.trim() || "Unnamed", sub: sub.trim(), ...(companyKey ? { companyKey } : {}),
+    });
   };
 
   for (const c of contacts) {
@@ -135,7 +165,10 @@ export function computeScopeActivity(
       ? Math.min(...touchTimes)
       : ms(c.dateAdded || "") ?? null;
     bump(connections, firstTouch, ttmFrom, t90From);
-    addMonthly(firstTouch, "connections");
+    const portcos = [...new Set(engagements.map((e) => (e.portco || "").trim()).filter(Boolean))];
+    const mainKey = engagements[0] ? portCoKey(engagements[0].portco || "") : legacyIntros[0];
+    const who = [c.title, c.company].map((v) => (v || "").trim()).filter(Boolean).join(", ");
+    addMonthly(firstTouch, "connections", c.name || "", [who, portcos.length ? `connected to ${portcos.join(", ")}` : ""].filter(Boolean).join(" · "), mainKey);
 
     if (engagements.length > 0) {
       for (const e of engagements) {
@@ -145,7 +178,7 @@ export function computeScopeActivity(
         if (!isIntro) continue;
         const t = ms(e.date || "");
         bump(introductions, t, ttmFrom, t90From);
-        addMonthly(t, "introductions");
+        addMonthly(t, "introductions", c.name || "", [(c.company || "").trim(), `introduced to ${(e.portco || "").trim()}`].filter(Boolean).join(" · "), portCoKey(e.portco || ""));
       }
     } else {
       introductions.all += legacyIntros.length;
@@ -154,25 +187,28 @@ export function computeScopeActivity(
     for (const i of c.interactions || []) {
       const t = ms(i.date || "");
       bump(interactions, t, ttmFrom, t90From);
-      addMonthly(t, "interactions");
+      addMonthly(t, "interactions", c.name || "", [i.type, (i.summary || "").replace(/\s+/g, " ").trim().slice(0, 140)].filter(Boolean).join(" · "), mainKey);
     }
   }
 
   // Events: distinct event name per scope, dated from the Asana event row.
-  const seenEvents = new Map<string, number | null>();
+  const seenEvents = new Map<string, { t: number | null; name: string; keys: string[] }>();
   for (const key of keys) {
     for (const e of eventsByPortco[key] || []) {
       const name = (e.name || "").trim().toLowerCase();
       if (!name) continue;
       const t = ms(e.date || "");
       const prev = seenEvents.get(name);
-      if (prev === undefined) seenEvents.set(name, t);
-      else if (t !== null && (prev === null || t < prev)) seenEvents.set(name, t);
+      if (prev === undefined) seenEvents.set(name, { t, name: (e.name || "").trim(), keys: [key] });
+      else {
+        if (!prev.keys.includes(key)) prev.keys.push(key);
+        if (t !== null && (prev.t === null || t < prev.t)) prev.t = t;
+      }
     }
   }
-  for (const t of seenEvents.values()) {
-    bump(events, t, ttmFrom, t90From);
-    addMonthly(t, "events");
+  for (const e of seenEvents.values()) {
+    bump(events, e.t, ttmFrom, t90From);
+    addMonthly(e.t, "events", e.name, e.keys.length === 1 ? "" : `${e.keys.length} portfolio companies`, e.keys[0]);
   }
 
   return {
@@ -181,5 +217,6 @@ export function computeScopeActivity(
     interactions,
     events,
     monthly: order.map((k) => buckets.get(k)!),
+    details,
   };
 }
