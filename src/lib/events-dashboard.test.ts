@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activePortcos, attendeeIndex, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
-import type { PlannerEvent } from "./event-planner";
+import { eventHeadcount, type PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
   ({ urid, name: urid, start, end: start, subcategory, location: "", portcos: [], sectors: [], ...extra }) as PlannerEvent;
@@ -213,10 +213,12 @@ describe("tile views", () => {
     expect(portcosByPriority(w.planned, ["Tetrate", "VAST Data"], { tetrate: "1 - Needle Mover", "VAST Data": "Nurture" })).toEqual([{ label: "Needle Mover", value: 1 }]);
   });
 
-  it("trusts typed attendee numbers only for historical events", () => {
+  it("caps historical typed attendee numbers at 200 and ignores them for future events", () => {
     const head = attendeeIndex([{ eventUrid: "new", email: "a@x.com", status: "Attended" }] as never).headcount;
-    expect(head(ev("old", "2026-10-07", "Other", { networkCount: 1200 }))).toBe(1200);
+    expect(head(ev("old", "2026-10-07", "Other", { networkCount: 1200 }))).toBe(200);
+    expect(head(ev("small", "2026-10-07", "Other", { networkCount: 150 }))).toBe(150);
     expect(head(ev("new", "2027-01-15", "Other", { networkCount: 300 }))).toBe(1);
+    expect(eventHeadcount(ev("listed", "2026-10-07", "Other", { networkCount: 1200 }), 250)).toBe(250);
   });
 
   it("lists PortCos named on no event", () => {

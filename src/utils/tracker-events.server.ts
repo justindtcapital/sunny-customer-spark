@@ -10,7 +10,7 @@ export async function fetchTrackerEvents(): Promise<AsanaEvent[]> {
   return (await readPlannerEvents()).map((e) => trackerEventAsLegacy(e, today)).filter((e): e is AsanaEvent => !!e);
 }
 
-/** Tracker events per PortCo (lower-cased company name), with the larger of the typed count and the attendee rows. */
+/** Tracker events per PortCo (lower-cased company name), using the shared capped headcount rule. */
 export async function fetchTrackerPortfolioEvents(): Promise<Map<string, PortfolioEvent[]>> {
   const today = new Date().toISOString().slice(0, 10);
   const [events, attendees] = await Promise.all([readPlannerEvents(), readAttendees().catch(() => [])]);

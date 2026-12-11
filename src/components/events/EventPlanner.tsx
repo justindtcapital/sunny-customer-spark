@@ -43,7 +43,7 @@ import {
   sectorDotColor, normalizeSector, guessImportMapping, parsePlannerCsv, splitList, parseEventDate, dominantYear,
   mapTrackerStatus, eventSeriesKey, DTC_STATUSES, DEFAULT_DTC_STATUSES, dtcStatusOf, asanaSubcategory, categoryOfSubcategory,
   duplicateKey, plannerCategories, effectiveCategory, categoryAfterPartnerChange, partnerOfCategory, isPartnerCategory, isDtcOwned, partnerSubcategoryName, placementRow, plannerStatusForDtc, canonicalSubcategory, PARTNER_ROWS, POTENTIAL_ROW,
-  potentialIndex, availablePotential, matchesPotentialPick, matchesCategoryTicks, rowEventsFor, hiddenByTicks,
+  potentialIndex, availablePotential, matchesPotentialPick, matchesCategoryTicks, rowEventsFor, hiddenByTicks, eventHeadcount,
   type PlannerCategory, type PlannerPartnerCategory,
   type PlannerEvent, type PlannerZoom, type PlannerAttendee, type ImportField,
 } from "@/lib/event-planner";
@@ -80,11 +80,11 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({ queryKey: plannerQueryKey, queryFn: () => fetchPlannerFn() });
   const attendees = data?.attendees ?? [];
-  // Network count = the larger of the typed count and logged attendees.
+  // Network count uses the shared historical typed-number cap and named-attendance rule.
   const events = useMemo(() => {
     const n = new Map<string, number>();
     (data?.attendees ?? []).forEach((a) => a.status !== "Invited" && n.set(a.eventUrid, (n.get(a.eventUrid) || 0) + 1));
-    return (data?.events ?? []).map((e) => ({ ...e, networkCount: Math.max(e.networkCount || 0, n.get(e.urid) || 0) }));
+    return (data?.events ?? []).map((e) => ({ ...e, networkCount: eventHeadcount(e, n.get(e.urid) || 0) }));
   }, [data]);
   const refresh = () => qc.invalidateQueries({ queryKey: plannerQueryKey });
   const cats = useMemo(() => plannerCategories(data?.partnerCategories ?? []), [data]);

@@ -876,8 +876,10 @@ export function hiddenByTicks(rowEvents: Pick<PlannerEvent, "subcategory">[], su
 
 /** Typed attendee numbers are trusted only for events up to this date (history carried over from Asana); later events count only people listed by name. */
 export const TYPED_ATTENDEE_CUTOFF = "2026-12-10";
-/** Attendees for an event: the people listed, or the larger typed number for events on or before the cutoff. */
+/** Temporary ceiling for historical typed headcounts; real listed attendance is never capped. */
+export const TYPED_ATTENDEE_CAP = 200;
+/** Attendees: listed people, or the larger capped typed number for events on or before the cutoff. */
 export function eventHeadcount(e: Pick<PlannerEvent, "start" | "networkCount">, listed: number): number {
   const historical = !!e.start && e.start <= TYPED_ATTENDEE_CUTOFF;
-  return historical ? Math.max(e.networkCount || 0, listed) : listed;
+  return historical ? Math.max(Math.min(e.networkCount || 0, TYPED_ATTENDEE_CAP), listed) : listed;
 }
