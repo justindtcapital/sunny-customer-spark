@@ -49,14 +49,18 @@ export const fetchEventOutreachFn = createServerFn({ method: "GET" })
   .handler(async () => {
     const { campaignTypeOf } = await import("@/lib/campaign-results");
     const { canonicalOwnerName } = await import("@/lib/user-ownership");
-    const [all, members] = await Promise.all([listCampaigns(), listMembers()]);
+    const { latestResults } = await import("@/lib/campaign-results");
+    const [all, members, results] = await Promise.all([listCampaigns(), listMembers(), listResults().catch(() => [])]);
+    // People whose latest mark is Confirmed ("attending" is the older word for it).
+    const confirmed = new Map<string, number>();
+    for (const r of latestResults(results).values()) if (r.result === "confirmed" || r.result === "attending") confirmed.set(r.campaignId, (confirmed.get(r.campaignId) ?? 0) + 1);
     const count = new Map<string, number>();
     for (const m of members) count.set(m.campaignId, (count.get(m.campaignId) ?? 0) + 1);
     const campaigns = all.flatMap((c) => {
       const type = campaignTypeOf(c.purpose);
       // Event campaigns by type, plus any other campaign that tags an event (counted as demand).
       if (type !== "Event" && type !== "EventFollowUp" && !c.events.some((n) => n.trim())) return [];
-      return [{ id: c.id, name: c.name, kind: type === "EventFollowUp" ? ("Follow-up" as const) : ("Demand" as const), events: c.events, owner: canonicalOwnerName(c.owner || c.createdBy) || "", created: c.created, status: c.status as string, members: count.get(c.id) ?? 0 }];
+      return [{ id: c.id, name: c.name, kind: type === "EventFollowUp" ? ("Follow-up" as const) : ("Demand" as const), events: c.events, owner: canonicalOwnerName(c.owner || c.createdBy) || "", created: c.created, status: c.status as string, members: count.get(c.id) ?? 0, confirmed: confirmed.get(c.id) ?? 0 }];
     });
     const ids = new Set(campaigns.map((c) => c.id));
     return { campaigns, sends: members.filter((m) => m.sentDate && ids.has(m.campaignId)).map((m) => ({ campaignId: m.campaignId, date: m.sentDate })) };

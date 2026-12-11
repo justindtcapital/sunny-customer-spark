@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activePortcos, attendeeIndex, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
+import { activePortcos, attendeeIndex, eventViewOf, portcosWithoutEvents, eventsStatusChart, partnersChart, portcosChart, networkChart, eventFunnel, funnelSummary, funnelChart, networkMix, outreachChart, outreachSummary, campaignCoverage, splitBars, portcosByPriority, eventWindows, outreachWeeks, NETWORK_SERIES, PROSPECT_SERIES, NEW_SERIES, eventBreakdowns, eventCity, eventKeyMetrics, eventsInRollingScope, eventsInScope, monthlyByBroadRolling, monthlyByType, rollingMonths } from "./events-dashboard";
 import { eventHeadcount, type PlannerEvent } from "./event-planner";
 
 const ev = (urid: string, start: string, subcategory: string, extra: Partial<PlannerEvent> = {}) =>
@@ -121,7 +121,9 @@ describe("tile views", () => {
   const w = eventWindows(list, today);
 
   it("opens the Events tile when the link names no known view", () => {
-    expect(eventViewOf("network")).toBe("network");
+    expect(eventViewOf("funnel")).toBe("funnel");
+    expect(eventViewOf("network")).toBe("people"); // old links to the merged tiles still open
+    expect(eventViewOf("attendees")).toBe("people");
     expect(eventViewOf("planning")).toBe("events");
     expect(eventViewOf(undefined)).toBe("events");
   });
@@ -154,14 +156,6 @@ describe("tile views", () => {
     expect(month(c.rows, "2027-02")?.["total"]).toBe(0);
   });
 
-  it("shows attendees for the last twelve months only, in person against virtual", () => {
-    const c = attendeesChart(list, today, (e) => e.networkCount);
-    expect(c.rows).toHaveLength(12);
-    expect(c.rows[0]?.key).toBe("2026-01");
-    expect(c.rows[11]?.key).toBe("2026-12");
-    expect(month(c.rows, "2026-10")).toMatchObject({ "In person": 20, Virtual: 5 });
-  });
-
   const people = [
     { eventUrid: "done", email: "a@x.com", name: "Ann", kind: "Network", status: "Attended" },
     { eventUrid: "quiet", email: "A@x.com", name: "Ann", kind: "Network", status: "Attended" },
@@ -176,6 +170,33 @@ describe("tile views", () => {
     const mix = networkMix(w.past, people);
     expect(mix).toMatchObject({ total: 3, network: 1, prospects: 1, fresh: 1 });
     expect(mix.newPerEvent).toEqual([{ label: "done", value: 2 }]);
+  });
+
+  it("keeps typed numbers out of the people chart", () => {
+    const c = networkChart(list, today, people);
+    expect(c.rows).toHaveLength(12);
+    expect(c.rows[0]?.key).toBe("2026-01");
+    expect(month(c.rows, "2026-10")?.["total"]).toBe(4); // named people only, whatever number is typed on the events
+  });
+
+  it("builds the funnel from recorded steps only", () => {
+    const camps = [{ id: "f1", name: "Invite", kind: "Demand" as const, events: ["soon"], owner: "", created: "2026-11-01", status: "sent", members: 10, confirmed: 4 }];
+    const sent = [{ campaignId: "f1", date: "2026-11-02" }, { campaignId: "f1", date: "2026-11-03" }, { campaignId: "f1", date: "2026-11-03" }];
+    const rows = eventFunnel(list.filter((e) => ["done", "quiet", "soon"].includes(e.urid)), people, camps, sent);
+    const row = (id: string) => rows.find((r) => r.event.urid === id);
+    // "done" has someone marked Invited: 4 listed, 3 came, 3 attended.
+    expect(row("done")).toMatchObject({ invited: 4, outreach: 0, accepted: 3, attended: 3 });
+    // "quiet" only has an attendee upload: nothing is known about invites or accepts.
+    expect(row("quiet")).toMatchObject({ invited: 0, accepted: 0, attended: 1 });
+    // "soon" has an outreach campaign: its members, messages and confirmed people.
+    expect(row("soon")).toMatchObject({ invited: 10, outreach: 3, accepted: 4, attended: 0 });
+    const sum = funnelSummary(rows);
+    expect(sum.steps.map((s) => s.value)).toEqual([14, 3, 7, 4]);
+    expect(sum.acceptance).toEqual({ events: 2, rate: 0.5 }); // 7 of 14
+    expect(sum.showUp).toEqual({ events: 1, rate: 1 }); // only "done" recorded both accepts and attendance
+    const c = funnelChart(rows, today);
+    expect(c.sideBySide).toBe(true);
+    expect(month(c.rows, "2026-10")).toMatchObject({ Invited: 4, Accepted: 3, Attended: 4 });
   });
 
   const campaigns = [

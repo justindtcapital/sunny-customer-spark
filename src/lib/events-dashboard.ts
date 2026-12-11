@@ -244,7 +244,9 @@ export function attendeeIndex(attendees: PlannerAttendee[]) {
   }
   /** People listed; historical events (see TYPED_ATTENDEE_CUTOFF) may use a larger typed number. */
   const headcount = (e: Pick<PlannerEvent, "urid" | "networkCount" | "start">) => _eventHeadcount(e, came.get(e.urid)?.size ?? 0);
-  return { all, came, attended, headcount };
+  /** Only people listed by name on the event (never a typed number). */
+  const listed = (e: Pick<PlannerEvent, "urid">) => came.get(e.urid)?.size ?? 0;
+  return { all, came, attended, headcount, listed };
 }
 
 /** A planned event is still ahead and Confirmed or Considering; Potential events are ideas and never count as planned. */
@@ -326,10 +328,11 @@ export function eventKeyMetrics(events: PlannerEvent[], attendees: PlannerAttend
 }
 
 // ── Tile views: one tile per topic; each redraws the chart and opens its own detail cards ──
-export const EVENT_VIEWS = ["events", "partners", "portcos", "attendees", "network", "outreach"] as const;
+export const EVENT_VIEWS = ["events", "partners", "portcos", "people", "funnel", "outreach"] as const;
 export type EventView = (typeof EVENT_VIEWS)[number];
-/** The view named in the link, or the first tile when the link names none (or an unknown one). */
-export const eventViewOf = (raw: unknown): EventView => EVENT_VIEWS.find((v) => v === raw) ?? "events";
+/** The view named in the link, or the first tile when the link names none (or an unknown one); the retired Attendees and Network tiles open People. */
+export const eventViewOf = (raw: unknown): EventView =>
+  EVENT_VIEWS.find((v) => v === raw) ?? (raw === "attendees" || raw === "network" ? "people" : "events");
 
 export const hasPartner = (e: Pick<PlannerEvent, "partners">) => !!e.partners?.[0]?.trim();
 /** Every partner tagged on an event. */
@@ -340,7 +343,7 @@ export const isVirtualEvent = (e: Pick<PlannerEvent, "location" | "format">) =>
 /** One stacked series of the chart; color is a planner color name. */
 export interface ChartSeries { key: string; color: string; faded?: boolean }
 /** A tile's chart: one row per period (month or week), its series, and the period an ISO date falls in (null outside the chart). */
-export interface ViewChart { rows: MonthRow[]; series: ChartSeries[]; todayLabel?: string; bucketOf: (isoDate: string) => string | null }
+export interface ViewChart { rows: MonthRow[]; series: ChartSeries[]; todayLabel?: string; bucketOf: (isoDate: string) => string | null; /** Steps of a funnel sit side by side instead of stacking. */ sideBySide?: boolean }
 
 interface Bucket { key: string; label: string; year?: number }
 const monthOf = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date || "") ? date.slice(0, 7) : null);
@@ -417,14 +420,6 @@ export function portcosChart(events: PlannerEvent[], today: string, activeNames:
   return c.finish();
 }
 
-/** Attendees tile: recorded attendees on completed events over the last twelve months, in-person events vs virtual ones. */
-export function attendeesChart(events: PlannerEvent[], today: string, headcount: (e: PlannerEvent) => number): ViewChart {
-  const series: ChartSeries[] = [{ key: "In person", color: "purple" }, { key: "Virtual", color: "sky" }];
-  const c = blankChart(monthsAround(today, 11, 0), series, today);
-  for (const e of trailingCompleted(events, today)) c.bump(e.start, isVirtualEvent(e) ? "Virtual" : "In person", headcount(e));
-  return c.finish();
-}
-
 export const NETWORK_SERIES = "Already in the network";
 export const PROSPECT_SERIES = "New prospects";
 export const NEW_SERIES = "New to the network";
@@ -434,7 +429,7 @@ const networkGroup = (a: Pick<PlannerAttendee, "kind">) => {
   return k === "network" ? NETWORK_SERIES : k === "prospect" ? PROSPECT_SERIES : NEW_SERIES;
 };
 
-/** Network tile: people who came to completed events over the last twelve months, by how they sit in the CRM. */
+/** People tile: named people who came to completed events over the last twelve months, by how they sit in the CRM (typed numbers never count). */
 export function networkChart(events: PlannerEvent[], today: string, attendees: PlannerAttendee[]): ViewChart {
   const series: ChartSeries[] = [{ key: NETWORK_SERIES, color: "emerald" }, { key: PROSPECT_SERIES, color: "amber" }, { key: NEW_SERIES, color: "sky" }];
   const c = blankChart(monthsAround(today, 11, 0), series, today);
@@ -472,7 +467,7 @@ export function networkMix(events: PlannerEvent[], attendees: PlannerAttendee[])
 }
 
 /** An event campaign as the dashboard counts it: demand (outreach before an event) or follow-up after one. */
-export interface OutreachCampaign { id: string; name: string; kind: "Demand" | "Follow-up"; events: string[]; owner: string; created: string; status: string; members: number }
+export interface OutreachCampaign { id: string; name: string; kind: "Demand" | "Follow-up"; events: string[]; owner: string; created: string; status: string; members: number; /** People whose latest result is Confirmed. */ confirmed?: number }
 export interface OutreachSend { campaignId: string; date: string }
 
 const DAY = 86_400_000;
@@ -517,14 +512,86 @@ export function outreachSummary(campaigns: OutreachCampaign[], sends: OutreachSe
   };
 }
 
+/** The campaigns that belong to an event: they tag it, or their name contains the event's full name. */
+export function campaignsForEvent(event: Pick<PlannerEvent, "name">, campaigns: OutreachCampaign[]): OutreachCampaign[] {
+  const name = event.name.trim().toLowerCase();
+  if (!name) return [];
+  return campaigns.filter((c) => c.events.some((n) => n.trim().toLowerCase() === name) || (name.length >= 6 && c.name.toLowerCase().includes(name)));
+}
+
+export const FUNNEL_STEPS = ["Invited", "Outreach sent", "Accepted", "Attended"] as const;
+export type FunnelStep = (typeof FUNNEL_STEPS)[number];
+/** One event's funnel. A step is 0 when nothing was recorded for it — an attendee upload alone says nothing about who was invited. */
+export interface EventFunnelRow { event: PlannerEvent; invited: number; outreach: number; accepted: number; attended: number; /** Typed headcount on an event with nobody listed (history only). */ typed: number }
+const FUNNEL_FIELD: Record<FunnelStep, "invited" | "outreach" | "accepted" | "attended"> = { Invited: "invited", "Outreach sent": "outreach", Accepted: "accepted", Attended: "attended" };
+export const funnelValue = (row: EventFunnelRow, step: FunnelStep) => row[FUNNEL_FIELD[step]];
+
+/**
+ * Funnel per event, from real records only:
+ * invited = people on its outreach campaigns or its attendee list, counted only when an invite was recorded (a campaign, or someone marked Invited);
+ * outreach = messages sent by its outreach campaigns; accepted = people Registered or Attended (or marked Confirmed on a campaign), counted only when
+ * invites or registrations were recorded; attended = people marked Attended.
+ */
+export function eventFunnel(events: PlannerEvent[], attendees: PlannerAttendee[], campaigns: OutreachCampaign[], sends: OutreachSend[]): EventFunnelRow[] {
+  const { all, came, attended } = attendeeIndex(attendees);
+  const hasStatus = (status: string) => new Set(attendees.filter((a) => a.status === status).map((a) => a.eventUrid));
+  const invitedRows = hasStatus("Invited"), registeredRows = hasStatus("Registered");
+  const demand = campaigns.filter((c) => c.kind === "Demand");
+  const sentBy = new Map<string, number>();
+  for (const s of sends) sentBy.set(s.campaignId, (sentBy.get(s.campaignId) ?? 0) + 1);
+  return events.map((event) => {
+    const mine = campaignsForEvent(event, demand);
+    const sum = (of: (c: OutreachCampaign) => number) => mine.reduce((n, c) => n + of(c), 0);
+    const listedAll = all.get(event.urid)?.size ?? 0, listedCame = came.get(event.urid)?.size ?? 0;
+    const confirmed = sum((c) => c.confirmed ?? 0);
+    const inviteTracked = mine.length > 0 || invitedRows.has(event.urid);
+    const acceptTracked = inviteTracked || registeredRows.has(event.urid) || confirmed > 0;
+    return {
+      event,
+      invited: inviteTracked ? Math.max(listedAll, sum((c) => c.members)) : 0,
+      outreach: sum((c) => sentBy.get(c.id) ?? 0),
+      accepted: acceptTracked ? Math.max(listedCame, confirmed) : 0,
+      attended: attended.get(event.urid)?.size ?? 0,
+      typed: listedCame ? 0 : _eventHeadcount(event, 0),
+    };
+  });
+}
+
+/** Totals per step, and each conversion measured only over the events that recorded both of its steps. */
+export function funnelSummary(rows: EventFunnelRow[]) {
+  const total = (step: FunnelStep, list = rows) => list.reduce((n, r) => n + funnelValue(r, step), 0);
+  const tracked = (step: FunnelStep) => rows.filter((r) => funnelValue(r, step) > 0).length;
+  const rate = (from: FunnelStep, to: FunnelStep) => {
+    const both = rows.filter((r) => funnelValue(r, from) > 0 && funnelValue(r, to) > 0);
+    const base = total(from, both);
+    return { events: both.length, rate: base ? total(to, both) / base : null };
+  };
+  return {
+    events: rows.length,
+    steps: FUNNEL_STEPS.map((step) => ({ step, value: total(step), events: tracked(step) })),
+    reached: rate("Invited", "Outreach sent"), acceptance: rate("Invited", "Accepted"), showUp: rate("Accepted", "Attended"),
+    typedOnly: rows.filter((r) => r.typed > 0).length,
+  };
+}
+
+/** Funnel tile: the four recorded steps per month, side by side, for completed and planned events in the rolling window. */
+export function funnelChart(rows: EventFunnelRow[], today: string): ViewChart {
+  const colors: Record<FunnelStep, string> = { Invited: "slate", "Outreach sent": "blue", Accepted: "amber", Attended: "emerald" };
+  const c = blankChart(rollingMonths(today), FUNNEL_STEPS.map((key) => ({ key, color: colors[key] })), today);
+  for (const r of rows) for (const step of FUNNEL_STEPS) c.bump(r.event.start, step, funnelValue(r, step));
+  return { ...c.finish(), sideBySide: true };
+}
+
+/** Completed and planned events in the rolling window: the events the funnel is measured over. */
+export function funnelEvents(events: PlannerEvent[], today: string): PlannerEvent[] {
+  const keys = new Set(rollingMonths(today).map((m) => m.key));
+  return firm(events, today).filter((e) => keys.has(eventMonthKey(e) ?? ""));
+}
+
 /** Events with a campaign of the given kind: the campaign tags the event, or its name contains the event's full name. */
 export function campaignCoverage(events: PlannerEvent[], campaigns: OutreachCampaign[], kind: OutreachCampaign["kind"]) {
   const mine = campaigns.filter((c) => c.kind === kind);
-  const rows = events.map((event) => {
-    const name = event.name.trim().toLowerCase();
-    const hit = name ? mine.find((c) => c.events.some((n) => n.trim().toLowerCase() === name) || (name.length >= 6 && c.name.toLowerCase().includes(name))) : undefined;
-    return { event, campaign: hit?.name ?? "" };
-  });
+  const rows = events.map((event) => ({ event, campaign: campaignsForEvent(event, mine)[0]?.name ?? "" }));
   const covered = rows.filter((r) => r.campaign).length;
   return { covered, total: rows.length, rate: rows.length ? covered / rows.length : null, rows };
 }

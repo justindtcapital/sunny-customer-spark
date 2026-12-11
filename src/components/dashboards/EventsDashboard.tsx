@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   activePortcos, eventKeyMetrics, attendeeIndex, countBy, eventCity, eventType, eventWindows, hasPartner, partnersOf, portcosWithoutEvents, sumBy,
   isVirtualEvent, networkMix, outreachSummary, campaignCoverage, splitBars, portcosByPriority, portcoPriority, trailingCompleted,
-  eventsStatusChart, partnersChart, portcosChart, attendeesChart, networkChart, outreachChart,
+  eventsStatusChart, partnersChart, portcosChart, networkChart, outreachChart, eventFunnel, funnelSummary, funnelChart, funnelEvents,
   type EventView, type ViewChart, type ChartSeries, type SplitBar, type OutreachCampaign,
 } from "@/lib/events-dashboard";
 import type { PlannerEvent } from "@/lib/event-planner";
@@ -247,7 +247,7 @@ function ViewBars({ chart, series, month, onMonth }: { chart: ViewChart; series:
         )}
         <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", fontSize: 12 }} />
         {series.map((t) => (
-          <Bar key={t.key} dataKey={t.key} stackId="m" isAnimationActive={false} fill={seriesColor(t.color)} stroke={t.faded ? seriesColor(t.color) : undefined}
+          <Bar key={t.key} dataKey={t.key} {...(chart.sideBySide ? {} : { stackId: "m" })} isAnimationActive={false} fill={seriesColor(t.color)} stroke={t.faded ? seriesColor(t.color) : undefined}
             strokeDasharray={t.faded ? "3 2" : undefined} strokeWidth={t.faded ? 1 : 0} className="cursor-pointer">
             {chart.rows.map((r) => {
               const base = t.faded ? 0.35 : 1;
@@ -280,20 +280,50 @@ function ViewLegend({ chart, off, onToggle }: { chart: ViewChart; off: string[];
   );
 }
 
+interface FunnelStage { label: string; value: number | null; note: string; color: string }
+
+/** The funnel as shrinking bars: each step's number, and how it converts from the step before where both were recorded. */
+function FunnelCard({ title, stages, footer }: { title: string; stages: FunnelStage[]; footer: string }) {
+  const max = Math.max(1, ...stages.map((s) => s.value ?? 0));
+  return (
+    <Card className="border-border">
+      <CardContent className="p-4">
+        <h3 className="mb-3 font-display text-sm font-semibold text-foreground">{title}</h3>
+        <ol className="space-y-2.5">
+          {stages.map((s) => (
+            <li key={s.label} className="grid grid-cols-[minmax(0,11rem)_1fr_3rem] items-center gap-2 text-xs">
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-foreground">{s.label}</span>
+                <span className="block truncate text-[11px] text-muted-foreground" title={s.note}>{s.note}</span>
+              </span>
+              <span className={`h-5 overflow-hidden rounded-sm ${s.value == null ? "border border-dashed border-border" : "bg-muted"}`}>
+                {s.value != null && <span className="block h-full rounded-sm" style={{ width: `${(s.value / max) * 100}%`, background: seriesColor(s.color) }} />}
+              </span>
+              <span className="text-right font-display text-sm font-semibold tabular-nums text-foreground">{s.value == null ? "—" : s.value.toLocaleString()}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-3 text-[11px] text-muted-foreground">{footer}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 type DetailCard =
+  | { kind: "funnel"; id: string; title: string; stages: FunnelStage[]; footer: string }
   | { kind: "bars"; id: string; title: string; bars: BarRow[]; colorFor?: (l: string) => string }
   | { kind: "split"; id: string; title: string; bars: SplitBar[]; colorFor?: (l: string) => string }
   | { kind: "list"; id: string; title: string; rows: ListRow[]; empty: string; headline?: { value: string; label: string } };
 
 const VIEW_LABELS: Record<EventView, string> = {
-  events: "Events", partners: "Partners", portcos: "PortCo coverage", attendees: "Attendees", network: "Network", outreach: "Outreach & follow-up",
+  events: "Events", partners: "Partners", portcos: "PortCo coverage", people: "People", funnel: "Event funnel", outreach: "Outreach & follow-up",
 };
 const CHART_TITLES: Record<EventView, string> = {
   events: "Events by month, by status",
   partners: "Partner events by month, by partner",
   portcos: "PortCos on events each month, by domain",
-  attendees: "Attendees by month, last 12 months",
-  network: "People at events by month, last 12 months",
+  people: "People at events by month, last 12 months",
+  funnel: "Event funnel by month: invited, outreach, accepted, attended",
   outreach: "Campaign messages sent by week, 60 days back and ahead",
 };
 const NO_CAMPAIGNS: OutreachCampaign[] = [];
@@ -322,16 +352,17 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
   const trailing = useMemo(() => trailingCompleted(events, today), [events, today]);
   const metrics = useMemo(() => eventKeyMetrics(events, attendees, today, official), [events, attendees, official, today]);
   const outreachBars = useMemo(() => outreachChart(campaigns, sends, today), [campaigns, sends, today]);
+  const funnelRows = useMemo(() => eventFunnel(funnelEvents(events, today), attendees, campaigns, sends), [events, today, attendees, campaigns, sends]);
   const chart = useMemo((): ViewChart => {
     switch (view) {
       case "events": return eventsStatusChart(events, today);
       case "partners": return partnersChart(events, today);
       case "portcos": return portcosChart(events, today, official, data?.portcoDomains ?? {});
-      case "attendees": return attendeesChart(events, today, index.headcount);
-      case "network": return networkChart(events, today, attendees);
+      case "people": return networkChart(events, today, attendees);
+      case "funnel": return funnelChart(funnelRows, today);
       case "outreach": return outreachBars;
     }
-  }, [view, events, today, official, data?.portcoDomains, index, attendees, outreachBars]);
+  }, [view, events, today, official, data?.portcoDomains, attendees, outreachBars, funnelRows]);
   const rows = chart.rows;
   const off = hidden[view] ?? [];
   const shown = chart.series.filter((s) => !off.includes(s.key));
@@ -354,8 +385,8 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
   const bySoonest = (a: PlannerEvent, b: PlannerEvent) => a.start.localeCompare(b.start);
   const mixAll = useMemo(() => networkMix(trailing, attendees), [trailing, attendees]);
   const outreachAll = useMemo(() => outreachSummary(campaigns, sends, (d) => outreachBars.bucketOf(d) != null), [campaigns, sends, outreachBars]);
-  const trailingSeats = trailing.reduce((n, e) => n + index.headcount(e), 0);
-  const trailingCounted = trailing.filter((e) => index.headcount(e) > 0).length;
+  const funnelAll = useMemo(() => funnelSummary(funnelRows), [funnelRows]);
+  const stepOf = (sum: typeof funnelAll, step: string) => sum.steps.find((x) => x.step === step) ?? { value: 0, events: 0 };
   const officialSet = new Set(official.map((p) => p.toLowerCase()));
   const activeOn = (e: PlannerEvent) => (e.portcos ?? []).filter((p) => officialSet.has(p.trim().toLowerCase()));
 
@@ -392,18 +423,38 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
         { kind: "split", id: "portco-per-event", title: "PortCos per event", bars: [...named(past).map(one("completed")), ...named(planned).map(one("planned"))].sort((a, b) => b.completed + b.planned - (a.completed + a.planned) || a.label.localeCompare(b.label)) },
       ];
     },
-    attendees: () => [
-      { kind: "bars", id: "attendees", title: "Attendees per event", bars: sumBy(trail, (e) => e.name, index.headcount) },
-      { kind: "bars", id: "attendee-format", title: "In person and virtual", bars: sumBy(trail, (e) => (isVirtualEvent(e) ? "Virtual" : "In person"), index.headcount) },
-      { kind: "bars", id: "attendee-city", title: "Attendees per city", bars: sumBy(trail, (e) => eventCity(e.location), index.headcount) },
-      { kind: "bars", id: "attendee-category", title: "Attendees per category", bars: sumBy(trail, (e) => broadCategory(e), index.headcount), colorFor: broadColor },
-      { kind: "bars", id: "attendee-partner", title: "Attendees per partner", bars: sumBy(trail.filter(hasPartner), (e) => e.partners[0] ?? "", index.headcount) },
-    ],
-    network: () => {
+    people: () => {
       const mix = networkMix(trail, attendees);
+      const listed = trail.filter((e) => index.listed(e) > 0);
       return [
+        { kind: "bars", id: "attendees", title: "Attendees per event", bars: sumBy(listed, (e) => e.name, index.listed) },
         { kind: "bars", id: "net-new", title: "New names per event", bars: mix.newPerEvent },
         { kind: "bars", id: "net-known", title: "Network attendees per event", bars: mix.networkPerEvent },
+        { kind: "bars", id: "attendee-format", title: "In person and virtual", bars: sumBy(listed, (e) => (isVirtualEvent(e) ? "Virtual" : "In person"), index.listed) },
+        { kind: "bars", id: "attendee-city", title: "Attendees per city", bars: sumBy(listed, (e) => eventCity(e.location), index.listed) },
+        { kind: "bars", id: "attendee-partner", title: "Attendees per partner", bars: sumBy(listed.filter(hasPartner), (e) => e.partners[0] ?? "", index.listed) },
+      ];
+    },
+    funnel: () => {
+      const mine = selected ? funnelRows.filter((r) => chart.bucketOf(r.event.start) === selected) : funnelRows;
+      const sum = funnelSummary(mine);
+      const conv = (c: { events: number; rate: number | null }, of: string) => (c.rate == null ? `No event has both steps yet` : `${pct(c.rate)} of ${of} · ${c.events} event${c.events === 1 ? "" : "s"}`);
+      const recorded = mine.filter((r) => r.invited + r.outreach + r.accepted + r.attended > 0).sort((a, b) => b.event.start.localeCompare(a.event.start));
+      const parts = (r: (typeof mine)[number]) => [r.invited && `${r.invited} invited`, r.outreach && `${r.outreach} sent`, r.accepted && `${r.accepted} accepted`, r.attended && `${r.attended} attended`].filter(Boolean).join(" · ");
+      return [
+        { kind: "funnel", id: "funnel", title: "Funnel", footer: `${sum.events} completed or planned events. Each percentage uses only events that recorded both steps.`, stages: [
+          { label: "Target capacity", value: null, note: "Not tracked yet", color: "slate" },
+          { label: "Invited", value: stepOf(sum, "Invited").value, note: `${stepOf(sum, "Invited").events} events with an invite list`, color: "slate" },
+          { label: "Outreach sent", value: stepOf(sum, "Outreach sent").value, note: conv(sum.reached, "invited"), color: "blue" },
+          { label: "Accepted", value: stepOf(sum, "Accepted").value, note: conv(sum.acceptance, "invited"), color: "amber" },
+          { label: "Attended", value: stepOf(sum, "Attended").value, note: conv(sum.showUp, "accepted"), color: "emerald" },
+        ] },
+        { kind: "bars", id: "funnel-tracking", title: "Events with each step recorded", bars: [
+          ...sum.steps.map((x) => ({ label: x.step === "Invited" ? "Invite list" : x.step === "Accepted" ? "Accepts" : x.step === "Attended" ? "Attendance" : x.step, value: x.events })),
+          { label: "Typed number only", value: sum.typedOnly },
+        ] },
+        { kind: "list", id: "funnel-events", title: "Funnel per event", rows: recorded.map((r) => ({ id: r.event.urid, primary: r.event.name, secondary: parts(r), right: shortDate(r.event.start) })), empty: "No invites, accepts or attendance recorded in this period." },
+        { kind: "bars", id: "funnel-typed", title: "Typed headcounts with no attendee list", bars: mine.filter((r) => r.typed > 0).map((r) => ({ label: r.event.name, value: r.typed })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) },
       ];
     },
     outreach: () => {
@@ -423,7 +474,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
     },
   };
   const cards = details[view]();
-  const open = cards.find((c): c is Exclude<DetailCard, { kind: "list" }> => c.kind !== "list" && c.id === expanded);
+  const open = cards.find((c): c is Extract<DetailCard, { kind: "bars" | "split" }> => (c.kind === "bars" || c.kind === "split") && c.id === expanded);
 
   const wait = (value: string | number) => (isLoading ? "…" : value);
   const waitOutreach = (value: string | number) => (outreachQ.isError ? "—" : outreachQ.isLoading ? "…" : value);
@@ -434,10 +485,10 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       hint: `${windows.past.filter(hasPartner).length} completed · ${windows.planned.filter(hasPartner).length} planned` },
     { view: "portcos", stats: [{ value: wait(pct(metrics.coverage.rate)), label: "of active PortCos" }],
       hint: `${metrics.coverage.covered} of ${metrics.coverage.total} · completed or planned` },
-    { view: "attendees", stats: [{ value: wait(trailingSeats.toLocaleString()), label: "attendees" }],
-      hint: trailingCounted ? `Last 12 months · ${Math.round(trailingSeats / trailingCounted)} per event` : "No attendee counts in the last 12 months" },
-    { view: "network", stats: [{ value: wait(mixAll.total.toLocaleString()), label: "people" }, { value: wait(pct(mixAll.rate)), label: "in network" }],
+    { view: "people", stats: [{ value: wait(mixAll.total.toLocaleString()), label: "people" }, { value: wait(pct(mixAll.rate)), label: "in network" }],
       hint: `${mixAll.prospects.toLocaleString()} prospects · ${mixAll.fresh.toLocaleString()} new · 12 months` },
+    { view: "funnel", stats: [{ value: waitOutreach(stepOf(funnelAll, "Invited").value.toLocaleString()), label: "invited" }, { value: wait(stepOf(funnelAll, "Attended").value.toLocaleString()), label: "attended" }],
+      hint: `${pct(funnelAll.acceptance.rate)} accepted · ${pct(funnelAll.showUp.rate)} showed up` },
     { view: "outreach", stats: [{ value: waitOutreach(outreachAll.demand.length + outreachAll.followUp.length), label: "campaigns" }, { value: waitOutreach(outreachAll.sent.toLocaleString()), label: "sent" }],
       hint: outreachQ.isError ? "Campaigns are unavailable right now" : `${outreachAll.demand.length} demand · ${outreachAll.followUp.length} follow-up · ±60 days` },
   ];
@@ -452,7 +503,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-semibold text-foreground">{CHART_TITLES[view]}</h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {isLoading ? "Loading…" : `${chartTotal.toLocaleString()} · ${scopeLabel} · click a ${period} to focus`}
+                  {isLoading ? "Loading…" : `${view === "funnel" ? "" : `${chartTotal.toLocaleString()} · `}${scopeLabel} · click a ${period} to focus`}
                 </p>
               </div>
               {month != null && <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => setMonth(null)}>Whole period</Button>}
@@ -483,7 +534,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
           <p className="text-xs text-muted-foreground">{month == null ? "Whole period" : scopeLabel}</p>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {cards.map((c) => c.kind === "list"
+          {cards.map((c) => c.kind === "funnel" ? <FunnelCard key={c.id} title={c.title} stages={c.stages} footer={c.footer} /> : c.kind === "list"
             ? <ListCard key={c.id} title={c.title} rows={c.rows} empty={c.empty} {...(c.headline ? { headline: c.headline } : {})} />
             : (
               <BreakdownCard key={c.id} title={c.title} count={c.bars.length} split={c.kind === "split"} onExpand={() => setExpanded(c.id)}>
