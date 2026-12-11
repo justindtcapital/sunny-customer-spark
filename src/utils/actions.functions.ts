@@ -314,7 +314,7 @@ Interpret the user's request about an action. Output ONLY JSON:
     ])];
     const names = [...canonicalNames, ...portcos];
     // Recorded evidence (workstream, reviewed note, mailbox) beats V.I.C.'s reading of the request.
-    const suggested = r.data.track === "BD" || r.data.track === "GTM" ? [r.data.track] : [];
+    const suggested: ("BD" | "GTM")[] = r.data.track === "BD" || r.data.track === "GTM" ? [r.data.track] : [];
     const tracks: ("BD" | "GTM")[] = hydrated.tracks.length ? hydrated.tracks : suggested;
     return { ok: true as const, tracks, mode: r.data.mode === "log" ? "log" as const : "email" as const, people, portcos, subject: canonicalActionNames(String(r.data.subject || ""), names), body: stripActionPortcoBullets(canonicalActionNames(String(r.data.body || ""), names), data.portcoOptions), reply: String(r.data.reply || "") };
   });

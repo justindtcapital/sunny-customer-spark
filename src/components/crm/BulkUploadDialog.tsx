@@ -93,12 +93,12 @@ type FieldKey = keyof Omit<ParsedRow, "headline" | "employmentHistory">;
 type MapKey = FieldKey | "firstName" | "lastName";
 type Mapping = Record<MapKey, number>;
 
-// The importable fields, in display order. Name + email are required.
+// The importable fields, in display order. Name is required; email or company identifies the person.
 const FIELDS: { key: MapKey; label: string; required?: boolean }[] = [
   { key: "name", label: "Name", required: true },
   { key: "firstName", label: "First name" },
   { key: "lastName", label: "Last name" },
-  { key: "email", label: "Email", required: true },
+  { key: "email", label: "Email" },
   { key: "title", label: "Title" },
   { key: "company", label: "Company" },
   { key: "phone", label: "Phone" },
@@ -339,7 +339,9 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
   }, [open]);
 
   const headers = grid?.[0] ?? [];
-  const missingRequired = (mapping.name === NO_COLUMN && mapping.firstName === NO_COLUMN) || (!prospecting && mapping.email === NO_COLUMN);
+  const missingRequired = mapping.name === NO_COLUMN && mapping.firstName === NO_COLUMN;
+  // No email, company or LinkedIn column: one shared company makes the whole file importable.
+  const needsSharedCompany = !!grid && !missingRequired && mapping.email === NO_COLUMN && mapping.company === NO_COLUMN && mapping.linkedin === NO_COLUMN && !(shared.company || "").trim();
 
   const handleFile = async (file: File) => {
     setFileName(file.name);
@@ -404,14 +406,14 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
   });
 
   // Follow-up flags are per person, keyed by the row's primary email.
-  const followUpKey = (email: string) =>
-    email.split(";")[0]?.trim().toLowerCase() || "";
+  const followUpKey = (r: { email: string; name: string; company: string }) =>
+    r.email.split(";")[0]?.trim().toLowerCase() || `${r.name}|${r.company}`.trim().toLowerCase();
 
   // Event upload ⇒ default everyone to follow-up so post-event outreach isn't missed.
   // Clearing the event doesn't wipe manual flags; picking an event re-flags the batch.
   useEffect(() => {
     if (!eventName.trim() || rows.length === 0) return;
-    setFollowUpEmails(new Set(rows.map((r) => followUpKey(r.email))));
+    setFollowUpEmails(new Set(rows.map((r) => followUpKey(r))));
   }, [eventName, rows]);
 
   const reset = () => {
@@ -432,11 +434,11 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
     setBusy(false);
   };
 
-  const isFlaggedForFollowUp = (email: string) => followUpEmails.has(followUpKey(email));
-  const toggleFollowUp = (email: string) =>
+  const isFlaggedForFollowUp = (r: ParsedRow) => followUpEmails.has(followUpKey(r));
+  const toggleFollowUp = (r: ParsedRow) =>
     setFollowUpEmails((prev) => {
       const next = new Set(prev);
-      const k = followUpKey(email);
+      const k = followUpKey(r);
       if (next.has(k)) next.delete(k);
       else next.add(k);
       return next;
@@ -455,7 +457,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
         const enriched = enrichOnImport ? await enrichRow(original) : { row: original };
         setRun(r => r && { ...r, processed: prepared.length + 1 });
         const r = enriched.row;
-        prepared.push({ name:r.name,email:r.email,role:r.title,company:r.company,phone:r.phone,location:r.location,prime:r.prime,sector:r.sector,linkedin:r.linkedin,headline:r.headline,employmentHistory:r.employmentHistory,source:"CSV Import",followUp:Boolean(eventName.trim()) || isFlaggedForFollowUp(r.email) });
+        prepared.push({ name:r.name,email:r.email,role:r.title,company:r.company,phone:r.phone,location:r.location,prime:r.prime,sector:r.sector,linkedin:r.linkedin,headline:r.headline,employmentHistory:r.employmentHistory,source:"CSV Import",followUp:Boolean(eventName.trim()) || isFlaggedForFollowUp(original) });
       }
       setRun(r => r && { ...r, step: "apply", total: 0 });
       const result = chosenDest === "prospecting"
@@ -497,7 +499,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
           <DialogTitle>{destLabel ? `Import to ${destLabel}` : "Import contacts"}</DialogTitle>
           <DialogDescription className="text-xs">
             Upload a CSV, choose whether new people go to Network or Prospecting, and review column mapping before confirming.{" "}
-            {prospecting ? "Name plus an email, LinkedIn URL or company is required. New people enter as Prospecting." : "Name plus an email or company is required — enrichment can fill in the rest."} Optionally tag everyone by event, portfolio company, and/or source.
+            No emails? A name plus company is enough — enrichment looks up the rest.{prospecting ? " New people enter as Prospecting." : ""} Optionally tag everyone by event, portfolio company, and/or source.
           </DialogDescription>
         </DialogHeader>
 
@@ -604,8 +606,15 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
                 )}
                 {missingRequired && (
                   <p className="text-[11px] text-destructive mt-1.5">
-                    {prospecting ? "Map a Name (or First/Last name) column to enable import." : "Map both Name and Email to enable import."}
+                    Map a Name (or First/Last name) column to enable import.
                   </p>
+                )}
+                {needsSharedCompany && (
+                  <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 space-y-1.5">
+                    <p className="text-[11px] font-medium text-foreground">No email or company column in this file. Enter the company these people work for:</p>
+                    <Input maxLength={200} placeholder="Company for everyone in this file" className="h-8 text-xs" aria-label="Company for everyone" onBlur={(e) => setShared((v) => ({ ...v, company: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") setShared((v) => ({ ...v, company: (e.target as HTMLInputElement).value })); }} />
+                    <p className="text-[11px] text-muted-foreground">Different companies? Fill each one in under "Needs attention" below.</p>
+                  </div>
                 )}
               </div>
 
@@ -745,7 +754,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
                                   onCheckedChange={(v) =>
                                     setFollowUpEmails(
                                       v === true
-                                        ? new Set(rows.map((r) => followUpKey(r.email)))
+                                        ? new Set(rows.map((r) => followUpKey(r)))
                                         : new Set()
                                     )
                                   }
@@ -765,8 +774,8 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
                             <tr key={i} className="border-t border-border">
                               <td className="px-2 py-1">
                                 <Checkbox
-                                  checked={isFlaggedForFollowUp(r.email)}
-                                  onCheckedChange={() => toggleFollowUp(r.email)}
+                                  checked={isFlaggedForFollowUp(r)}
+                                  onCheckedChange={() => toggleFollowUp(r)}
                                   aria-label={`Flag ${r.name} for follow-up`}
                                 />
                               </td>
@@ -785,7 +794,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
               ) : (
                 <p className="text-[11px] text-muted-foreground">
                   {missingRequired
-                    ? (prospecting ? "Map a Name column above to continue." : "Map Name and Email above to continue.")
+                    ? "Map a Name column above to continue."
                     : skipped > 0
                       ? `All ${skipped} row${skipped !== 1 ? "s" : ""} are already in your contacts.`
                       : "No importable rows — check your column mapping."}
@@ -888,6 +897,7 @@ function PreflightReview({ items, tab, setTab, setFix, dataRows }: {
             {i.status === "attention" ? <>
               <Input className="h-7 w-32 text-[11px]" defaultValue={i.row.name} placeholder="Name" aria-label="Name" onBlur={e => setFix(i.index, { name: e.target.value })} />
               <Input className="h-7 w-48 text-[11px]" defaultValue={i.row.email} placeholder="Email" aria-label="Email" onBlur={e => setFix(i.index, { email: e.target.value })} />
+              <Input className="h-7 w-36 text-[11px]" defaultValue={i.row.company} placeholder="Company" aria-label="Company" onBlur={e => setFix(i.index, { company: e.target.value })} />
               <span className={TONE.attention}>{i.reason}</span>
               <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-[11px] ml-auto" onClick={() => setFix(i.index, { skip: true })}>Skip</Button>
             </> : <>

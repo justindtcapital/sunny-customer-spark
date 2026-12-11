@@ -24,6 +24,12 @@ export function emailProblem(email: string): string {
   return "";
 }
 
+/** Without an email a person needs a company (or LinkedIn URL) so they can be identified and enriched. */
+export const NEEDS_COMPANY = "Add a company (or email) — a name alone can't be matched";
+export function hasImportIdentity(row: { email?: string; company?: string; linkedin?: string }): boolean {
+  return !!(row.email || "").trim() || !!(row.company || "").trim() || !!(row.linkedin || "").trim();
+}
+
 export function classifyImportRows<T extends { name: string; email: string; phone: string; linkedin?: string; company?: string }>(
   rows: T[], existingEmails: Iterable<string>, fixes: Record<number, PreflightFix> = {},
   opts: { emailOptional?: boolean } = {},
@@ -40,7 +46,7 @@ export function classifyImportRows<T extends { name: string; email: string; phon
     // A typed-but-broken email is still flagged.
     const noEmailOk = !row.email.trim() && (!!row.linkedin?.trim() || !!row.company?.trim());
     const problem = noEmailOk ? "" : emailProblem(row.email);
-    if (problem) return { index, row, status: "attention", reason: !row.email.trim() ? "Needs an email, LinkedIn URL or company" : problem };
+    if (problem) return { index, row, status: "attention", reason: !row.email.trim() ? NEEDS_COMPANY : problem };
     if (noEmailOk) return { index, row, status: "ready", reason: "" };
     const key = firstEmail(row.email).toLowerCase();
     if (seen.has(key)) return { index, row, status: "skipped", reason: "Same email appears earlier in this file" };

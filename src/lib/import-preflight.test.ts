@@ -61,3 +61,14 @@ describe("company fix", () => {
     expect(item.status).toBe("ready");
   });
 });
+
+describe("no email needs a company", () => {
+  it("asks for a company when a row has only a name, and a typed company makes it ready", async () => {
+    const { classifyImportRows, NEEDS_COMPANY, hasImportIdentity } = await import("./import-preflight");
+    const rows = [{ name: "Ada Lovelace", email: "", phone: "" }];
+    expect(classifyImportRows(rows, [])[0]).toMatchObject({ status: "attention", reason: NEEDS_COMPANY });
+    expect(classifyImportRows(rows, [], { 0: { company: "Acme" } })[0]?.status).toBe("ready");
+    expect(hasImportIdentity({ email: "", company: " " })).toBe(false);
+    expect(hasImportIdentity({ email: "", company: "Acme" })).toBe(true);
+  });
+});

@@ -127,7 +127,9 @@ export function TargetPasteDialog({ open, onOpenChange, existingKeys = [], onImp
       if (enrich) parts.push(`${enriched} enriched`);
       if (res.duplicates) parts.push(`${res.duplicates} duplicate${res.duplicates !== 1 ? "s" : ""} skipped`);
       if (res.review) parts.push(`${res.review} need review in Admin`);
-      if (res.review) toast.warning(parts.join(" · ")); else toast.success(parts.join(" · "));
+      const noCompany = built.length - res.added - res.duplicates - res.review;
+      if (noCompany > 0) parts.push(`${noCompany} not added — add a company or email`);
+      if (res.review || noCompany > 0) toast.warning(parts.join(" · ")); else toast.success(parts.join(" · "));
       if (res.added > 0) await onImported?.();
       reset();
       onOpenChange(false);

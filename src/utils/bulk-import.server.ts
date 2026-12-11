@@ -1,3 +1,4 @@
+import { hasImportIdentity, NEEDS_COMPANY } from "@/lib/import-preflight";
 import { canonicalValue, type BulkOutcome } from "@/lib/bulk-operation";
 import { emailIdentities, peopleCandidates, suppliedFieldsMatch, type PersonIdentity } from "@/lib/import-dedupe";
 import { contactImportRejectReason } from "@/lib/contact-noise";
@@ -68,6 +69,7 @@ export async function importContactRows(input: ContactImportInput, journal: Jour
     if (previous) { outcomes.push(previous); return; }
     const reject = contactImportRejectReason(r);
     if (reject) { outcomes.push({ key, label: r.name || r.email, status: "blocked", reason: reject }); return; }
+    if (!hasImportIdentity(r)) { outcomes.push({ key, label: r.name, status: "blocked", reason: NEEDS_COMPANY }); return; }
     const candidate = classify(r as unknown as Record<string, unknown> & PersonIdentity, saved, "Network", Boolean(input.event || input.portcos?.length || input.sourceNote));
     if (candidate.status !== "new") { outcomes.push({ key, label: r.name, status: candidate.status, reason: candidate.reason }); return; }
     accepted.push({ row:r, key, urid:crypto.randomUUID() });
@@ -94,7 +96,7 @@ export async function importContactRows(input: ContactImportInput, journal: Jour
   await journal.checkpoint(outcomes);
   journal.step("saving event, PortCo and source associations");
   const today = new Date().toISOString().slice(0,10);
-  if (input.event) await ensureEventAttendanceBatch(accepted.map(a => ({ email:a.row.email, urid:a.urid, eventName:input.event || "", type:"attended", ensureCatalog:true })));
+  if (input.event) await ensureEventAttendanceBatch(accepted.map(a => ({ email:a.row.email, urid:a.urid, eventName:input.event || "", type:"attended", allowUridOnly:true, ensureCatalog:true })));
   if (input.portcos?.length) await appendPortcoIntroRows(accepted.flatMap(a => (input.portcos || []).map(portcoName => ({ email:a.row.email,urid:a.urid,portcoName,date:today,source:formatEngagementSources(input.portcoSources?.length ? input.portcoSources : ["direct introduction"]) }))));
   if (input.sourceNote) await appendInteractionRows(accepted.map(a => ({ email:a.row.email,urid:a.urid,date:today,summary:`Source: ${input.sourceNote}`,type:"note",requiresFollowUp:!!a.row.followUp,sourceRef:`import:${journal.id}:${a.key}:source` })));
   for (const o of outcomes) if (accepted.some(a=>a.key===o.key)) { o.status="changed";o.reason = "Contact and requested associations saved."; }
@@ -110,6 +112,7 @@ export async function importTargetRows(rawInput: TargetImportInput, journal: Jou
     const name = `${r.firstName} ${r.lastName}`.trim(), key = String(i);
     const previous = journal.prior.find(o => o.key === key);
     if (previous) { outcomes.push(previous); return; }
+    if (!hasImportIdentity(r)) { outcomes.push({ key, label: name, status: "blocked", reason: NEEDS_COMPANY }); return; }
     const fields = { name, company:r.company,email:r.email,linkedin:r.linkedin,role:r.role,phone:r.phone,location:r.location,sector:r.sector,stage:r.stage,source:r.source,researchPurpose:r.researchPurpose,reasonSurfaced:r.reasonSurfaced,prime:input.prime,campaign:input.campaign,event:input.event,portcoTags:input.portcoTags,followUp:input.followUp };
     const prime = canonicalOwnerName(r.prime || input.prime || "");
     const followUp = r.followUp ?? input.followUp;
