@@ -578,7 +578,6 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
     },
     outreach: () => {
       const shownWeeks = (list: PlannerEvent[]) => list.filter((e) => outreachBars.bucketOf(e.start) != null);
-      const mine = outreachSummary(campaigns, sends, (d) => (selected ? outreachBars.bucketOf(d) === selected : outreachBars.bucketOf(d) != null));
       const done = shownWeeks(past).sort(byNewest), next = shownWeeks(planned).sort(bySoonest);
       const doneOut = campaignCoverage(done, campaigns, "Demand", sends), doneFollow = campaignCoverage(done, campaigns, "Follow-up", sends);
       const nextOut = campaignCoverage(next, campaigns, "Demand", sends);
@@ -587,7 +586,6 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
         value: pct(c.rate), label: `${c.covered} of ${c.total} with ${what}`, detail: `${c.sent.toLocaleString()} sent · ${c.people.toLocaleString()} people on campaigns`,
       });
       return [
-        { kind: "bars", id: "sent-campaign", title: "Top campaigns by messages sent", bars: mine.sentPerCampaign },
         { kind: "campaigns", id: "completed-campaigns", title: "Completed events: outreach and follow-up", wide: false, headlines: [head(doneOut, "outreach"), head(doneFollow, "follow-up")],
           rows: doneOut.rows.map((r, i) => ({ id: r.event.urid, name: r.event.name, meta: meta(r.event), lines: [...r.campaigns, ...(doneFollow.rows[i]?.campaigns ?? [])], expect: ["Demand", "Follow-up"] })),
           empty: "No completed events in this period." },
@@ -657,7 +655,7 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
           <h2 className="font-display text-base font-semibold text-foreground">{VIEW_LABELS[view]}</h2>
           <p className="text-xs text-muted-foreground">{month == null ? "Whole period" : scopeLabel}</p>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${view === "outreach" ? "" : "xl:grid-cols-3"}`}>
           {cards.map((c) => c.kind === "flow" ? <EventFlowCard key={c.id} title={c.title} rows={c.rows} empty={c.empty} />
             : c.kind === "campaigns" ? <CampaignEventsCard key={c.id} title={c.title} headlines={c.headlines} rows={c.rows} empty={c.empty} wide={c.wide} />
             : c.kind === "funnel" ? <FunnelCard key={c.id} title={c.title} stages={c.stages} footer={c.footer} /> : c.kind === "list"
