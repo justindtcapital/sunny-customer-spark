@@ -111,9 +111,9 @@ describe("event key metrics", () => {
 describe("tile views", () => {
   const today = "2026-12-10";
   const list = [
-    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", partners: ["Vation"], portcos: ["VAST Data"], networkCount: 20, location: "Austin, TX" }),
+    ev("done", "2026-10-05", "Other", { dtcStatus: "Completed", partners: ["Vation"], portcos: ["VAST Data"], networkCount: 20, targetAttendees: 12, location: "Austin, TX" }),
     ev("quiet", "2026-10-20", "Other", { dtcStatus: "Completed", portcos: ["VAST Data", "Gone Co"], location: "Zoom", networkCount: 5 }),
-    ev("soon", "2027-01-12", "Other", { dtcStatus: "Considering", partners: ["Vation", "GBI"], portcos: ["Tetrate"], location: "Austin" }),
+    ev("soon", "2027-01-12", "Other", { dtcStatus: "Considering", partners: ["Vation", "GBI"], portcos: ["Tetrate"], targetAttendees: 20, location: "Austin" }),
     ev("next", "2027-02-01", "Other", { dtcStatus: "Potential", partners: ["GBI"], portcos: ["MavenAGI"] }),
     ev("no", "2027-02-02", "Other", { dtcStatus: "Declined", partners: ["GBI"] }),
   ];
@@ -185,18 +185,20 @@ describe("tile views", () => {
     const rows = eventFunnel(list.filter((e) => ["done", "quiet", "soon"].includes(e.urid)), people, camps, sent);
     const row = (id: string) => rows.find((r) => r.event.urid === id);
     // "done" has someone marked Invited: 4 listed, 3 came, 3 attended.
-    expect(row("done")).toMatchObject({ invited: 4, outreach: 0, accepted: 3, attended: 3 });
+    expect(row("done")).toMatchObject({ target: 12, invited: 4, outreach: 0, accepted: 3, attended: 3 });
     // "quiet" only has an attendee upload: nothing is known about invites or accepts.
     expect(row("quiet")).toMatchObject({ invited: 0, accepted: 0, attended: 1 });
     // "soon" has an outreach campaign: its members, messages and confirmed people.
-    expect(row("soon")).toMatchObject({ invited: 10, outreach: 3, accepted: 4, attended: 0 });
+    expect(row("soon")).toMatchObject({ target: 20, invited: 10, outreach: 3, accepted: 4, attended: 0 });
     const sum = funnelSummary(rows);
-    expect(sum.steps.map((s) => s.value)).toEqual([14, 3, 7, 4]);
+    expect(sum.steps.map((s) => s.value)).toEqual([32, 14, 3, 7, 4]);
+    expect(sum.steps[0]).toEqual({ step: "Target capacity", value: 32, events: 2 });
     expect(sum.acceptance).toEqual({ events: 2, rate: 0.5 }); // 7 of 14
     expect(sum.showUp).toEqual({ events: 1, rate: 1 }); // only "done" recorded both accepts and attendance
     const c = funnelChart(rows, today);
     expect(c.sideBySide).toBe(true);
-    expect(month(c.rows, "2026-10")).toMatchObject({ Invited: 4, Accepted: 3, Attended: 4 });
+    expect(month(c.rows, "2026-10")).toMatchObject({ "Target capacity": 12, Invited: 4, Accepted: 3, Attended: 4 });
+    expect(month(c.rows, "2027-01")).toMatchObject({ "Target capacity": 20, Invited: 10 });
   });
 
   const campaigns = [

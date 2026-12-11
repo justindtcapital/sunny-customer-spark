@@ -48,7 +48,7 @@ export const EVENT_HEADERS = [
   "URID", "Name", "Start", "End", "Location", "Category", "Subcategory", "Status",
   "Sectors", "PortCos", "Partners", "Owner", "Format", "Website", "Luma URL",
   "Source", "Source Ref", "Asana GID", "Network Count", "Notes", "Actions Needed",
-  "Event Contact", "Created By", "Created", "Updated", "DTC Status", "Landscape URL",
+  "Event Contact", "Created By", "Created", "Updated", "DTC Status", "Landscape URL", "Target Attendees",
 ];
 export const ATTENDEE_HEADERS = ["Event URID", "Name", "Email", "Kind", "Status", "Date"];
 
@@ -140,6 +140,7 @@ function toRow(e: PlannerEvent, created: string, official: string[]): string[] {
     e.sectors.join("; "), canonicalEventPortcos(e.portcos, official).portcos.join("; "), e.partners.join("; "), e.owner, e.format,
     e.website, e.lumaUrl, e.source, e.sourceRef, e.asanaGid, String(e.networkCount || ""),
     e.notes, e.actionsNeeded, e.eventContact, e.createdBy, created, e.updated, e.dtcStatus || "", e.landscapeUrl || "",
+    String(e.targetAttendees || ""),
   ];
 }
 
@@ -155,7 +156,8 @@ function fromRow(r: string[], idx: Record<string, number>): PlannerEvent {
     owner: canonicalOwnerName(g("Owner")), format: g("Format"), website: g("Website"), lumaUrl: g("Luma URL"),
     landscapeUrl: g("Landscape URL"),
     source: g("Source"), sourceRef: g("Source Ref"), asanaGid: g("Asana GID"),
-    networkCount: Number(g("Network Count")) || 0, notes: g("Notes"), actionsNeeded: g("Actions Needed"),
+    networkCount: Number(g("Network Count")) || 0, targetAttendees: Math.max(0, Number(g("Target Attendees")) || 0),
+    notes: g("Notes"), actionsNeeded: g("Actions Needed"),
     eventContact: g("Event Contact"), createdBy: g("Created By"), updated: g("Updated"), dtcStatus: canonicalDtcStatus(g("DTC Status")) || g("DTC Status"),
   };
 }
@@ -197,7 +199,7 @@ export function blankEvent(): PlannerEvent {
   return {
     urid: crypto.randomUUID(), name: "", start: "", end: "", location: "", category: "Unassigned",
     subcategory: "Unassigned", status: "Potential", sectors: [], portcos: [], partners: [], owner: "",
-    format: "", website: "", lumaUrl: "", landscapeUrl: "", source: "Manual", sourceRef: "", asanaGid: "", networkCount: 0,
+    format: "", website: "", lumaUrl: "", landscapeUrl: "", source: "Manual", sourceRef: "", asanaGid: "", networkCount: 0, targetAttendees: 0,
     notes: "", actionsNeeded: "", eventContact: "", createdBy: "", updated: "", dtcStatus: "",
   };
 }
@@ -210,6 +212,7 @@ function clean(e: Partial<PlannerEvent>, by: string): PlannerEvent {
   b.category = categoryOfSubcategory(b.subcategory, b.category);
   b.sectors = [...new Set(b.sectors.map(normalizeSector).filter(Boolean))];
   b.owner = canonicalOwnerName(b.owner);
+  b.targetAttendees = Math.max(0, Math.round(Number(b.targetAttendees) || 0));
   b.createdBy = b.createdBy || by;
   b.updated = new Date().toISOString();
   return b;

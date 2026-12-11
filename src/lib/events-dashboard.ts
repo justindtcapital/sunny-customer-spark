@@ -519,11 +519,11 @@ export function campaignsForEvent(event: Pick<PlannerEvent, "name">, campaigns: 
   return campaigns.filter((c) => c.events.some((n) => n.trim().toLowerCase() === name) || (name.length >= 6 && c.name.toLowerCase().includes(name)));
 }
 
-export const FUNNEL_STEPS = ["Invited", "Outreach sent", "Accepted", "Attended"] as const;
+export const FUNNEL_STEPS = ["Target capacity", "Invited", "Outreach sent", "Accepted", "Attended"] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 /** One event's funnel. A step is 0 when nothing was recorded for it — an attendee upload alone says nothing about who was invited. */
-export interface EventFunnelRow { event: PlannerEvent; invited: number; outreach: number; accepted: number; attended: number; /** Typed headcount on an event with nobody listed (history only). */ typed: number }
-const FUNNEL_FIELD: Record<FunnelStep, "invited" | "outreach" | "accepted" | "attended"> = { Invited: "invited", "Outreach sent": "outreach", Accepted: "accepted", Attended: "attended" };
+export interface EventFunnelRow { event: PlannerEvent; target: number; invited: number; outreach: number; accepted: number; attended: number; /** Typed headcount on an event with nobody listed (history only). */ typed: number }
+const FUNNEL_FIELD: Record<FunnelStep, "target" | "invited" | "outreach" | "accepted" | "attended"> = { "Target capacity": "target", Invited: "invited", "Outreach sent": "outreach", Accepted: "accepted", Attended: "attended" };
 export const funnelValue = (row: EventFunnelRow, step: FunnelStep) => row[FUNNEL_FIELD[step]];
 
 /**
@@ -548,6 +548,7 @@ export function eventFunnel(events: PlannerEvent[], attendees: PlannerAttendee[]
     const acceptTracked = inviteTracked || registeredRows.has(event.urid) || confirmed > 0;
     return {
       event,
+      target: Math.max(0, event.targetAttendees || 0),
       invited: inviteTracked ? Math.max(listedAll, sum((c) => c.members)) : 0,
       outreach: sum((c) => sentBy.get(c.id) ?? 0),
       accepted: acceptTracked ? Math.max(listedCame, confirmed) : 0,
@@ -574,9 +575,9 @@ export function funnelSummary(rows: EventFunnelRow[]) {
   };
 }
 
-/** Funnel tile: the four recorded steps per month, side by side, for completed and planned events in the rolling window. */
+/** Funnel tile: target and the four recorded steps per month, side by side, for completed and planned events in the rolling window. */
 export function funnelChart(rows: EventFunnelRow[], today: string): ViewChart {
-  const colors: Record<FunnelStep, string> = { Invited: "slate", "Outreach sent": "blue", Accepted: "amber", Attended: "emerald" };
+  const colors: Record<FunnelStep, string> = { "Target capacity": "purple", Invited: "slate", "Outreach sent": "blue", Accepted: "amber", Attended: "emerald" };
   const c = blankChart(rollingMonths(today), FUNNEL_STEPS.map((key) => ({ key, color: colors[key] })), today);
   for (const r of rows) for (const step of FUNNEL_STEPS) c.bump(r.event.start, step, funnelValue(r, step));
   return { ...c.finish(), sideBySide: true };

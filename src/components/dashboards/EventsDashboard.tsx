@@ -323,7 +323,7 @@ const CHART_TITLES: Record<EventView, string> = {
   partners: "Partner events by month, by partner",
   portcos: "PortCos on events each month, by domain",
   people: "People at events by month, last 12 months",
-  funnel: "Event funnel by month: invited, outreach, accepted, attended",
+  funnel: "Event funnel by month: target, invited, outreach, accepted, attended",
   outreach: "Campaign messages sent by week, 60 days back and ahead",
 };
 const NO_CAMPAIGNS: OutreachCampaign[] = [];
@@ -439,11 +439,12 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       const mine = selected ? funnelRows.filter((r) => chart.bucketOf(r.event.start) === selected) : funnelRows;
       const sum = funnelSummary(mine);
       const conv = (c: { events: number; rate: number | null }, of: string) => (c.rate == null ? `No event has both steps yet` : `${pct(c.rate)} of ${of} · ${c.events} event${c.events === 1 ? "" : "s"}`);
-      const recorded = mine.filter((r) => r.invited + r.outreach + r.accepted + r.attended > 0).sort((a, b) => b.event.start.localeCompare(a.event.start));
-      const parts = (r: (typeof mine)[number]) => [r.invited && `${r.invited} invited`, r.outreach && `${r.outreach} sent`, r.accepted && `${r.accepted} accepted`, r.attended && `${r.attended} attended`].filter(Boolean).join(" · ");
+      const recorded = mine.filter((r) => r.target + r.invited + r.outreach + r.accepted + r.attended > 0).sort((a, b) => b.event.start.localeCompare(a.event.start));
+      const parts = (r: (typeof mine)[number]) => [r.target && `${r.target} target`, r.invited && `${r.invited} invited`, r.outreach && `${r.outreach} sent`, r.accepted && `${r.accepted} accepted`, r.attended && `${r.attended} attended`].filter(Boolean).join(" · ");
+      const target = stepOf(sum, "Target capacity");
       return [
         { kind: "funnel", id: "funnel", title: "Funnel", footer: `${sum.events} completed or planned events. Each percentage uses only events that recorded both steps.`, stages: [
-          { label: "Target capacity", value: null, note: "Not tracked yet", color: "slate" },
+          { label: "Target capacity", value: target.events ? target.value : null, note: target.events ? `${target.events} event${target.events === 1 ? "" : "s"} with a target` : "No targets entered yet", color: "purple" },
           { label: "Invited", value: stepOf(sum, "Invited").value, note: `${stepOf(sum, "Invited").events} events with an invite list`, color: "slate" },
           { label: "Outreach sent", value: stepOf(sum, "Outreach sent").value, note: conv(sum.reached, "invited"), color: "blue" },
           { label: "Accepted", value: stepOf(sum, "Accepted").value, note: conv(sum.acceptance, "invited"), color: "amber" },

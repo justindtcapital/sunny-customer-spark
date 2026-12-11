@@ -27,6 +27,8 @@ export interface PlannerEvent {
   sourceRef: string;
   asanaGid: string;
   networkCount: number;
+  /** Planned audience size; optional for older records that predate target tracking. */
+  targetAttendees?: number;
   notes: string;
   actionsNeeded: string;
   eventContact: string;
@@ -542,6 +544,7 @@ export function mergePlannerEvents(keeper: PlannerEvent, loser: PlannerEvent): P
   next.portcos = [...new Set([...next.portcos, ...loser.portcos])];
   next.partners = [...new Set([...next.partners, ...loser.partners])];
   next.networkCount = Math.max(next.networkCount || 0, loser.networkCount || 0);
+  next.targetAttendees = Math.max(next.targetAttendees || 0, loser.targetAttendees || 0);
   if (!next.end && loser.end) next.end = loser.end;
   if (loser.sourceRef && !next.sourceRef.includes(loser.sourceRef))
     next.sourceRef = next.sourceRef ? `${next.sourceRef} · ${loser.sourceRef}` : loser.sourceRef;
