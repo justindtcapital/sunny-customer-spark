@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireTeamAuth } from "./team-auth";
-import { eventRecordId, sanitizeTaggedPeople } from "@/lib/event-actions";
+import { eventActionTrailRef, eventActionTrailSummary, eventRecordId, sanitizeTaggedPeople } from "@/lib/event-actions";
 
 const personSchema = z.object({
   name: z.string().max(200),
@@ -131,12 +131,11 @@ export const logEventActionFn = createServerFn({ method: "POST" })
         step("logging contact interaction trail");
         const contacts = await sheets.buildContacts().catch(() => []);
         const byEmail = new Map(contacts.filter((c) => c.email).map((c) => [c.email.toLowerCase(), c]));
-        const sourceRef = `event-action:${actionId}`;
-        const summaryParts = [
-          `[Event: ${event.name}]`,
-          data.note || "",
-          data.followUp?.title ? `Next step: ${data.followUp.title}${data.followUp.due ? ` (due ${data.followUp.due})` : ""}` : "",
-        ].filter(Boolean);
+        const sourceRef = eventActionTrailRef(actionId);
+        const summary = eventActionTrailSummary({
+          eventName: event.name, note: data.note || "",
+          followUpTitle: data.followUp?.title || "", followUpDue: data.followUp?.due || "",
+        });
         const rows = taggedWithEmail
           .map((p) => byEmail.get(p.email.toLowerCase()))
           .filter((c): c is NonNullable<typeof c> => !!c)
@@ -145,7 +144,7 @@ export const logEventActionFn = createServerFn({ method: "POST" })
             urid: c.urid,
             email: c.email,
             date: today,
-            summary: summaryParts.join(" — ").slice(0, 1500),
+            summary,
             type: "event" as const,
             requiresFollowUp: false,
             resolved: false,
@@ -187,7 +186,7 @@ export const editEventActionFn = createServerFn({ method: "POST" })
           throw new Error("Someone else just changed this note. Reload to see the latest version, then edit again.");
         step("saving the event note");
         const saved = await planner.updatePlannerEvent(data.eventUrid, { [legacy]: data.note }, event.updated);
-        return { note: saved[legacy], event: saved };
+        return { note: saved[legacy], event: saved, profileWarning: "" };
       }
       if (!data.itemId.startsWith("evact:")) throw new Error("This entry comes from a follow-up and can't be edited here.");
       step("saving the note");
@@ -195,6 +194,18 @@ export const editEventActionFn = createServerFn({ method: "POST" })
         eventUrid: data.eventUrid, actionId: data.itemId, note: data.note, expectedNote: data.expectedNote,
         editedBy: canonicalOwnerName(context.teamEmail) || context.teamEmail,
       });
-      return { note: entry.note, event: null };
+      // The copy of this note on each tagged person's profile follows the edit.
+      let profileWarning = "";
+      if (entry.people.some((p) => p.email)) {
+        step("updating tagged people's profiles");
+        try {
+          const sheets = await import("./sheets.server");
+          await sheets.updateInteractionSummaryBySourceRef(eventActionTrailRef(entry.id), eventActionTrailSummary(entry));
+        } catch (e) {
+          console.error("[event-actions] profile copy update failed", e);
+          profileWarning = "The note is saved on the event, but the copy on the tagged people's profiles could not be updated. Your next edit to this note will update them.";
+        }
+      }
+      return { note: entry.note, event: null, profileWarning };
     });
   });

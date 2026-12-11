@@ -26,6 +26,20 @@ export interface EventActionEntry {
   editedAt?: string;
 }
 
+/** Source Ref stamped on the copy of an event note kept on each tagged person's profile. */
+export function eventActionTrailRef(actionId: string): string {
+  return `event-action:${actionId}`;
+}
+
+/** Wording of that profile copy; rebuilt on every edit so the profile always shows the event's current note. */
+export function eventActionTrailSummary(e: { eventName: string; note: string; followUpTitle?: string; followUpDue?: string }): string {
+  return [
+    `[Event: ${e.eventName}]`,
+    e.note.trim(),
+    e.followUpTitle ? `Next step: ${e.followUpTitle}${e.followUpDue ? ` (due ${e.followUpDue})` : ""}` : "",
+  ].filter(Boolean).join(" — ").slice(0, 1500);
+}
+
 /**
  * "Event Actions" rows → entries. The first row for an Action ID is the entry; later rows
  * with the same ID and an Edited At stamp are text edits, and the newest edit's text shows.

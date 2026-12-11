@@ -152,3 +152,13 @@ describe("collapseEventActionRows", () => {
     expect(out[0]?.editedAt).toBeUndefined();
   });
 });
+
+describe("eventActionTrailSummary", () => {
+  it("rebuilds the profile copy from the edited note and keeps the next step", async () => {
+    const { eventActionTrailSummary, eventActionTrailRef } = await import("./event-actions");
+    expect(eventActionTrailSummary({ eventName: "RSA", note: " Second wording ", followUpTitle: "Call back", followUpDue: "2026-12-05" }))
+      .toBe("[Event: RSA] — Second wording — Next step: Call back (due 2026-12-05)");
+    expect(eventActionTrailSummary({ eventName: "RSA", note: "Only a note" })).toBe("[Event: RSA] — Only a note");
+    expect(eventActionTrailRef("evact:1")).toBe("event-action:evact:1");
+  });
+});

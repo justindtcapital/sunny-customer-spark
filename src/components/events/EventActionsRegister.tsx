@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { useRouter } from "@tanstack/react-router";
 import { CalendarPlus, CheckCircle2, Pencil, Sparkles, Undo2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ export function EventActionsRegister({
 }) {
   const { email } = useAuth();
   const qc = useQueryClient();
+  const router = useRouter();
   const fetchActions = useServerFn(fetchEventActionsFn);
   const logAction = useServerFn(logEventActionFn);
   const toggleFollowUp = useServerFn(completeHomeNoteFollowUp);
@@ -81,7 +83,9 @@ export function EventActionsRegister({
       await qc.invalidateQueries({ queryKey: ["event-actions", event.urid] });
       void qc.invalidateQueries({ queryKey: ["my-actions"] });
       setEditId("");
-      toast.success("Note updated");
+      if (r.profileWarning) toast.warning(r.profileWarning);
+      else toast.success("Note updated");
+      void router.invalidate();
     } catch (err) {
       // Keep the box open with the typed text so nothing is lost.
       toast.error(`The note wasn't saved. ${(err as Error).message}`);

@@ -2107,6 +2107,27 @@ export async function appendInteractionRows(rows: InteractionRowInput[]): Promis
   await appendSheetRows(TAB_NAMES.interactions, rows.map(toValues));
 }
 
+/**
+ * Rewrite the note text of every Notes row carrying one Source Ref (e.g. the profile copies
+ * of an event note). Row numbers come from a fresh read; only the Note Content cell changes.
+ */
+export async function updateInteractionSummaryBySourceRef(sourceRef: string, summary: string): Promise<number> {
+  const ref = sourceRef.trim();
+  if (!ref) return 0;
+  const rows = await fetchSheetTab(TAB_NAMES.interactions, true);
+  const hdr = (rows[0] || []).map((h) => (h || "").trim().toLowerCase());
+  const refIdx = hdr.indexOf("source ref");
+  const noteIdx = hdr.indexOf("note content");
+  if (refIdx < 0 || noteIdx < 0) return 0;
+  const updates: { range: string; value: string }[] = [];
+  rows.forEach((r, n) => {
+    if (n === 0 || (r[refIdx] || "").trim() !== ref || (r[noteIdx] || "") === summary) return;
+    updates.push({ range: `${colLetters(noteIdx)}${n + 1}`, value: summary });
+  });
+  await updateSheetCells(TAB_NAMES.interactions, updates, true);
+  return updates.length;
+}
+
 const TARGET_COLS: Record<string, string> = {
   urid: "urid",
   "contact type": "contactType",
