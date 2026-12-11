@@ -21,6 +21,49 @@ export interface EventActionEntry {
   followUpDue: string;
   followUpOwner: string;
   createdAt: string;
+  /** Set when the text was edited after logging (newest edit). */
+  editedBy?: string;
+  editedAt?: string;
+}
+
+/**
+ * "Event Actions" rows → entries. The first row for an Action ID is the entry; later rows
+ * with the same ID and an Edited At stamp are text edits, and the newest edit's text shows.
+ * Rows repeated without an edit stamp (retried saves) are ignored.
+ */
+export function collapseEventActionRows(rows: string[][]): EventActionEntry[] {
+  const byId = new Map<string, EventActionEntry>();
+  for (const r of rows) {
+    const id = (r[0] || "").trim();
+    const eventUrid = (r[1] || "").trim();
+    if (!id || !eventUrid) continue;
+    const prev = byId.get(id);
+    if (!prev) {
+      const editedAt = (r[13] || "").trim();
+      byId.set(id, {
+        id,
+        eventUrid,
+        eventName: (r[2] || "").trim(),
+        date: (r[3] || "").trim(),
+        author: (r[4] || "").trim(),
+        note: r[5] || "",
+        people: parseTaggedPeopleJson(r[6]),
+        followUpId: (r[7] || "").trim(),
+        followUpTitle: (r[8] || "").trim(),
+        followUpDue: (r[9] || "").trim(),
+        followUpOwner: (r[10] || "").trim(),
+        createdAt: (r[11] || "").trim(),
+        ...(editedAt ? { editedBy: (r[12] || "").trim(), editedAt } : {}),
+      });
+      continue;
+    }
+    const editedAt = (r[13] || "").trim();
+    if (!editedAt || prev.eventUrid !== eventUrid || (prev.editedAt && editedAt < prev.editedAt)) continue;
+    prev.note = r[5] || "";
+    prev.editedBy = (r[12] || "").trim();
+    prev.editedAt = editedAt;
+  }
+  return [...byId.values()];
 }
 
 export interface EventActivityRow {
@@ -53,6 +96,8 @@ export interface EventTimelineItem {
   followUpOwner?: string;
   resolved?: boolean;
   resolvedAt?: string;
+  editedBy?: string;
+  editedAt?: string;
 }
 
 export function eventRecordId(urid: string): string {
@@ -143,6 +188,7 @@ export function buildEventRegisterTimeline(input: {
       author: entry.author,
       note: entry.note,
       people: entry.people,
+      ...(entry.editedAt ? { editedBy: entry.editedBy || "", editedAt: entry.editedAt } : {}),
       ...(entry.followUpId ? {
         followUpId: entry.followUpId,
         followUpTitle: fu?.title || entry.followUpTitle,

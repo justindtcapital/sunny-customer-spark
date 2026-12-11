@@ -33,7 +33,7 @@ import { suppliedFieldsMatch } from "@/lib/import-dedupe";
 import type { BulkOutcome } from "@/lib/bulk-operation";
 import { newLinksOnly, type HistoryLink } from "@/lib/event-history";
 import { planAttendeeWrites, resolveTrackerEvent, trackerPickerEvents } from "@/lib/event-people";
-import { parseTaggedPeopleJson, sanitizeTaggedPeople, type EventActionEntry } from "@/lib/event-actions";
+import { collapseEventActionRows, sanitizeTaggedPeople, type EventActionEntry } from "@/lib/event-actions";
 
 const DEFAULT_TRACKER_ID = "1awv_VNFHvndOfu4DnyrM4PnMPb65UOms-sJym7AlG0M";
 export const EVENTS_TAB = "Events DB";
@@ -42,6 +42,7 @@ export const EVENT_ACTIONS_TAB = "Event Actions";
 export const EVENT_ACTION_HEADERS = [
   "Action ID", "Event URID", "Event Name", "Date", "Author", "Note", "Tagged People",
   "FollowUp ID", "FollowUp Title", "FollowUp Due", "FollowUp Owner", "Created At",
+  "Edited By", "Edited At",
 ];
 
 export const EVENT_HEADERS = [
@@ -188,8 +189,8 @@ export async function canonicalTrackerEventName(name: string): Promise<string> {
   return hit.name;
 }
 
-export async function readAttendees(): Promise<PlannerAttendee[]> {
-  const rows = await readTab(ATTENDEES_TAB).catch(() => [] as string[][]);
+export async function readAttendees(fresh = false): Promise<PlannerAttendee[]> {
+  const rows = await readTab(ATTENDEES_TAB, fresh).catch(() => [] as string[][]);
   return rows.slice(1).filter((r) => r[0]).map((r) => ({
     eventUrid: r[0] || "", name: r[1] || "", email: r[2] || "", kind: r[3] || "", status: r[4] || "", date: r[5] || "",
   }));
@@ -597,29 +598,30 @@ export async function removeHistoryLink(targetUrid: string, kind: string, source
 // ── Event Actions Register ("Event Actions" tab; append-only per logged action) ──
 export async function readEventActions(fresh = false): Promise<EventActionEntry[]> {
   const rows = await readTab(EVENT_ACTIONS_TAB, fresh).catch(() => [] as string[][]);
-  const seen = new Set<string>();
-  const out: EventActionEntry[] = [];
-  for (const r of rows.slice(1)) {
-    const id = (r[0] || "").trim();
-    const eventUrid = (r[1] || "").trim();
-    if (!id || !eventUrid || seen.has(id)) continue;
-    seen.add(id);
-    out.push({
-      id,
-      eventUrid,
-      eventName: (r[2] || "").trim(),
-      date: (r[3] || "").trim(),
-      author: (r[4] || "").trim(),
-      note: r[5] || "",
-      people: parseTaggedPeopleJson(r[6]),
-      followUpId: (r[7] || "").trim(),
-      followUpTitle: (r[8] || "").trim(),
-      followUpDue: (r[9] || "").trim(),
-      followUpOwner: (r[10] || "").trim(),
-      createdAt: (r[11] || "").trim(),
-    });
-  }
-  return out;
+  return collapseEventActionRows(rows.slice(1));
+}
+
+/**
+ * Edit one register entry's text. Append-only: the edit is a newer row with the same
+ * Action ID (readers show the newest), so the original wording stays in the sheet.
+ * Refuses when the entry changed since the editor opened it.
+ */
+export async function editEventAction(input: {
+  eventUrid: string; actionId: string; note: string; expectedNote: string; editedBy: string;
+}): Promise<EventActionEntry> {
+  await ensureTab(EVENT_ACTIONS_TAB, EVENT_ACTION_HEADERS);
+  const current = (await readEventActions(true)).find((x) => x.id === input.actionId && x.eventUrid === input.eventUrid);
+  if (!current) throw new Error("This note could not be found on this event. Reload and try again.");
+  if (current.note.trim() !== input.expectedNote.trim())
+    throw new Error("Someone else just changed this note. Reload to see the latest version, then edit again.");
+  const note = input.note.trim();
+  if (note === current.note.trim()) return current;
+  const editedAt = new Date().toISOString();
+  await appendRows(EVENT_ACTIONS_TAB, [[
+    current.id, current.eventUrid, current.eventName, current.date, current.author, note,
+    "", "", "", "", "", current.createdAt, input.editedBy, editedAt,
+  ]]);
+  return { ...current, note, editedBy: input.editedBy, editedAt };
 }
 
 export async function appendEventAction(entry: EventActionEntry): Promise<EventActionEntry> {

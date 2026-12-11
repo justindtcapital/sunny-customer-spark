@@ -474,7 +474,7 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
       const eventUrid = eventName.trim() ? await plannerUridFor(eventName).catch(() => "") : "";
       if (eventName.trim() && !eventUrid) receipt.problems.push({ label: `Couldn't find ${eventName.trim()} in the Event Tracker`, reason: "attendees not added — use Match tagged attendees on Events" });
       if (eventUrid) {
-        const n = await addPlannerAttendeesFn({ data: { attendees: prepared.map(p => ({ eventUrid, name: p.name, email: p.email, kind: chosenDest === "prospecting" ? "Prospect" : "Network", status: "Attended", date: "" })) } })
+        const n = await addPlannerAttendeesFn({ data: { attendees: prepared.map(p => ({ eventUrid, name: p.name, email: p.email, kind: chosenDest === "prospecting" ? "Prospect" : "Network", status: "Attended", date: "" })), linkProfiles: false } })
           .then(r => r.added).catch(() => -1);
         if (n >= 0) receipt.done.push({ label: `${n} added to ${eventName.trim()} attendees` });
         else receipt.problems.push({ label: `Couldn't add people to ${eventName.trim()} attendees`, reason: "use Match tagged attendees on Events" });

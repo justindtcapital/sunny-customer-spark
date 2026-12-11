@@ -134,3 +134,21 @@ describe("formatEventContextText", () => {
     expect(text).toContain("Spoke on sponsorship");
   });
 });
+describe("collapseEventActionRows", () => {
+  const base = ["evact:1", "ev-1", "RSA", "2026-12-01", "Julia Beech", "First wording", "", "fu:1", "Call back", "2026-12-05", "Julia Beech", "2026-12-01T10:00:00.000Z"];
+  const edit = (note: string, by: string, at: string, event = "ev-1") => ["evact:1", event, "RSA", "2026-12-01", "Julia Beech", note, "", "", "", "", "", "2026-12-01T10:00:00.000Z", by, at];
+
+  it("shows the newest edit and keeps the entry's follow-up and author", async () => {
+    const { collapseEventActionRows } = await import("./event-actions");
+    const out = collapseEventActionRows([base, edit("Second", "Chris Falloon", "2026-12-02T09:00:00.000Z"), edit("Third", "Julia Beech", "2026-12-03T09:00:00.000Z")]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ note: "Third", editedBy: "Julia Beech", author: "Julia Beech", followUpId: "fu:1", followUpTitle: "Call back" });
+  });
+
+  it("ignores retried duplicates and edits aimed at another event", async () => {
+    const { collapseEventActionRows } = await import("./event-actions");
+    const out = collapseEventActionRows([base, [...base.slice(0, 5), "Retry copy", ...base.slice(6)], edit("Wrong event", "Chris Falloon", "2026-12-02T09:00:00.000Z", "ev-2")]);
+    expect(out[0]?.note).toBe("First wording");
+    expect(out[0]?.editedAt).toBeUndefined();
+  });
+});

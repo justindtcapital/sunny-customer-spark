@@ -158,3 +158,43 @@ export const logEventActionFn = createServerFn({ method: "POST" })
       return { entry: saved };
     });
   });
+const editInput = z.object({
+  eventUrid: z.string().trim().min(1).max(120),
+  /** A register entry ID, or "legacy:notes:<urid>" / "legacy:actions:<urid>" for the event's own note fields. */
+  itemId: z.string().trim().min(1).max(200),
+  note: z.string().trim().min(1, "A note can't be empty.").max(4000),
+  expectedNote: z.string().max(8000),
+});
+
+/** Edit the text of one note on one event. Follow-ups, tagged people and other events are untouched. */
+export const editEventActionFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator((d: z.input<typeof editInput>) => editInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const [planner, { canonicalOwnerName }, { withDeadline }] = await Promise.all([
+      import("./event-planner.server"),
+      import("@/lib/user-ownership"),
+      import("./request-deadline.server"),
+    ]);
+    return withDeadline("editEventAction", 40_000, async (step) => {
+      const legacy = data.itemId === `legacy:notes:${data.eventUrid}` ? "notes" as const
+        : data.itemId === `legacy:actions:${data.eventUrid}` ? "actionsNeeded" as const : null;
+      if (legacy) {
+        step("checking the event note");
+        const event = (await planner.readPlannerEvents(true)).find((e) => e.urid === data.eventUrid);
+        if (!event) throw new Error("This event could not be found. Reload and try again.");
+        if ((event[legacy] || "").trim() !== data.expectedNote.trim())
+          throw new Error("Someone else just changed this note. Reload to see the latest version, then edit again.");
+        step("saving the event note");
+        const saved = await planner.updatePlannerEvent(data.eventUrid, { [legacy]: data.note }, event.updated);
+        return { note: saved[legacy], event: saved };
+      }
+      if (!data.itemId.startsWith("evact:")) throw new Error("This entry comes from a follow-up and can't be edited here.");
+      step("saving the note");
+      const entry = await planner.editEventAction({
+        eventUrid: data.eventUrid, actionId: data.itemId, note: data.note, expectedNote: data.expectedNote,
+        editedBy: canonicalOwnerName(context.teamEmail) || context.teamEmail,
+      });
+      return { note: entry.note, event: null };
+    });
+  });

@@ -4730,6 +4730,8 @@ export interface EventAttendanceWriteResult {
  */
 export async function ensureEventAttendanceBatch(
   items: EventAttendanceInput[],
+  /** onPending receives the links that pass the duplicate checks; dryRun stops before any write. */
+  opts: { dryRun?: boolean; onPending?: (rows: Array<{ email: string; eventName: string; type: string }>) => void } = {},
 ): Promise<EventAttendanceWriteResult> {
   if (items.length === 0) {
     return { attendanceWritten: 0, catalogWritten: 0, skipped: 0 };
@@ -4832,6 +4834,9 @@ export async function ensureEventAttendanceBatch(
       urid: item.urid,
     });
   }
+
+  opts.onPending?.(attendancePending);
+  if (opts.dryRun) return { attendanceWritten: 0, catalogWritten: 0, skipped };
 
   if (catalogRows.length) {
     await ensureTab(TAB_NAMES.appEvents, APP_EVENT_HEADERS);

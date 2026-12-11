@@ -33,7 +33,7 @@ import { EventActionsRegister } from "./EventActionsRegister";
 import { ActionComposer, type ActionContext } from "@/components/actions/ActionComposer";
 import { fetchTargets } from "@/utils/sheets.functions";
 import { fetchCampaigns } from "@/utils/campaigns.functions";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { teamMemberFor, teamProfile } from "@/lib/user-ownership";
 import { eventMatchesFilters, mergeEventAutofill, type EventView } from "@/lib/event-views";
 import type { AsanaEvent, Contact, TargetLead } from "@/lib/types";
@@ -53,6 +53,7 @@ import {
 } from "@/utils/event-planner.functions";
 import { EventHistoryDialog, EventHistorySection } from "./EventHistory";
 import { AttendanceReconcileDialog } from "./AttendanceReconcileDialog";
+import { ProfileLinkCatchUpDialog } from "./ProfileLinkCatchUpDialog";
 import type { HistoryLink } from "@/lib/event-history";
 import { changedFields, draftProblem, inList } from "@/lib/event-draft";
 import { fetchEventLandscapesFn } from "@/utils/event-landscape.functions";
@@ -133,6 +134,7 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
   const [linkOpen, setLinkOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [attendOpen, setAttendOpen] = useState(false);
+  const [profileSyncOpen, setProfileSyncOpen] = useState(false);
   const [landscapeTarget, setLandscapeTarget] = useState<EventLandscapeWizardTarget | null>(null);
 
   const fetchLandscapes = useServerFn(fetchEventLandscapesFn);
@@ -282,6 +284,9 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
             </Button>
             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAttendOpen(true)}>
               Match tagged attendees
+            </Button>
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setProfileSyncOpen(true)}>
+              Update profiles from attendee lists
             </Button>
           </div>
         </div>
@@ -493,6 +498,7 @@ export function EventPlanner({ contacts, view = "planner", openEventName, render
         onSaved={refresh}
       />
       <AttendanceReconcileDialog open={attendOpen} onClose={() => setAttendOpen(false)} onSaved={refresh} />
+      <ProfileLinkCatchUpDialog open={profileSyncOpen} onClose={() => setProfileSyncOpen(false)} />
       <LinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} onExtracted={(e) => { setLinkOpen(false); setEditing(e); }} />
     </div>
   );
@@ -655,6 +661,7 @@ function EventDetail({
   const [q, setQ] = useState("");
   const [vicCtx, setVicCtx] = useState<ActionContext | null>(null);
   const qc = useQueryClient();
+  const router = useRouter();
   const e = event;
   const asanaOnly = !!e && e.urid.startsWith("asana:");
   // Prospects and campaigns load lazily (shared caches with the rest of the Events page).
@@ -705,9 +712,15 @@ function EventDetail({
   }
   async function addPerson(c: { name: string; email: string; kind: string }, status: string) {
     if (!e) return;
-    await addAtt({ data: { attendees: [{ eventUrid: e.urid, name: c.name, email: c.email, kind: c.kind, status, date: today() }] } });
+    const r = await addAtt({ data: { attendees: [{ eventUrid: e.urid, name: c.name, email: c.email, kind: c.kind, status, date: today() }] } });
     setQ("");
     toast.success(`${c.name} added as ${status.toLowerCase()}`);
+    if (r.profileWarning) toast.warning(r.profileWarning);
+    else if (r.unlinked.some((u) => u.reason === "ambiguous")) toast.info(`More than one saved person is named ${c.name}, so no profile was updated.`);
+    else if (r.unlinked.length) toast.info(`${c.name} isn't in Network or Prospecting, so there is no profile to update.`);
+    // Profiles and lists read the same event links, so refresh them too.
+    void qc.invalidateQueries({ queryKey: ["campaign-targets"] });
+    void router.invalidate();
     onSaved(e);
   }
 
@@ -761,6 +774,7 @@ function EventDetail({
               </div>
               {!asanaOnly && (
                 <EventActionsRegister
+                  onEventSaved={onSaved}
                   event={e}
                   attendees={attendees}
                   contacts={contacts}

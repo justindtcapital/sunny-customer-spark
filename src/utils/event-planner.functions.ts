@@ -101,13 +101,50 @@ export const extractEventFromUrlFn = createServerFn({ method: "POST" })
   });
 
 export const addPlannerAttendeesFn = createServerFn({ method: "POST" })
-  .inputValidator((d: { attendees: PlannerAttendee[] }) => {
+  .inputValidator((d: { attendees: PlannerAttendee[]; linkProfiles?: boolean }) => {
     if (!Array.isArray(d?.attendees)) throw new Error("No attendees");
     return d;
   })
   .handler(async ({ data }) => {
     const { addAttendees } = await import("./event-planner.server");
-    return { added: await addAttendees(data.attendees) };
+    const added = await addAttendees(data.attendees);
+    // Mirror the saved status onto each person's profile. Idempotent, so adding the same
+    // person again retries a link that failed without creating a second attendee row.
+    if (data.linkProfiles === false || !data.attendees.length) return { added, profilesLinked: 0, unlinked: [], profileWarning: "" };
+    try {
+      const { linkAttendeesToProfiles } = await import("./event-profile-links.server");
+      const r = await linkAttendeesToProfiles(data.attendees);
+      return { added, profilesLinked: r.linked, unlinked: r.unlinked.map((u) => ({ name: u.name, reason: u.reason })), profileWarning: "" };
+    } catch (e) {
+      console.error("[event-attendees] profile link failed", e);
+      return { added, profilesLinked: 0, unlinked: [], profileWarning: "Saved to the event, but their profile could not be updated. Add them again to retry." };
+    }
+  });
+
+/** Read-only: profile event links that the saved attendee lists imply and that are still missing. */
+export const previewProfileLinkCatchUpFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .handler(async () => {
+    const { withDeadline } = await import("./request-deadline.server");
+    return withDeadline("previewProfileLinkCatchUp", 55_000, async (step) => {
+      const { linkAttendeesToProfiles } = await import("./event-profile-links.server");
+      step("comparing attendee lists with profiles");
+      const r = await linkAttendeesToProfiles("all", { dryRun: true });
+      return { linked: r.linked, byEvent: r.byEvent, notFound: r.unlinked.filter((u) => u.reason === "not-found").length, ambiguous: r.unlinked.filter((u) => u.reason === "ambiguous").length };
+    });
+  });
+
+/** Writes the missing profile links from fresh data. Re-running adds nothing. */
+export const applyProfileLinkCatchUpFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .handler(async () => {
+    const { withDeadline } = await import("./request-deadline.server");
+    return withDeadline("applyProfileLinkCatchUp", 55_000, async (step) => {
+      const { linkAttendeesToProfiles } = await import("./event-profile-links.server");
+      step("saving profile event links");
+      const r = await linkAttendeesToProfiles("all");
+      return { linked: r.linked };
+    });
   });
 
 export const mergePlannerEventsFn = createServerFn({ method: "POST" })

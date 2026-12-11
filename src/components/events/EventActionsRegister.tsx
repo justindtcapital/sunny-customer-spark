@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarPlus, CheckCircle2, Sparkles, Undo2, UserPlus, X } from "lucide-react";
+import { CalendarPlus, CheckCircle2, Pencil, Sparkles, Undo2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,7 @@ import type { PlannerAttendee, PlannerEvent } from "@/lib/event-planner";
 import { reportingDay } from "@/lib/home-momentum";
 import type { Contact, TargetLead } from "@/lib/types";
 import { teamMemberFor } from "@/lib/user-ownership";
-import { fetchEventActionsFn, logEventActionFn } from "@/utils/event-actions.functions";
+import { editEventActionFn, fetchEventActionsFn, logEventActionFn } from "@/utils/event-actions.functions";
 import { completeHomeNoteFollowUp } from "@/utils/home.functions";
 
 interface Candidate extends EventActionPerson {
@@ -36,12 +36,15 @@ export function EventActionsRegister({
   contacts,
   prospects,
   onActionWithVic,
+  onEventSaved,
 }: {
   event: PlannerEvent;
   attendees: PlannerAttendee[];
   contacts: Contact[];
   prospects: TargetLead[];
   onActionWithVic: (ctx: ActionContext) => void;
+  /** Called with the saved event after one of its own (migrated) notes is edited. */
+  onEventSaved?: (e: PlannerEvent) => void;
 }) {
   const { email } = useAuth();
   const qc = useQueryClient();
@@ -62,6 +65,30 @@ export function EventActionsRegister({
   const [fuOwner, setFuOwner] = useState(defaultOwner);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState("");
+  const editAction = useServerFn(editEventActionFn);
+  const [editId, setEditId] = useState("");
+  const [editText, setEditText] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+
+  async function saveEdit(item: EventTimelineItem) {
+    const text = editText.trim();
+    if (!text) { toast.error("A note can't be empty."); return; }
+    if (text === item.note.trim()) { setEditId(""); return; }
+    setEditSaving(true);
+    try {
+      const r = await editAction({ data: { eventUrid: event.urid, itemId: item.id, note: text, expectedNote: item.note } });
+      if (r.event) onEventSaved?.(r.event);
+      await qc.invalidateQueries({ queryKey: ["event-actions", event.urid] });
+      void qc.invalidateQueries({ queryKey: ["my-actions"] });
+      setEditId("");
+      toast.success("Note updated");
+    } catch (err) {
+      // Keep the box open with the typed text so nothing is lost.
+      toast.error(`The note wasn't saved. ${(err as Error).message}`);
+    } finally {
+      setEditSaving(false);
+    }
+  }
 
   const actionsQ = useQuery({
     queryKey: ["event-actions", event.urid],
@@ -319,6 +346,10 @@ export function EventActionsRegister({
         {timeline.map((item) => {
           const authorName = item.author ? (teamMemberFor(item.author)?.displayName || item.author) : "";
           const legacy = item.kind === "legacy-note" || item.kind === "legacy-action";
+          // Entries logged here and the event's own notes can be edited; follow-up activity belongs to My Actions.
+          const editable = !!item.note && (legacy || item.kind === "register");
+          const editing = editId === item.id;
+          const editedByName = item.editedBy ? (teamMemberFor(item.editedBy)?.displayName || item.editedBy) : "";
           return (
             <div key={item.id} className="space-y-1 rounded-md border border-border bg-card px-2.5 py-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted-foreground">
@@ -327,6 +358,11 @@ export function EventActionsRegister({
                 </span>
                 <span className="flex items-center gap-1.5">
                   {item.date && <span className="tabular-nums">{item.date}</span>}
+                  {editable && !editing && (
+                    <Button size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]" aria-label="Edit note" disabled={editSaving} onClick={() => { setEditId(item.id); setEditText(item.note); }}>
+                      <Pencil className="mr-0.5 h-2.5 w-2.5" />Edit
+                    </Button>
+                  )}
                   {item.followUpId && (
                     <Badge variant={item.resolved ? "secondary" : "outline"} className="h-4 px-1 text-[9px]">
                       {item.resolved ? "Completed" : item.followUpDue ? `Due ${item.followUpDue}` : "Open follow-up"}
@@ -334,7 +370,20 @@ export function EventActionsRegister({
                   )}
                 </span>
               </div>
-              {item.note && <p className="whitespace-pre-wrap text-xs text-foreground">{item.note}</p>}
+              {editing ? (
+                <div className="space-y-1.5">
+                  <Textarea aria-label="Note text" autoFocus value={editText} maxLength={4000} rows={4} className="text-xs" disabled={editSaving} onChange={(ev) => setEditText(ev.target.value)} />
+                  <div className="flex justify-end gap-1.5">
+                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={editSaving} onClick={() => setEditId("")}>Cancel</Button>
+                    <Button size="sm" className="h-6 px-2 text-[11px]" disabled={editSaving || !editText.trim()} onClick={() => void saveEdit(item)}>{editSaving ? "Saving…" : "Save"}</Button>
+                  </div>
+                </div>
+              ) : (
+                item.note && <p className="whitespace-pre-wrap text-xs text-foreground">{item.note}</p>
+              )}
+              {item.editedAt && !editing && (
+                <p className="text-[10px] text-muted-foreground">Edited{editedByName ? ` by ${editedByName}` : ""}, {item.editedAt.slice(0, 10)}</p>
+              )}
               {item.followUpTitle && (
                 <div className="flex flex-wrap items-center justify-between gap-1.5 rounded bg-muted/40 px-2 py-1">
                   <span className={item.resolved ? "line-through text-muted-foreground" : "font-medium text-foreground"}>
