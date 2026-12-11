@@ -79,6 +79,7 @@ export function PortcoAudience({
           sector: c.sector,
           origin: "network",
           urid: c.urid,
+          owner: c.prime || "",
         };
         const k = personKeyOf(p);
         if (seen.has(k)) continue;
@@ -197,6 +198,7 @@ export function PortcoAudience({
           )}
           <p className="text-[11px] text-muted-foreground">Adding also tags this campaign with the selected companies.</p>
           <PeopleTable
+            showOwner
             people={byRole.filter((p) => !skipKeys.has(personKeyOf(p)))}
             badge={(p) => roleGroupOf(p.title)}
             selectable={{

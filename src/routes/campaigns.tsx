@@ -891,11 +891,11 @@ function StartStep({
 type ContactLike = {
   name: string; email?: string; title: string; company: string; linkedinUrl?: string; location?: string; address?: string;
   sector: string; urid?: string; eventsAttended?: string[]; eventsInvited?: string[]; campaignEvent?: string;
-  portcoTags?: string[]; portCoIntros?: string[]; campaign?: string;
+  portcoTags?: string[]; portCoIntros?: string[]; campaign?: string; prime?: string;
 };
 type TargetLike = {
   name: string; email: string; title: string; company: string; linkedinUrl: string; location?: string; sector: string;
-  urid?: string; event?: string; portcoTags?: string[]; campaign?: string;
+  urid?: string; event?: string; portcoTags?: string[]; campaign?: string; prime?: string;
 };
 
 function eventAttendees(event: string, contacts: ContactLike[], targets: TargetLike[]) {
@@ -911,7 +911,7 @@ function eventAttendees(event: string, contacts: ContactLike[], targets: TargetL
     (c.portcoTags || []).forEach((p) => p && portcos.add(p));
     people.push({
       name: c.name, email: (c.email || "").split(/[,;]/)[0].trim(), title: c.title, company: c.company,
-      linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid,
+      linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid, owner: c.prime || "",
     });
   }
   for (const t of targets) {
@@ -920,7 +920,7 @@ function eventAttendees(event: string, contacts: ContactLike[], targets: TargetL
     (t.portcoTags || []).forEach((p) => p && portcos.add(p));
     people.push({
       name: t.name, email: t.email, title: t.title, company: t.company, linkedin: t.linkedinUrl,
-      location: t.location, sector: t.sector, origin: "prospect", urid: t.urid,
+      location: t.location, sector: t.sector, origin: "prospect", urid: t.urid, owner: t.prime || "",
     });
   }
   const merged = mergeCandidates([], people).list;
@@ -935,14 +935,14 @@ function labelPeople(label: string, contacts: ContactLike[], targets: TargetLike
     if ((c.campaign || "").trim().toLowerCase() !== l) continue;
     people.push({
       name: c.name, email: (c.email || "").split(/[,;]/)[0].trim(), title: c.title, company: c.company,
-      linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid,
+      linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid, owner: c.prime || "",
     });
   }
   for (const t of targets) {
     if ((t.campaign || "").trim().toLowerCase() !== l) continue;
     people.push({
       name: t.name, email: t.email, title: t.title, company: t.company, linkedin: t.linkedinUrl,
-      location: t.location, sector: t.sector, origin: "prospect", urid: t.urid,
+      location: t.location, sector: t.sector, origin: "prospect", urid: t.urid, owner: t.prime || "",
     });
   }
   return mergeCandidates([], people).list;
@@ -1430,6 +1430,7 @@ function ConfirmStep({
           )}
         </div>
         <PeopleTable
+          showOwner
           people={filtered}
           onRemove={(p) => onStaged(staged.filter((x) => x !== p))}
           badge={(p) => (p.origin === "network" || p.origin === "prospect" ? p.origin : `new · ${p.origin}`)}

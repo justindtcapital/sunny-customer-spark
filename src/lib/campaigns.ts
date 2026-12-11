@@ -1,5 +1,6 @@
 // Shared (client-safe) Campaign Builder model + pure helpers.
 import { targetKeyOf } from "./types";
+import { canonicalOwnerName } from "./user-ownership";
 
 /** One per campaign type; older purposes still read. */
 export const CAMPAIGN_PURPOSES = [
@@ -68,6 +69,14 @@ export interface CandidatePerson {
   urid?: string;
   /** Apollo person id for discovery results (masked names make name|company unreliable). */
   apolloId?: string;
+  /** Relationship owner of an existing Network/Prospecting person. Display only; never saved with the campaign. */
+  owner?: string;
+}
+
+/** "Relationship Owner" cell: the teammate's full name, "Unassigned" for an existing person with none, "—" for people not in Venture Pulse yet. */
+export function relationshipOwnerLabel(p: Pick<CandidatePerson, "origin" | "owner">): string {
+  if (p.origin !== "network" && p.origin !== "prospect") return "—";
+  return canonicalOwnerName(p.owner) || "Unassigned";
 }
 
 export function personKeyOf(p: { email?: string; name?: string; company?: string }): string {

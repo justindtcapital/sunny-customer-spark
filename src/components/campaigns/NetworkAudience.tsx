@@ -46,7 +46,7 @@ export function NetworkAudience({ campaign, onAdd }: { campaign: CampaignRecord;
     for (const c of markPortCoContacts(contactsQ.data || [], names)) {
       const person: CandidatePerson = {
         name: c.name, email: (c.email || "").split(/[,;]/)[0]?.trim() || "", title: c.title, company: c.company,
-        linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid,
+        linkedin: c.linkedinUrl || "", location: c.location || c.address, sector: c.sector, origin: "network", urid: c.urid, owner: c.prime || "",
       };
       out.push({
         person, key: `network:${personKeyOf(person)}`, name: c.name, company: c.company || "", email: person.email, title: c.title || "",
@@ -57,7 +57,7 @@ export function NetworkAudience({ campaign, onAdd }: { campaign: CampaignRecord;
     for (const t of targetsQ.data || []) {
       const person: CandidatePerson = {
         name: t.name, email: t.email, title: t.title, company: t.company, linkedin: t.linkedinUrl,
-        location: t.location, sector: t.sector, origin: "prospect", urid: t.urid,
+        location: t.location, sector: t.sector, origin: "prospect", urid: t.urid, owner: t.prime || "",
       };
       out.push({
         person, key: `prospect:${personKeyOf(person)}`, name: t.name, company: t.company || "", email: t.email || "", title: t.title || "",
@@ -135,6 +135,7 @@ export function NetworkAudience({ campaign, onAdd }: { campaign: CampaignRecord;
         </div>
       </div>
       <PeopleTable
+        showOwner
         people={shown.map((r) => r.person)}
         badge={(p) => byPerson.get(p)?.tier || p.origin}
         selectable={{

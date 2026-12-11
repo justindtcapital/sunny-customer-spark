@@ -3,7 +3,7 @@ import { Linkedin, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { discoveryKeyOf, type CandidatePerson } from "@/lib/campaigns";
+import { discoveryKeyOf, relationshipOwnerLabel, type CandidatePerson } from "@/lib/campaigns";
 
 export function PeopleTable({
   people,
@@ -11,6 +11,7 @@ export function PeopleTable({
   onRemove,
   badge,
   emptyState,
+  showOwner,
 }: {
   people: CandidatePerson[];
   selectable?: {
@@ -22,6 +23,8 @@ export function PeopleTable({
   badge?: (p: CandidatePerson) => string;
   /** Replaces the "No people." row, e.g. a name-search empty state. */
   emptyState?: ReactNode;
+  /** Adds the "Relationship Owner" column (lists that include people already in Venture Pulse). */
+  showOwner?: boolean;
 }) {
   // Stable per-person keys so reordering (A–Z / Z–A) keeps rows mounted; a
   // repeated key only happens for identical duplicate rows, which get a counter.
@@ -41,6 +44,7 @@ export function PeopleTable({
             <th className="text-left px-2 py-1.5">Name</th>
             <th className="text-left px-2 py-1.5">Title</th>
             <th className="text-left px-2 py-1.5">Company</th>
+            {showOwner && <th className="whitespace-nowrap text-left px-2 py-1.5">Relationship Owner</th>}
             <th className="text-left px-2 py-1.5">Email</th>
             <th className="text-left px-2 py-1.5">Source</th>
             {onRemove && <th className="w-8" />}
@@ -73,6 +77,14 @@ export function PeopleTable({
               </td>
               <td className="px-2 py-1.5 text-muted-foreground">{p.title}</td>
               <td className="px-2 py-1.5">{p.company}</td>
+              {showOwner && (() => {
+                const owner = relationshipOwnerLabel(p);
+                return (
+                  <td className={`whitespace-nowrap px-2 py-1.5 ${owner === "Unassigned" || owner === "—" ? "text-muted-foreground" : ""}`}>
+                    {owner}
+                  </td>
+                );
+              })()}
               <td className="px-2 py-1.5 text-muted-foreground">{p.email || "—"}</td>
               <td className="px-2 py-1.5">
                 <Badge variant="outline" className="whitespace-nowrap text-[9px] capitalize">
@@ -91,7 +103,7 @@ export function PeopleTable({
           })}
           {people.length === 0 && (
             <tr>
-              <td colSpan={7} className="px-2 py-6 text-center text-muted-foreground">
+              <td colSpan={8} className="px-2 py-6 text-center text-muted-foreground">
                 {emptyState ?? "No people."}
               </td>
             </tr>
