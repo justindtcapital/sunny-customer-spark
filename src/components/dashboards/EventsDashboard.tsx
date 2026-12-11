@@ -526,10 +526,9 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       return [
         { kind: "split", id: "portco", title: "Events per PortCo", bars: splitBars(past, planned, activeOn) },
         { kind: "split", id: "portco-needle", title: "Events per Needle Mover", bars: splitBars(past, planned, (e) => activeOn(e).filter((p) => priorityOf(p) === "Needle Mover")) },
-        { kind: "list", id: "portco-white", title: "Event white space", rows: none.filter((p) => ["Needle Mover", "Nurture"].includes(priorityOf(p))).sort((a, b) => priorityOf(a).localeCompare(priorityOf(b)) || a.localeCompare(b)).map((p) => ({ id: p, primary: p, right: priorityOf(p) })), empty: "Every Needle Mover and Nurture company is on an event." },
-        { kind: "list", id: "portco-none", title: "PortCos with no events", rows: none.map((p) => ({ id: p, primary: p, ...(priorityOf(p) ? { right: priorityOf(p) } : {}) })), empty: "Every active PortCo is on at least one event." },
-        { kind: "split", id: "portco-domain", title: "PortCo events per domain", bars: splitBars(named(past), named(planned), (e) => e.sectors ?? []) },
         { kind: "split", id: "portco-per-event", title: "PortCos per event", bars: [...named(past).map(one("completed")), ...named(planned).map(one("planned"))].sort((a, b) => b.completed + b.planned - (a.completed + a.planned) || a.label.localeCompare(b.label)) },
+        { kind: "split", id: "portco-domain", title: "PortCo events per domain", bars: splitBars(named(past), named(planned), (e) => e.sectors ?? []) },
+        { kind: "list", id: "portco-white", title: "Event white space", rows: none.filter((p) => ["Needle Mover", "Nurture"].includes(priorityOf(p))).sort((a, b) => priorityOf(a).localeCompare(priorityOf(b)) || a.localeCompare(b)).map((p) => ({ id: p, primary: p, right: priorityOf(p) })), empty: "Every Needle Mover and Nurture company is on an event." },
       ];
     },
     people: () => {
