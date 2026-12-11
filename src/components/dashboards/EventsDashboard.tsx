@@ -13,7 +13,7 @@ import {
   activePortcos, eventKeyMetrics, attendeeIndex, countBy, eventCity, eventType, eventWindows, hasPartner, partnersOf, portcosWithoutEvents, sumBy,
   isVirtualEvent, networkMix, outreachSummary, campaignCoverage, splitBars, portcosByPriority, portcoPriority, trailingCompleted,
   eventsStatusChart, partnersChart, portcosChart, networkChart, outreachChart, eventFunnel, funnelSummary, funnelChart, funnelEvents,
-  type EventView, type ViewChart, type ChartSeries, type SplitBar, type OutreachCampaign,
+  type EventView, type ViewChart, type ChartSeries, type SplitBar, type OutreachCampaign, type CampaignLine,
 } from "@/lib/events-dashboard";
 import type { PlannerEvent } from "@/lib/event-planner";
 
@@ -309,7 +309,116 @@ function FunnelCard({ title, stages, footer }: { title: string; stages: FunnelSt
   );
 }
 
+interface FlowStep { label: string; value: number; color: string; /** Share of the step it converts from, when both were recorded. */ rate?: string }
+interface FlowRow { id: string; name: string; date: string; steps: FlowStep[] }
+
+/** One strip per event: each step as a number over a bar sized against the event's largest step; steps with nothing recorded stay dashed. */
+function EventFlowCard({ title, rows, empty }: { title: string; rows: FlowRow[]; empty: string }) {
+  return (
+    <Card className="border-border md:col-span-2 xl:col-span-3">
+      <CardContent className="p-4">
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h3 className="font-display text-sm font-semibold text-foreground">{title}</h3>
+          <span className="text-[11px] tabular-nums text-muted-foreground">{rows.length} event{rows.length === 1 ? "" : "s"}</span>
+        </div>
+        {rows.length === 0 ? <p className="py-6 text-center text-xs text-muted-foreground">{empty}</p> : (
+          <ul className="max-h-[28rem] divide-y divide-border overflow-y-auto pr-1">
+            {rows.map((r) => {
+              const max = Math.max(1, ...r.steps.map((x) => x.value));
+              return (
+                <li key={r.id} className="grid grid-cols-1 items-center gap-x-4 gap-y-1.5 py-2.5 lg:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-medium text-foreground" title={r.name}>{r.name}</span>
+                    <span className="block text-[11px] text-muted-foreground">{r.date}</span>
+                  </span>
+                  <ol className="grid grid-cols-3 gap-x-2 gap-y-2 sm:grid-cols-6">
+                    {r.steps.map((x) => (
+                      <li key={x.label} className="min-w-0" title={x.value ? `${x.label}: ${x.value.toLocaleString()}${x.rate ? ` (${x.rate})` : ""}` : `${x.label}: not recorded`}>
+                        <span className="flex items-baseline justify-between gap-1">
+                          <span className={`font-display text-sm font-semibold tabular-nums ${x.value ? "text-foreground" : "text-muted-foreground"}`}>{x.value ? x.value.toLocaleString() : "—"}</span>
+                          {x.value > 0 && x.rate && <span className="text-[10px] tabular-nums text-muted-foreground">{x.rate}</span>}
+                        </span>
+                        <span className={`mt-0.5 block h-2 overflow-hidden rounded-sm ${x.value ? "bg-muted" : "border border-dashed border-border"}`}>
+                          {x.value > 0 && <span className="block h-full rounded-sm" style={{ width: `${Math.max(4, (x.value / max) * 100)}%`, background: seriesColor(x.color) }} />}
+                        </span>
+                        <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{x.label}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+const CAMPAIGN_STATUS: Record<string, string> = { draft: "Draft", saved: "Saved", actioning: "Actioning", done: "Done", closed: "Closed" };
+interface CampaignEventRow { id: string; name: string; meta: string; lines: CampaignLine[]; /** Campaign kinds this event should have; a missing one shows as a gap. */ expect: CampaignLine["kind"][] }
+interface CampaignHeadline { value: string; label: string; detail: string }
+
+/** Events with their campaigns: status, and messages sent out of the people on the campaign as a bar. */
+function CampaignEventsCard({ title, headlines, rows, empty, wide }: { title: string; headlines: CampaignHeadline[]; rows: CampaignEventRow[]; empty: string; wide: boolean }) {
+  const kindLabel = (k: CampaignLine["kind"]) => (k === "Demand" ? "Outreach" : "Follow-up");
+  const kindColor = (k: CampaignLine["kind"]) => seriesColor(k === "Demand" ? "blue" : "emerald");
+  return (
+    <Card className={`border-border ${wide ? "xl:col-span-2" : ""}`}>
+      <CardContent className="p-4">
+        <h3 className="mb-2 font-display text-sm font-semibold text-foreground">{title}</h3>
+        <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2">
+          {headlines.map((h) => (
+            <p key={h.label} className="min-w-0">
+              <span className="flex items-baseline gap-2">
+                <span className="font-display text-2xl font-semibold tabular-nums text-foreground">{h.value}</span>
+                <span className="text-xs text-muted-foreground">{h.label}</span>
+              </span>
+              <span className="block text-[11px] text-muted-foreground">{h.detail}</span>
+            </p>
+          ))}
+        </div>
+        {rows.length === 0 ? <p className="py-6 text-center text-xs text-muted-foreground">{empty}</p> : (
+          <ul className="max-h-80 divide-y divide-border overflow-y-auto pr-1">
+            {rows.map((r) => (
+              <li key={r.id} className="py-2">
+                <p className="flex items-baseline justify-between gap-2 text-xs">
+                  <span className="min-w-0 truncate font-medium text-foreground" title={r.name}>{r.name}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">{r.meta}</span>
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {r.lines.map((c) => (
+                    <li key={c.id} className="text-[11px]">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="h-2 w-2 shrink-0 rounded-sm" style={{ background: kindColor(c.kind) }} />
+                        <span className="shrink-0 text-muted-foreground">{kindLabel(c.kind)}</span>
+                        <span className="min-w-0 flex-1 truncate text-foreground" title={c.name}>{c.name}</span>
+                        <span className="shrink-0 rounded-full border border-border px-1.5 text-[10px] text-muted-foreground">{CAMPAIGN_STATUS[c.status] ?? c.status}</span>
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-2">
+                        <span className="block h-1.5 min-w-0 flex-1 overflow-hidden rounded-sm bg-muted">
+                          <span className="block h-full rounded-sm" style={{ width: `${c.people ? Math.min(100, (c.sent / c.people) * 100) : c.sent ? 100 : 0}%`, background: kindColor(c.kind) }} />
+                        </span>
+                        <span className="shrink-0 tabular-nums text-muted-foreground"><span className="font-semibold text-foreground">{c.sent.toLocaleString()}</span> of {c.people.toLocaleString()} sent</span>
+                      </span>
+                    </li>
+                  ))}
+                  {r.expect.filter((k) => !r.lines.some((c) => c.kind === k)).map((k) => (
+                    <li key={k} className="rounded-sm border border-dashed border-border px-1.5 py-0.5 text-[11px] text-muted-foreground">No {kindLabel(k).toLowerCase()} campaign</li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 type DetailCard =
+  | { kind: "flow"; id: string; title: string; rows: FlowRow[]; empty: string }
+  | { kind: "campaigns"; id: string; title: string; headlines: CampaignHeadline[]; rows: CampaignEventRow[]; empty: string; wide: boolean }
   | { kind: "funnel"; id: string; title: string; stages: FunnelStage[]; footer: string }
   | { kind: "bars"; id: string; title: string; bars: BarRow[]; colorFor?: (l: string) => string }
   | { kind: "split"; id: string; title: string; bars: SplitBar[]; colorFor?: (l: string) => string }
@@ -323,7 +432,7 @@ const CHART_TITLES: Record<EventView, string> = {
   partners: "Partner events by month, by partner",
   portcos: "PortCos on events each month, by domain",
   people: "People at events by month, last 12 months",
-  funnel: "Event funnel by month: target, invited, outreach, accepted, attended",
+  funnel: "Event funnel by month: targeted, invited, outreach, accepted, attended, follow-up",
   outreach: "Campaign messages sent by week, 60 days back and ahead",
 };
 const NO_CAMPAIGNS: OutreachCampaign[] = [];
@@ -439,38 +548,52 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
       const mine = selected ? funnelRows.filter((r) => chart.bucketOf(r.event.start) === selected) : funnelRows;
       const sum = funnelSummary(mine);
       const conv = (c: { events: number; rate: number | null }, of: string) => (c.rate == null ? `No event has both steps yet` : `${pct(c.rate)} of ${of} · ${c.events} event${c.events === 1 ? "" : "s"}`);
-      const recorded = mine.filter((r) => r.target + r.invited + r.outreach + r.accepted + r.attended > 0).sort((a, b) => b.event.start.localeCompare(a.event.start));
-      const parts = (r: (typeof mine)[number]) => [r.target && `${r.target} target`, r.invited && `${r.invited} invited`, r.outreach && `${r.outreach} sent`, r.accepted && `${r.accepted} accepted`, r.attended && `${r.attended} attended`].filter(Boolean).join(" · ");
-      const target = stepOf(sum, "Target capacity");
+      const recorded = mine.filter((r) => r.target + r.invited + r.outreach + r.accepted + r.attended + r.followUp > 0).sort((a, b) => b.event.start.localeCompare(a.event.start));
+      const share = (value: number, of: number) => (value > 0 && of > 0 ? pct(value / of) : undefined);
+      const flow = (r: (typeof mine)[number]): FlowRow => {
+        const step = (label: string, value: number, color: string, rate?: string): FlowStep => ({ label, value, color, ...(rate ? { rate } : {}) });
+        return { id: r.event.urid, name: r.event.name, date: shortDate(r.event.start), steps: [
+          step("Targeted", r.target, "purple"), step("Invited", r.invited, "slate"), step("Sent", r.outreach, "blue", share(r.outreach, r.invited)),
+          step("Accepted", r.accepted, "amber", share(r.accepted, r.invited)), step("Attended", r.attended, "emerald", share(r.attended, r.accepted)),
+          step("Followed up", r.followUp, "teal", share(r.followUp, r.attended)),
+        ] };
+      };
+      const target = stepOf(sum, "Targeted capacity");
       return [
         { kind: "funnel", id: "funnel", title: "Funnel", footer: `${sum.events} completed or planned events. Each percentage uses only events that recorded both steps.`, stages: [
-          { label: "Target capacity", value: target.events ? target.value : null, note: target.events ? `${target.events} event${target.events === 1 ? "" : "s"} with a target` : "No targets entered yet", color: "purple" },
+          { label: "Targeted capacity", value: target.events ? target.value : null, note: target.events ? `${target.events} event${target.events === 1 ? "" : "s"} with a target` : "No targets entered yet", color: "purple" },
           { label: "Invited", value: stepOf(sum, "Invited").value, note: `${stepOf(sum, "Invited").events} events with an invite list`, color: "slate" },
           { label: "Outreach sent", value: stepOf(sum, "Outreach sent").value, note: conv(sum.reached, "invited"), color: "blue" },
           { label: "Accepted", value: stepOf(sum, "Accepted").value, note: conv(sum.acceptance, "invited"), color: "amber" },
           { label: "Attended", value: stepOf(sum, "Attended").value, note: conv(sum.showUp, "accepted"), color: "emerald" },
+          { label: "Follow-up sent", value: stepOf(sum, "Follow-up sent").value, note: conv(sum.followedUp, "attended"), color: "teal" },
         ] },
         { kind: "bars", id: "funnel-tracking", title: "Events with each step recorded", bars: [
           ...sum.steps.map((x) => ({ label: x.step === "Invited" ? "Invite list" : x.step === "Accepted" ? "Accepts" : x.step === "Attended" ? "Attendance" : x.step, value: x.events })),
-          { label: "Typed number only", value: sum.typedOnly },
+          { label: "Estimated attendance only", value: sum.estimatedOnly },
         ] },
-        { kind: "list", id: "funnel-events", title: "Funnel per event", rows: recorded.map((r) => ({ id: r.event.urid, primary: r.event.name, secondary: parts(r), right: shortDate(r.event.start) })), empty: "No invites, accepts or attendance recorded in this period." },
-        { kind: "bars", id: "funnel-typed", title: "Typed headcounts with no attendee list", bars: mine.filter((r) => r.typed > 0).map((r) => ({ label: r.event.name, value: r.typed })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) },
+        { kind: "bars", id: "funnel-estimated", title: "Estimated attendance, no attendee list", bars: mine.filter((r) => r.estimated > 0).map((r) => ({ label: r.event.name, value: r.estimated })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) },
+        { kind: "flow", id: "funnel-events", title: "Conversion per event", rows: recorded.map(flow), empty: "No invites, accepts, attendance or follow-up recorded in this period." },
       ];
     },
     outreach: () => {
       const shownWeeks = (list: PlannerEvent[]) => list.filter((e) => outreachBars.bucketOf(e.start) != null);
       const mine = outreachSummary(campaigns, sends, (d) => (selected ? outreachBars.bucketOf(d) === selected : outreachBars.bucketOf(d) != null));
-      const demand = campaignCoverage(shownWeeks(planned).sort(bySoonest), campaigns, "Demand");
-      const follow = campaignCoverage(shownWeeks(past).sort(byNewest), campaigns, "Follow-up");
-      const row = (r: { event: PlannerEvent; campaign: string }): ListRow => ({
-        id: r.event.urid, primary: r.event.name, secondary: [shortDate(r.event.start), eventCity(r.event.location)].filter(Boolean).join(" · "), right: r.campaign || "No campaign",
+      const done = shownWeeks(past).sort(byNewest), next = shownWeeks(planned).sort(bySoonest);
+      const doneOut = campaignCoverage(done, campaigns, "Demand", sends), doneFollow = campaignCoverage(done, campaigns, "Follow-up", sends);
+      const nextOut = campaignCoverage(next, campaigns, "Demand", sends);
+      const meta = (e: PlannerEvent) => [shortDate(e.start), eventCity(e.location)].filter(Boolean).join(" · ");
+      const head = (c: typeof doneOut, what: string): CampaignHeadline => ({
+        value: pct(c.rate), label: `${c.covered} of ${c.total} with ${what}`, detail: `${c.sent.toLocaleString()} sent · ${c.people.toLocaleString()} people on campaigns`,
       });
-      const head = (c: { covered: number; total: number; rate: number | null }) => ({ value: pct(c.rate), label: `${c.covered} of ${c.total} events` });
       return [
         { kind: "bars", id: "sent-campaign", title: "Top campaigns by messages sent", bars: mine.sentPerCampaign },
-        { kind: "list", id: "outreach-coverage", title: "Planned events with an outreach campaign", rows: demand.rows.map(row), headline: head(demand), empty: "No planned events in this period." },
-        { kind: "list", id: "followup-coverage", title: "Completed events with a follow-up campaign", rows: follow.rows.map(row), headline: head(follow), empty: "No completed events in this period." },
+        { kind: "campaigns", id: "completed-campaigns", title: "Completed events: outreach and follow-up", wide: false, headlines: [head(doneOut, "outreach"), head(doneFollow, "follow-up")],
+          rows: doneOut.rows.map((r, i) => ({ id: r.event.urid, name: r.event.name, meta: meta(r.event), lines: [...r.campaigns, ...(doneFollow.rows[i]?.campaigns ?? [])], expect: ["Demand", "Follow-up"] })),
+          empty: "No completed events in this period." },
+        { kind: "campaigns", id: "planned-campaigns", title: "Planned events: outreach", wide: false, headlines: [head(nextOut, "outreach")],
+          rows: nextOut.rows.map((r) => ({ id: r.event.urid, name: r.event.name, meta: meta(r.event), lines: r.campaigns, expect: ["Demand"] })),
+          empty: "No planned events in this period." },
       ];
     },
   };
@@ -535,7 +658,9 @@ export function EventsDashboard({ view, onView }: { view: EventView; onView: (vi
           <p className="text-xs text-muted-foreground">{month == null ? "Whole period" : scopeLabel}</p>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {cards.map((c) => c.kind === "funnel" ? <FunnelCard key={c.id} title={c.title} stages={c.stages} footer={c.footer} /> : c.kind === "list"
+          {cards.map((c) => c.kind === "flow" ? <EventFlowCard key={c.id} title={c.title} rows={c.rows} empty={c.empty} />
+            : c.kind === "campaigns" ? <CampaignEventsCard key={c.id} title={c.title} headlines={c.headlines} rows={c.rows} empty={c.empty} wide={c.wide} />
+            : c.kind === "funnel" ? <FunnelCard key={c.id} title={c.title} stages={c.stages} footer={c.footer} /> : c.kind === "list"
             ? <ListCard key={c.id} title={c.title} rows={c.rows} empty={c.empty} {...(c.headline ? { headline: c.headline } : {})} />
             : (
               <BreakdownCard key={c.id} title={c.title} count={c.bars.length} split={c.kind === "split"} onExpand={() => setExpanded(c.id)}>

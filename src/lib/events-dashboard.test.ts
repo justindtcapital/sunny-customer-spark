@@ -190,15 +190,19 @@ describe("tile views", () => {
     expect(row("quiet")).toMatchObject({ invited: 0, accepted: 0, attended: 1 });
     // "soon" has an outreach campaign: its members, messages and confirmed people.
     expect(row("soon")).toMatchObject({ target: 20, invited: 10, outreach: 3, accepted: 4, attended: 0 });
+    // A follow-up campaign tagging a completed event adds its sent messages as the last step.
+    const after = eventFunnel(list.filter((e) => e.urid === "done"), people, [{ ...camps[0]!, id: "f2", kind: "Follow-up" as const, events: [list.find((e) => e.urid === "done")!.name] }], [{ campaignId: "f2", date: "2026-10-20" }, { campaignId: "f2", date: "2026-10-21" }]);
+    expect(after[0]).toMatchObject({ outreach: 0, attended: 3, followUp: 2 });
+    expect(funnelSummary(after).followedUp).toEqual({ events: 1, rate: 2 / 3 });
     const sum = funnelSummary(rows);
-    expect(sum.steps.map((s) => s.value)).toEqual([32, 14, 3, 7, 4]);
-    expect(sum.steps[0]).toEqual({ step: "Target capacity", value: 32, events: 2 });
+    expect(sum.steps.map((s) => s.value)).toEqual([32, 14, 3, 7, 4, 0]);
+    expect(sum.steps[0]).toEqual({ step: "Targeted capacity", value: 32, events: 2 });
     expect(sum.acceptance).toEqual({ events: 2, rate: 0.5 }); // 7 of 14
     expect(sum.showUp).toEqual({ events: 1, rate: 1 }); // only "done" recorded both accepts and attendance
     const c = funnelChart(rows, today);
     expect(c.sideBySide).toBe(true);
-    expect(month(c.rows, "2026-10")).toMatchObject({ "Target capacity": 12, Invited: 4, Accepted: 3, Attended: 4 });
-    expect(month(c.rows, "2027-01")).toMatchObject({ "Target capacity": 20, Invited: 10 });
+    expect(month(c.rows, "2026-10")).toMatchObject({ "Targeted capacity": 12, Invited: 4, Accepted: 3, Attended: 4 });
+    expect(month(c.rows, "2027-01")).toMatchObject({ "Targeted capacity": 20, Invited: 10 });
   });
 
   const campaigns = [
@@ -225,6 +229,10 @@ describe("tile views", () => {
     expect(campaignCoverage(w.planned, campaigns, "Demand")).toMatchObject({ covered: 1, total: 1, rate: 1 });
     const follow = campaignCoverage(w.past, campaigns, "Follow-up");
     expect(follow).toMatchObject({ covered: 0, total: 2, rate: 0 }); // "done" is too short a name to match on
+    // Each covered event carries its campaign's status and the numbers contacted.
+    const out = campaignCoverage(w.planned, campaigns, "Demand", sends);
+    expect(out).toMatchObject({ people: 3, sent: 2 });
+    expect(out.rows[0]?.campaigns).toEqual([{ id: "c1", name: "Out", kind: "Demand", status: "sent", owner: "", people: 3, sent: 2, confirmed: 0 }]);
     expect(campaignCoverage([ev("Vation - London", "2026-11-04", "Other")], [{ ...campaigns[1]!, name: "Follow-up — Vation - London" }], "Follow-up").covered).toBe(1);
   });
 

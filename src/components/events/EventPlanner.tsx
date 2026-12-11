@@ -1019,10 +1019,10 @@ function InlineEventEditor({ saved, draft, officialPortcos, options, onChange, o
           </button>
         )}
       </Row2>
-      <Row2 label="Target attendees" mark={mark("targetAttendees")}>
+      <Row2 label="Targeted capacity" mark={mark("targetAttendees")}>
         <DraftInput type="number" className="w-20" value={e.targetAttendees ? String(e.targetAttendees) : ""} onChange={(v) => onChange({ targetAttendees: Math.max(0, Number(v) || 0) })} />
       </Row2>
-      <Row2 label="Historical typed headcount" mark={mark("networkCount")}>
+      <Row2 label="Estimated attendance" mark={mark("networkCount")}>
         <DraftInput type="number" className="w-20" value={e.networkCount ? String(e.networkCount) : ""} onChange={(v) => onChange({ networkCount: Number(v) || 0 })} />
       </Row2>
       <Row2 label="Event contact" mark={mark("eventContact")}><DraftInput value={e.eventContact} onChange={(v) => onChange({ eventContact: v })} /></Row2>
@@ -1310,8 +1310,8 @@ function EventForm({
             const next = categoryAfterPartnerChange({ subcategory: form.subcategory || "Unassigned", category: form.category || "", partners: v }, activeCats);
             setForm((f) => ({ ...f, partners: v, ...next }));
           }} /></L>
-          <L label="Target attendees" hint="Expected audience size for planning"><Input type="number" min={0} value={form.targetAttendees || ""} onChange={(e) => set("targetAttendees", Math.max(0, Number(e.target.value) || 0))} /></L>
-          <L label="Historical typed headcount" hint="Past events without an attendee list"><Input type="number" min={0} value={form.networkCount || ""} onChange={(e) => set("networkCount", Math.max(0, Number(e.target.value) || 0))} /></L>
+          <L label="Targeted capacity" hint="Expected audience size for planning"><Input type="number" min={0} value={form.targetAttendees || ""} onChange={(e) => set("targetAttendees", Math.max(0, Number(e.target.value) || 0))} /></L>
+          <L label="Estimated attendance" hint="Past events without an attendee list"><Input type="number" min={0} value={form.networkCount || ""} onChange={(e) => set("networkCount", Math.max(0, Number(e.target.value) || 0))} /></L>
           <L label="Event contact"><Input value={form.eventContact || ""} onChange={(e) => set("eventContact", e.target.value)} /></L>
           <L label="Luma / RSVP link"><Input value={form.lumaUrl || ""} onChange={(e) => set("lumaUrl", e.target.value)} /></L>
           <L label="Actions needed" full><Input value={form.actionsNeeded || ""} onChange={(e) => set("actionsNeeded", e.target.value)} /></L>
