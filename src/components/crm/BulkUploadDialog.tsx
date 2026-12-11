@@ -561,13 +561,13 @@ export function BulkUploadDialog({ open, onOpenChange, portcoOptions = [], exist
                 </Label>
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                   {FIELDS.map((field) => {
-                    const unsetRequired = field.required && mapping[field.key] === NO_COLUMN;
+                    const unsetRequired = field.required && missingRequired;
                     return (
                       <div key={field.key} className="flex items-center gap-2">
                         <span
                           className={`text-[11px] w-20 shrink-0 ${unsetRequired ? "text-destructive font-medium" : "text-muted-foreground"}`}
                         >
-                          {field.label}{field.required ? " *" : ""}
+                          {field.label}{unsetRequired ? " *" : ""}
                         </span>
                         <Select
                           value={String(mapping[field.key])}
