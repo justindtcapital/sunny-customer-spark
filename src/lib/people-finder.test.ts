@@ -25,6 +25,12 @@ describe("rankPeopleMatches", () => {
   it("requires every word to appear somewhere", () => {
     expect(rankPeopleMatches("brent zzz", people)).toEqual([]);
   });
+  it("finds saved people by company name", () => {
+    expect(new Set(rankPeopleMatches("acme", people).map((p) => p.urid))).toEqual(new Set(["a", "c", "e"]));
+    expect(rankPeopleMatches("kuali", [
+      { urid: "k", name: "Pat Lee", email: "", company: "Kuali", where: "Network" },
+    ]).map((p) => p.urid)).toEqual(["k"]);
+  });
 });
 
 describe("duplicateClusters", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
@@ -14,11 +14,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Linkedin, Users, Sparkles, Copy, ExternalLink, Loader2, Mail, Inbox, Check } from "lucide-react";
+import { Linkedin, Users, Sparkles, Copy, ExternalLink, Loader2, Mail, Inbox, Check, Search, Building2 } from "lucide-react";
 import { toast } from "sonner";
 import { scoreNetworkTargets, draftLinkedInPost, type ScoredTarget } from "@/utils/broadcast.functions";
 import type { FeedCard } from "@/lib/signal-feed";
-import { sendSignalToNewsFn } from "@/utils/signals.functions";
+import { resolveSignalRecipientFn, sendSignalToNewsFn } from "@/utils/signals.functions";
+import { searchNetworkOrgs } from "@/utils/sumble.functions";
+import { findCompanyDecisionMakers } from "@/utils/prospects.functions";
+import type { ProspectCompany, SumbleProspect } from "@/utils/sumble.server";
 import { signalNewsEmail, type SignalNewsKind } from "@/lib/signals-page";
 
 type Mode = "linkedin" | "targets" | "news" | "person";
@@ -34,9 +37,18 @@ interface BroadcastDialogProps {
 
 export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onChoosePerson }: BroadcastDialogProps) {
   const searchPeople = useServerFn(searchPeopleFn);
+  const searchExternalCompanies = useServerFn(searchNetworkOrgs);
+  const findExternalPeople = useServerFn(findCompanyDecisionMakers);
+  const resolveExternalRecipient = useServerFn(resolveSignalRecipientFn);
   const [personQuery, setPersonQuery] = useState("");
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [mode, setMode] = useState<Mode>("linkedin");
+  const [externalCompanies, setExternalCompanies] = useState<ProspectCompany[] | null>(null);
+  const [externalCompany, setExternalCompany] = useState<ProspectCompany | null>(null);
+  const [externalPeople, setExternalPeople] = useState<SumbleProspect[]>([]);
+  const [externalBusy, setExternalBusy] = useState(false);
+  const [externalError, setExternalError] = useState("");
+  const [resolvingPerson, setResolvingPerson] = useState("");
   const people = useQuery({
     queryKey: ["signal-share-people", submittedQuery],
     queryFn: () => searchPeople({ data: { q: submittedQuery } }),
@@ -50,6 +62,14 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onCho
   const [newsKind, setNewsKind] = useState<SignalNewsKind | null>(null);
   const [newsBusy, setNewsBusy] = useState(false);
   const [newsSentTo, setNewsSentTo] = useState("");
+
+  useEffect(() => {
+    if (!open || mode !== "person") return;
+    const q = personQuery.trim();
+    if (q.length < 2) return;
+    const timer = window.setTimeout(() => setSubmittedQuery(q), 350);
+    return () => window.clearTimeout(timer);
+  }, [open, mode, personQuery]);
 
   if (!card) return null;
   const kind: SignalNewsKind = newsKind ?? (card.sourceType.startsWith("PortCo") ? "PortCo" : "Industry");
@@ -67,6 +87,21 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onCho
     setNewsKind(null);
     setNewsBusy(false);
     setNewsSentTo("");
+    setExternalCompanies(null);
+    setExternalCompany(null);
+    setExternalPeople([]);
+    setExternalBusy(false);
+    setExternalError("");
+    setResolvingPerson("");
+  };
+
+  const changePersonQuery = (value: string) => {
+    setPersonQuery(value);
+    setSubmittedQuery("");
+    setExternalCompanies(null);
+    setExternalCompany(null);
+    setExternalPeople([]);
+    setExternalError("");
   };
 
   const sendToNews = async () => {
@@ -152,6 +187,70 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onCho
     }
   };
 
+  const findExternalCompanies = async () => {
+    const query = submittedQuery.trim();
+    if (!query) return;
+    setExternalBusy(true);
+    setExternalError("");
+    setExternalCompanies(null);
+    setExternalCompany(null);
+    setExternalPeople([]);
+    try {
+      const res = await searchExternalCompanies({ data: { query, by: "company", limit: 6 } });
+      if (!res.found) {
+        setExternalCompanies([]);
+        setExternalError(res.error || "No external companies found.");
+      } else {
+        setExternalCompanies(res.companies);
+      }
+    } catch {
+      setExternalCompanies([]);
+      setExternalError("External company search is unavailable right now.");
+    } finally {
+      setExternalBusy(false);
+    }
+  };
+
+  const chooseExternalCompany = async (company: ProspectCompany) => {
+    setExternalBusy(true);
+    setExternalError("");
+    setExternalCompany(company);
+    setExternalPeople([]);
+    try {
+      const res = await findExternalPeople({ data: { company, perCompany: 8 } });
+      if (!res.found) setExternalError(res.error || "External people search is unavailable right now.");
+      setExternalPeople(res.found ? res.prospects : []);
+    } catch {
+      setExternalError("External people search is unavailable right now.");
+    } finally {
+      setExternalBusy(false);
+    }
+  };
+
+  const chooseExternalPerson = async (person: SumbleProspect) => {
+    const key = `${person.name}:${person.company}`;
+    setResolvingPerson(key);
+    setExternalError("");
+    try {
+      const res = await resolveExternalRecipient({ data: {
+        name: person.name,
+        company: person.company || externalCompany?.name || submittedQuery,
+        ...(person.apolloId ? { apolloId: person.apolloId } : {}),
+        ...(person.linkedinUrl ? { linkedinUrl: person.linkedinUrl } : {}),
+      } });
+      if (!res.found) {
+        setExternalError(res.error);
+        return;
+      }
+      onChoosePerson?.(res.recipient);
+      close(false);
+    } catch {
+      setExternalError("Could not confirm this person's email. Try another result.");
+    } finally {
+      setResolvingPerson("");
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-2xl">
@@ -164,34 +263,42 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onCho
           </DialogDescription>
         </DialogHeader>
 
-        {/* Mode switch */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant={mode === "linkedin" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("linkedin")}>
-            <Linkedin className="h-3.5 w-3.5" /> LinkedIn post
+        {/* Equal-width choices stay in a tidy grid at every dialog width. */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Button variant={mode === "linkedin" ? "default" : "outline"} size="sm" className="h-9 w-full px-2 text-xs" onClick={() => setMode("linkedin")}>
+            <Linkedin className="h-3.5 w-3.5 shrink-0" /> LinkedIn
           </Button>
-          <Button variant={mode === "targets" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("targets")}>
-            <Users className="h-3.5 w-3.5" /> Send to relevant contacts
+          <Button variant={mode === "targets" ? "default" : "outline"} size="sm" className="h-9 w-full px-2 text-xs" onClick={() => setMode("targets")}>
+            <Users className="h-3.5 w-3.5 shrink-0" /> Relevant contacts
           </Button>
-          {onChoosePerson && <Button variant={mode === "person" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("person")}>
-            <Mail className="h-3.5 w-3.5" /> Send to someone specific
+          {onChoosePerson && <Button variant={mode === "person" ? "default" : "outline"} size="sm" className="h-9 w-full px-2 text-xs" onClick={() => setMode("person")}>
+            <Mail className="h-3.5 w-3.5 shrink-0" /> Someone specific
           </Button>}
-          <Button variant={mode === "news" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("news")}>
-            <Inbox className="h-3.5 w-3.5" /> Send to Venture Pulse
+          <Button variant={mode === "news" ? "default" : "outline"} size="sm" className="h-9 w-full px-2 text-xs" onClick={() => setMode("news")}>
+            <Inbox className="h-3.5 w-3.5 shrink-0" /> Venture Pulse
           </Button>
         </div>
 
         {mode === "person" && onChoosePerson && (
           <div className="space-y-3 py-1">
-            <p className="text-xs text-muted-foreground">Find someone in Network or Prospecting, then review and refine your message with V.I.C. Nothing is sent automatically.</p>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const q = personQuery.trim(); if (q === submittedQuery) void people.refetch(); else setSubmittedQuery(q); }}>
-              <Input aria-label="Search people to share this signal with" placeholder="Name, company or email" value={personQuery} onChange={(e) => { setPersonQuery(e.target.value); setSubmittedQuery(""); }} />
-              <Button type="submit" size="sm" disabled={personQuery.trim().length < 2}>Search</Button>
-            </form>
-            {people.isFetching && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Searching people…</p>}
+            <p className="text-xs text-muted-foreground">Search Network or Prospecting, then review and refine your message with V.I.C. Nothing is sent automatically.</p>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input className="pl-9" aria-label="Search people to share this signal with" placeholder="Start typing a name, company or email" value={personQuery} onChange={(e) => changePersonQuery(e.target.value)} />
+            </div>
+            {people.isFetching && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Searching saved people…</p>}
             {people.isError && <div role="alert" className="text-sm text-destructive">Could not load people. <Button variant="outline" size="sm" onClick={() => void people.refetch()}>Try again</Button></div>}
-            {submittedQuery && !people.isFetching && !people.isError && people.data?.length === 0 && <p className="text-sm text-muted-foreground">No people found. Try a name, company or email.</p>}
+            {submittedQuery && !people.isFetching && !people.isError && people.data?.length === 0 && externalCompanies === null && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3">
+                <p className="text-sm font-medium">No saved people found for “{submittedQuery}”.</p>
+                <p className="mt-1 text-xs text-muted-foreground">You can look for external people at this company instead. External lookups use your data-provider allowances.</p>
+                <Button size="sm" variant="outline" className="mt-3 text-xs" onClick={() => void findExternalCompanies()} disabled={externalBusy}>
+                  <Search className="h-3.5 w-3.5" /> Find people externally
+                </Button>
+              </div>
+            )}
             {submittedQuery && !people.isFetching && <div className="max-h-80 space-y-2 overflow-y-auto">
-              {people.data?.map((p) => <div key={p.urid || `${p.where}:${p.email}:${p.name}`} className="rounded-lg border border-border p-2.5 flex items-start justify-between gap-3">
+              {people.data?.map((p) => <div key={p.urid || `${p.where}:${p.email}:${p.name}`} className="flex items-start justify-between gap-3 rounded-lg border border-border p-2.5">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{p.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{[p.title, p.company, p.where].filter(Boolean).join(" · ")}</p>
@@ -200,6 +307,36 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onCho
                 <Button size="sm" variant="outline" className="shrink-0 text-xs" disabled={!p.email} onClick={() => { onChoosePerson(p); close(false); }}><Sparkles className="h-3.5 w-3.5" /> Action with V.I.C.</Button>
               </div>)}
             </div>}
+            {externalCompanies !== null && (
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold">External people</p>
+                    <p className="text-xs text-muted-foreground">Choose a person to confirm their email and open a reviewed draft. Nobody is added to your CRM.</p>
+                  </div>
+                  {externalCompany && <Button size="sm" variant="ghost" className="shrink-0 text-xs" onClick={() => { setExternalCompany(null); setExternalPeople([]); setExternalError(""); }}>Companies</Button>}
+                </div>
+                {externalBusy && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Searching external contacts…</p>}
+                {!externalCompany && !externalBusy && externalCompanies.length === 0 && <p className="text-sm text-muted-foreground">No external companies found.</p>}
+                {!externalCompany && externalCompanies.map((company) => (
+                  <button key={company.domain} type="button" className="flex w-full items-center gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent/50" onClick={() => void chooseExternalCompany(company)} disabled={externalBusy}>
+                    <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0"><span className="block truncate text-sm font-medium">{company.name}</span><span className="block truncate text-xs text-muted-foreground">{company.domain}</span></span>
+                  </button>
+                ))}
+                {externalCompany && !externalBusy && externalPeople.length === 0 && !externalError && <p className="text-sm text-muted-foreground">No external people found at {externalCompany.name}.</p>}
+                {externalCompany && externalPeople.map((person) => {
+                  const key = `${person.name}:${person.company}`;
+                  return <div key={`${key}:${person.title}`} className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
+                    <div className="min-w-0"><p className="truncate text-sm font-medium">{person.name}</p><p className="truncate text-xs text-muted-foreground">{[person.title, person.company || externalCompany.name].filter(Boolean).join(" · ")}</p></div>
+                    <Button size="sm" variant="outline" className="shrink-0 text-xs" disabled={!!resolvingPerson} onClick={() => void chooseExternalPerson(person)}>
+                      {resolvingPerson === key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Use for draft
+                    </Button>
+                  </div>;
+                })}
+                {externalError && <p role="alert" className="text-xs text-destructive">{externalError}</p>}
+              </div>
+            )}
           </div>
         )}
         {mode === "linkedin" && (

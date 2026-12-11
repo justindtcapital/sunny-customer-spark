@@ -26,6 +26,39 @@ export const sendSignalToNewsFn = createServerFn({ method: "POST" })
     return sendSignalToNews(data, context.teamEmail);
   });
 
+/** Resolve one explicitly selected external person for a reviewed V.I.C. draft; never saves a contact. */
+export const resolveSignalRecipientFn = createServerFn({ method: "POST" })
+  .inputValidator((d: { name: string; company: string; apolloId?: string; linkedinUrl?: string }) => ({
+    name: str(d?.name, 200),
+    company: str(d?.company, 200),
+    apolloId: str(d?.apolloId, 100) || undefined,
+    linkedinUrl: str(d?.linkedinUrl, 2000) || undefined,
+  }))
+  .middleware([requireTeamAuth])
+  .handler(async ({ data }) => {
+    if (!data.apolloId && !data.name) throw new Error("Choose a person first.");
+    const { enrichPerson } = await import("./apollo.server");
+    const parts = data.name.trim().split(/\s+/);
+    const result = await enrichPerson({
+      ...(data.apolloId ? { id: data.apolloId } : {}),
+      ...(parts[0] ? { firstName: parts[0] } : {}),
+      ...(parts.length > 1 ? { lastName: parts.slice(1).join(" ") } : {}),
+      ...(data.company ? { organizationName: data.company } : {}),
+      ...(data.linkedinUrl ? { linkedinUrl: data.linkedinUrl } : {}),
+    });
+    if (!result.found || !result.email) {
+      return { found: false as const, error: "No email address is available for this person. Try another result." };
+    }
+    return {
+      found: true as const,
+      recipient: {
+        name: (result.name || data.name).trim(),
+        email: result.email.trim().toLowerCase(),
+        company: (result.company || data.company).trim(),
+      },
+    };
+  });
+
 export const addSignalFn = createServerFn({ method: "POST" })
   .inputValidator((d: { kind: SignalNewsKind; company?: string; url?: string; headline?: string; text?: string; sendToNews?: boolean }) => ({
     kind: kindOf(d?.kind),
