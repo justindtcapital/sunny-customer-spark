@@ -1,4 +1,9 @@
 import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
+import { Input } from "@/components/ui/input";
+import { searchPeopleFn } from "@/utils/knowledge.functions";
+import type { SignalRecipient } from "@/lib/signal-share";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +21,7 @@ import type { FeedCard } from "@/lib/signal-feed";
 import { sendSignalToNewsFn } from "@/utils/signals.functions";
 import { signalNewsEmail, type SignalNewsKind } from "@/lib/signals-page";
 
-type Mode = "linkedin" | "targets" | "news";
+type Mode = "linkedin" | "targets" | "news" | "person";
 
 interface BroadcastDialogProps {
   open: boolean;
@@ -24,10 +29,20 @@ interface BroadcastDialogProps {
   card: FeedCard | null;
   /** Launch the email composer (reuses EmailDraftDialog) for a scored target. */
   onEmailTarget: (target: ScoredTarget) => void;
+  onChoosePerson?: (person: SignalRecipient) => void;
 }
 
-export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget }: BroadcastDialogProps) {
+export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget, onChoosePerson }: BroadcastDialogProps) {
+  const searchPeople = useServerFn(searchPeopleFn);
+  const [personQuery, setPersonQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [mode, setMode] = useState<Mode>("linkedin");
+  const people = useQuery({
+    queryKey: ["signal-share-people", submittedQuery],
+    queryFn: () => searchPeople({ data: { q: submittedQuery } }),
+    enabled: open && mode === "person" && submittedQuery.length >= 2,
+    staleTime: 30_000,
+  });
   const [post, setPost] = useState("");
   const [postBusy, setPostBusy] = useState(false);
   const [targets, setTargets] = useState<ScoredTarget[] | null>(null);
@@ -42,6 +57,8 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget }: Bro
   const newsMail = signalNewsEmail({ id: card.storedId, kind, company: card.company, headline: card.headline, summary: card.summary, sourceUrl: realSource });
 
   const reset = () => {
+    setPersonQuery("");
+    setSubmittedQuery("");
     setMode("linkedin");
     setPost("");
     setPostBusy(false);
@@ -155,11 +172,36 @@ export function BroadcastDialog({ open, onOpenChange, card, onEmailTarget }: Bro
           <Button variant={mode === "targets" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("targets")}>
             <Users className="h-3.5 w-3.5" /> Send to relevant contacts
           </Button>
+          {onChoosePerson && <Button variant={mode === "person" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("person")}>
+            <Mail className="h-3.5 w-3.5" /> Send to someone specific
+          </Button>}
           <Button variant={mode === "news" ? "default" : "outline"} size="sm" className="h-8 text-xs" onClick={() => setMode("news")}>
             <Inbox className="h-3.5 w-3.5" /> Send to Venture Pulse
           </Button>
         </div>
 
+        {mode === "person" && onChoosePerson && (
+          <div className="space-y-3 py-1">
+            <p className="text-xs text-muted-foreground">Find someone in Network or Prospecting, then review and refine your message with V.I.C. Nothing is sent automatically.</p>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const q = personQuery.trim(); if (q === submittedQuery) void people.refetch(); else setSubmittedQuery(q); }}>
+              <Input aria-label="Search people to share this signal with" placeholder="Name, company or email" value={personQuery} onChange={(e) => { setPersonQuery(e.target.value); setSubmittedQuery(""); }} />
+              <Button type="submit" size="sm" disabled={personQuery.trim().length < 2}>Search</Button>
+            </form>
+            {people.isFetching && <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><Loader2 className="h-4 w-4 animate-spin" /> Searching people…</p>}
+            {people.isError && <div role="alert" className="text-sm text-destructive">Could not load people. <Button variant="outline" size="sm" onClick={() => void people.refetch()}>Try again</Button></div>}
+            {submittedQuery && !people.isFetching && !people.isError && people.data?.length === 0 && <p className="text-sm text-muted-foreground">No people found. Try a name, company or email.</p>}
+            {submittedQuery && !people.isFetching && <div className="max-h-80 space-y-2 overflow-y-auto">
+              {people.data?.map((p) => <div key={p.urid || `${p.where}:${p.email}:${p.name}`} className="rounded-lg border border-border p-2.5 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{p.name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{[p.title, p.company, p.where].filter(Boolean).join(" · ")}</p>
+                  <p className="truncate text-xs text-muted-foreground">{p.email || "No email on file — add it on their profile first"}</p>
+                </div>
+                <Button size="sm" variant="outline" className="shrink-0 text-xs" disabled={!p.email} onClick={() => { onChoosePerson(p); close(false); }}><Sparkles className="h-3.5 w-3.5" /> Action with V.I.C.</Button>
+              </div>)}
+            </div>}
+          </div>
+        )}
         {mode === "linkedin" && (
           <div className="space-y-3 py-1">
             {!post && !postBusy && (

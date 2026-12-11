@@ -10,6 +10,8 @@ import { matchesRadar, radarKeys } from "@/lib/signal-radar";
 import { AddSignalDialog } from "@/components/signals/AddSignalDialog";
 import { BroadcastDialog } from "@/components/crm/BroadcastDialog";
 import { EmailDraftDialog } from "@/components/crm/EmailDraftDialog";
+import { ActionComposer, type ActionContext } from "@/components/actions/ActionComposer";
+import { signalShareContext } from "@/lib/signal-share";
 import { filterSignals, validateSignalsSearch, type SignalsSearch } from "@/lib/signals-page";
 import type { FeedCard } from "@/lib/signal-feed";
 import type { Contact } from "@/lib/types";
@@ -47,6 +49,7 @@ function SignalsPage() {
   const [expanded, setExpanded] = useState<string | null>(search.open ? `s:${search.open}` : null);
   const [addOpen, setAddOpen] = useState(false);
   const [broadcastCard, setBroadcastCard] = useState<FeedCard | null>(null);
+  const [shareContext, setShareContext] = useState<ActionContext | null>(null);
   const [draftContact, setDraftContact] = useState<Contact | null>(null);
   const [draftSeed, setDraftSeed] = useState({ purpose: "", notes: "" });
 
@@ -179,7 +182,8 @@ function SignalsPage() {
           navigate({ search: (prev) => ({ ...prev, open: id }), replace: true });
         }}
       />
-      <BroadcastDialog open={!!broadcastCard} onOpenChange={(o) => !o && setBroadcastCard(null)} card={broadcastCard} onEmailTarget={emailTarget} />
+      <BroadcastDialog open={!!broadcastCard} onOpenChange={(o) => !o && setBroadcastCard(null)} card={broadcastCard} onEmailTarget={emailTarget} onChoosePerson={(person) => { if (broadcastCard) setShareContext(signalShareContext(broadcastCard, person)); }} />
+      <ActionComposer ctx={shareContext} onClose={() => setShareContext(null)} />
       <EmailDraftDialog
         open={!!draftContact}
         onOpenChange={(o) => !o && setDraftContact(null)}
