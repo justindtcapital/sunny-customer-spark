@@ -137,7 +137,8 @@ export async function handleIncomingWhatsApp(opts: {
   request: Request;
 }): Promise<void> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { createVicProvider, vicInstructions, vicTools } = await import("./vic-ai.server");
+  const { vicInstructions, vicTools } = await import("./vic-ai.server");
+  const { geminiFlash, flashThinking, repairGeminiToolCall } = await import("./vertex-ai.server");
   const channel = detectTwilioChannel(opts.fromRaw, opts.toRaw);
   const channelLabel = channel === "whatsapp" ? "WhatsApp" : "SMS";
 
@@ -210,7 +211,6 @@ export async function handleIncomingWhatsApp(opts: {
         .filter((m) => m.content),
     );
 
-    const { provider } = createVicProvider(opts.request);
     const channelNotes = [
       channel === "whatsapp" ? "Channel: WhatsApp mobile chat." : "Channel: SMS text message.",
       "Keep answers concise and easy to scan on a phone screen using short bullet points (do not use markdown tables).",
@@ -218,13 +218,14 @@ export async function handleIncomingWhatsApp(opts: {
     ].join(" ");
 
     const result = await generateText({
-      model: provider.responses("openai/gpt-6-astra"),
+      model: await geminiFlash(),
       system: `${vicInstructions(opts.link.team_email, channelLabel)}\n${channelNotes}`,
       messages: modelMessages,
       tools: vicTools({ teamEmail: opts.link.team_email, kbFolderIds: [] }),
       stopWhen: stepCountIs(20),
+      repairToolCall: repairGeminiToolCall,
       abortSignal: AbortSignal.timeout(45_000),
-      providerOptions: { openai: { store: false, reasoningEffort: "low" } },
+      providerOptions: flashThinking(1024),
     });
 
     const parts: Array<Record<string, unknown>> = [];

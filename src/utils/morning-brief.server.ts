@@ -1,7 +1,6 @@
 // Morning Brief builder: reads Claude Cowork's daily email from the Workspace
 // inbox, enriches it with Venture Pulse records and V.I.C., stores one brief
 // per owner per day and emails it once. Read-only over CRM data. Server-only.
-import { createOpenAI } from "@ai-sdk/openai";
 import { Output, streamText } from "ai";
 import { z } from "zod";
 import {
@@ -14,7 +13,7 @@ import { isSharedEmailDomain, normalizeDomain } from "@/lib/company-domains";
 import { teamMemberFor } from "@/lib/user-ownership";
 import { reportingDay, activeWorkstream } from "@/lib/home-momentum";
 import { workstreamBarStatus } from "@/lib/workstream-parse";
-import { createLovableAiGatewayRunIdFetch } from "./morning-brief-run-id.server";
+import { flashThinking, geminiFlash, isVertexAiConfigured } from "./vertex-ai.server";
 import { briefSignals, type BriefSignal } from "@/lib/signals-page";
 
 export const BRIEF_OWNER = "chris.falloon@dell.com";
@@ -218,12 +217,10 @@ const AiSchema = z.object({
 });
 
 async function synthesize(input: unknown) {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("LOVABLE_API_KEY is not configured");
-  const runId = createLovableAiGatewayRunIdFetch();
-  const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+  if (!isVertexAiConfigured()) throw new Error("Google Gemini is not configured");
+  const model = await geminiFlash();
   const result = streamText({
-    model: provider.responses("openai/gpt-6-astra"),
+    model,
     output: Output.object({ schema: AiSchema }),
     system: `You are V.I.C., chief of staff to a venture investor at Dell Technologies Capital. Write a concise morning brief.
 Rules: use ONLY the facts given. Never invent people, numbers or dates. Keep each meeting summary to 2 sentences.
@@ -237,7 +234,7 @@ Ignore scheduling logistics entirely — offered times, moving or confirming the
 "glance": one sentence summarising the day.
 "quiet": one short suggested next step per quiet item (by index).`,
     prompt: JSON.stringify(input),
-    providerOptions: { openai: { forceReasoning: true, reasoningEffort: "low", reasoningSummary: "auto", store: false, include: ["reasoning.encrypted_content"] } },
+    providerOptions: flashThinking(2048),
   });
   return await result.output;
 }

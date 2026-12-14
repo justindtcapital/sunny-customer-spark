@@ -1,5 +1,4 @@
-// Vic server helpers: gateway provider, auth, and tools. Server-only.
-import { createOpenAI } from "@ai-sdk/openai";
+// Vic server helpers: auth and tools (the model comes from vertex-ai.server). Server-only.
 import { tool } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
@@ -10,27 +9,6 @@ import { vicSourceInstructions } from "@/lib/vic-sources";
 import { storedHeadline } from "@/lib/signal-headline";
 import { vicReadTools } from "./vic-read-tools.server";
 import { vicProposeTools } from "./vic-propose-tools.server";
-
-const RUN_ID = "X-Lovable-AIG-Run-ID";
-
-export function createVicProvider(request: Request) {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("LOVABLE_API_KEY is not configured");
-  let runId = request.headers.get(RUN_ID)?.trim() || undefined;
-  const provider = createOpenAI({
-    baseURL: "https://ai.gateway.lovable.dev/v1",
-    apiKey,
-    headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
-    fetch: async (input, init) => {
-      const headers = new Headers(init?.headers);
-      if (runId && !headers.has(RUN_ID)) headers.set(RUN_ID, runId);
-      const res = await fetch(input, { ...init, headers });
-      runId = runId || res.headers.get(RUN_ID) || undefined;
-      return res;
-    },
-  });
-  return { provider, getRunId: () => runId };
-}
 
 /** Verify the bearer token belongs to a confirmed teammate; returns an RLS-scoped client. */
 export async function authenticateVic(request: Request) {

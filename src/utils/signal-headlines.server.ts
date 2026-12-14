@@ -4,12 +4,11 @@
 // fills empty Headline cells — the signal text and every other column stay
 // as they are, and the feed falls back to a derived headline until then.
 // Server-only.
-import { createOpenAI } from "@ai-sdk/openai";
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { acceptableHeadline } from "@/lib/signal-headline";
 import { readableSummary } from "@/lib/signals-page";
-import { createLovableAiGatewayRunIdFetch } from "./morning-brief-run-id.server";
+import { flashThinking, geminiFlash, isVertexAiConfigured } from "./vertex-ai.server";
 
 const HEADLINE_COL = 23; // SIGNAL_HEADERS "Headline" (positional row contract)
 const BATCH = 40;
@@ -31,8 +30,7 @@ interface Pending { rowNum: number; company: string; category: string; title: st
 export interface HeadlineRun { written: number; checked: number; remaining: number; error?: string }
 
 export async function writeMissingSignalHeadlines(opts: { max?: number } = {}): Promise<HeadlineRun> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) return { written: 0, checked: 0, remaining: 0, error: "AI service not connected" };
+  if (!isVertexAiConfigured()) return { written: 0, checked: 0, remaining: 0, error: "AI service not connected" };
   const { fetchSheetTab, updateSheetCells, colLetters, ensureHeaderWidth, SIGNAL_HEADERS, TAB_NAMES } = await import("./sheets.server");
   await ensureHeaderWidth(TAB_NAMES.signals, SIGNAL_HEADERS);
   // Fresh read: row numbers must match the sheet as it is now.
@@ -54,8 +52,7 @@ export async function writeMissingSignalHeadlines(opts: { max?: number } = {}): 
   const todo = pending.slice(0, opts.max ?? 200);
   if (todo.length === 0) return { written: 0, checked: 0, remaining: 0 };
 
-  const runId = createLovableAiGatewayRunIdFetch();
-  const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+  const model = await geminiFlash();
   let written = 0;
   let error: string | undefined;
   for (let b = 0; b < todo.length; b += BATCH) {
@@ -66,11 +63,11 @@ export async function writeMissingSignalHeadlines(opts: { max?: number } = {}): 
     let out: z.infer<typeof Schema>;
     try {
       const res = await generateText({
-        model: provider.responses("openai/gpt-6-astra"),
+        model,
         system: SYSTEM,
         prompt,
         output: Output.object({ schema: Schema }),
-        providerOptions: { openai: { store: false } },
+        providerOptions: flashThinking(512),
       });
       out = res.output as z.infer<typeof Schema>;
     } catch (e) {

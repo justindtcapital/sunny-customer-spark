@@ -176,6 +176,18 @@ async function mintServiceAccountAccessToken(creds: ServiceAccountCredentials): 
   return data.access_token;
 }
 
+/** Service-account identity for the AI SDK Vertex provider (same key as getVertexToken). */
+export async function getVertexServiceAccount(): Promise<{ clientEmail: string; privateKey: string }> {
+  const credsJson = await getServiceAccountJson();
+  if (!credsJson) throw new Error("Google Cloud service-account key is not configured (GOOGLE_APPLICATION_CREDENTIALS_JSON).");
+  const creds = parseServiceAccountJson(credsJson) as ServiceAccountCredentials;
+  const clientEmail = creds.client_email?.trim();
+  let privateKey = creds.private_key?.trim();
+  if (!clientEmail || !privateKey) throw new Error("GOOGLE_APPLICATION_CREDENTIALS_JSON must include client_email and private_key.");
+  if (!privateKey.includes("\n") && privateKey.includes("\\n")) privateKey = privateKey.replace(/\\n/g, "\n");
+  return { clientEmail, privateKey };
+}
+
 async function getVertexToken(): Promise<string> {
   if (cachedVertexToken && Date.now() < cachedVertexToken.expiresAt - 60_000) {
     return cachedVertexToken.token;

@@ -1,5 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireTeamAuth } from "./team-auth";
+
+const ReplySchema = z.object({
+  reply: z.string(),
+  draft: z.object({
+    kind: z.enum(["fix", "feature"]), title: z.string(), description: z.string(), lovablePrompt: z.string(),
+    priority: z.enum(["low", "medium", "high"]), effort: z.enum(["small", "medium", "large"]),
+  }).nullable(),
+});
 
 export interface AssistantTurn { role: "user" | "assistant"; text: string }
 export interface AssistantReply {
@@ -21,64 +30,21 @@ export const askAdminAssistantFn = createServerFn({ method: "POST" })
     page: String(input.page || "").slice(0, 200),
   }))
   .handler(async ({ data }): Promise<AssistantReply> => {
-    const key = process.env["LOVABLE_API_KEY"];
-    if (!key) return { reply: "", draft: null, error: "The assistant is not configured." };
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-      method: "POST",
-      headers: { "Lovable-API-Key": key, "Content-Type": "application/json", "X-Lovable-AIG-SDK": "fetch" },
-      body: JSON.stringify({
-        model: "openai/gpt-6-astra",
-        store: false,
-        stream: true,
-        reasoning: { effort: "low" },
-        instructions: INSTRUCTIONS + (data.page ? `\nUser came from page: ${data.page}` : ""),
-        input: data.turns.map((t) => ({ role: t.role, content: t.text })),
-        text: { format: { type: "json_schema", name: "reply", strict: true, schema: {
-          type: "object", additionalProperties: false, required: ["reply", "draft"],
-          properties: {
-            reply: { type: "string" },
-            draft: { anyOf: [{ type: "null" }, { type: "object", additionalProperties: false,
-              required: ["kind", "title", "description", "lovablePrompt", "priority", "effort"],
-              properties: {
-                kind: { type: "string", enum: ["fix", "feature"] }, title: { type: "string" }, description: { type: "string" },
-                lovablePrompt: { type: "string" }, priority: { type: "string", enum: ["low", "medium", "high"] },
-                effort: { type: "string", enum: ["small", "medium", "large"] },
-              } }] },
-          },
-        } } },
-      }),
-    });
-    if (!res.ok || !res.body) {
-      const body = await res.text().catch(() => "");
-      console.error("admin assistant failed", res.status, body.slice(0, 500));
-      if (res.status === 402) return { reply: "", draft: null, error: "AI credits are used up — add credits to keep using the assistant." };
-      if (res.status === 429) return { reply: "", draft: null, error: "Too many requests — try again in a moment." };
-      return { reply: "", draft: null, error: "The assistant couldn't answer right now." };
-    }
-    // Consume the SSE stream server-side and keep the final text.
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "", text = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const lines = buf.split("\n");
-      buf = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === "[DONE]") continue;
-        try {
-          const ev = JSON.parse(payload) as { type?: string; delta?: string };
-          if (ev.type === "response.output_text.delta" && ev.delta) text += ev.delta;
-        } catch { /* ignore partial */ }
-      }
-    }
+    const { generateText, Output } = await import("ai");
+    const { flashThinking, geminiErrorMessage, geminiFlash, isVertexAiConfigured } = await import("./vertex-ai.server");
+    if (!isVertexAiConfigured()) return { reply: "", draft: null, error: "The assistant is not configured." };
     try {
-      const o = JSON.parse(text) as { reply: string; draft: AssistantReply["draft"] };
+      const res = await generateText({
+        model: await geminiFlash(),
+        system: INSTRUCTIONS + (data.page ? `\nUser came from page: ${data.page}` : ""),
+        messages: data.turns.map((t) => ({ role: t.role, content: t.text })),
+        output: Output.object({ schema: ReplySchema }),
+        providerOptions: flashThinking(1024),
+      });
+      const o = res.output as z.infer<typeof ReplySchema>;
       return { reply: o.reply || "", draft: o.draft || null, error: "" };
-    } catch {
-      return { reply: "", draft: null, error: "The assistant returned an unreadable answer. Try again." };
+    } catch (e) {
+      console.error("admin assistant failed", e);
+      return { reply: "", draft: null, error: geminiErrorMessage(e, "The assistant couldn't answer right now.") };
     }
   });

@@ -2,10 +2,9 @@
 // Internal workstream notes and status history are background for the model; the draft is
 // sanitized so internal priorities, ROI, investment and ownership never appear, and it is only
 // ever returned to the person reviewing it — saving goes through the normal workstream save.
-import { createOpenAI } from "@ai-sdk/openai";
 import { generateText, Output } from "ai";
 import { z } from "zod";
-import { createLovableAiGatewayRunIdFetch } from "./morning-brief-run-id.server";
+import { flashThinking, geminiFlash, isVertexAiConfigured } from "./vertex-ai.server";
 
 const Schema = z.object({ notes: z.array(z.object({ n: z.number().int(), current: z.string(), next: z.string(), asks: z.array(z.string()) })) });
 
@@ -24,8 +23,7 @@ const SYSTEM = [
 const g = (s: string | undefined) => (s || "").replace(/\s+/g, " ").trim();
 
 export async function draftDellEngagementNotes(gids: string[]): Promise<{ notes: Record<string, string>; asks: Record<string, string[]> }> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("V.I.C. isn't connected right now.");
+  if (!isVertexAiConfigured()) throw new Error("V.I.C. isn't connected right now.");
   const { readWorkstreams, CHANGE_LOG_TAB } = await import("./portco-store.server");
   const { fetchSheetTabIfExists } = await import("./sheets.server");
   const { statusChangesFromLog, composeDellNote, sanitizeDellAsks } = await import("@/lib/dell-leverage");
@@ -44,14 +42,13 @@ export async function draftDellEngagementNotes(gids: string[]): Promise<{ notes:
       `Background notes: ${g(w.notes).slice(0, 1500) || "none"}`,
     ].filter(Boolean).join("\n");
   });
-  const runId = createLovableAiGatewayRunIdFetch();
-  const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+  const model = await geminiFlash();
   const res = await generateText({
-    model: provider.responses("openai/gpt-6-astra"),
+    model,
     system: SYSTEM,
     prompt: lines.join("\n\n"),
     output: Output.object({ schema: Schema }),
-    providerOptions: { openai: { store: false } },
+    providerOptions: flashThinking(1024),
   });
   const notes: Record<string, string> = {};
   const asks: Record<string, string[]> = {};
@@ -102,8 +99,7 @@ export async function draftDellQuarterSummary(
   quarter: string,
   kind: "past" | "next",
 ): Promise<{ positive: string[]; watch: string[]; concerning: string[] }> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) throw new Error("V.I.C. isn't connected right now.");
+  if (!isVertexAiConfigured()) throw new Error("V.I.C. isn't connected right now.");
   const { readWorkstreams, CHANGE_LOG_TAB } = await import("./portco-store.server");
   const { fetchSheetTabIfExists } = await import("./sheets.server");
   const {
@@ -155,16 +151,15 @@ export async function draftDellQuarterSummary(
       : []),
   ].join("\n");
 
-  const runId = createLovableAiGatewayRunIdFetch();
-  const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+  const model = await geminiFlash();
 
   if (kind === "past") {
     const res = await generateText({
-      model: provider.responses("openai/gpt-6-astra"),
+      model,
       system: QUARTER_SYSTEM_PAST,
       prompt,
       output: Output.object({ schema: PastSummarySchema }),
-      providerOptions: { openai: { store: false } },
+      providerOptions: flashThinking(1024),
     });
     const out = res.output as z.infer<typeof PastSummarySchema>;
     return {
@@ -174,11 +169,11 @@ export async function draftDellQuarterSummary(
     };
   }
   const res = await generateText({
-    model: provider.responses("openai/gpt-6-astra"),
+    model,
     system: QUARTER_SYSTEM_NEXT,
     prompt,
     output: Output.object({ schema: NextSummarySchema }),
-    providerOptions: { openai: { store: false } },
+    providerOptions: flashThinking(1024),
   });
   const out = res.output as z.infer<typeof NextSummarySchema>;
   return {

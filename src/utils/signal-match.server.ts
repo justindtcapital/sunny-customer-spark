@@ -2,7 +2,6 @@
 // which people in the network would care, with a specific reason for each.
 // Read-only — every action the card offers goes through existing reviewed
 // paths (email draft dialog, follow-up, V.I.C. chat). Server-only.
-import { createOpenAI } from "@ai-sdk/openai";
 import { Output, streamText } from "ai";
 import { z } from "zod";
 import {
@@ -11,7 +10,7 @@ import {
 } from "@/lib/signal-match";
 import { markPortCoContacts } from "@/lib/contact-kind";
 import { readableSummary } from "@/lib/signals-page";
-import { createLovableAiGatewayRunIdFetch } from "./morning-brief-run-id.server";
+import { flashThinking, geminiErrorMessage, geminiFlash, isVertexAiConfigured } from "./vertex-ai.server";
 
 export interface SignalForMatch {
   company: string;
@@ -53,16 +52,11 @@ Rules:
 - "note": one short sentence on the overall read (e.g. "Mostly a GTM opening for identity PortCos"), or "" if nothing fits.`;
 
 function friendlyError(e: unknown): string {
-  const status = (e as { statusCode?: number })?.statusCode;
-  if (status === 402) return "Your workspace is out of AI credits. Add credits in Settings → Plans & credits, then try again.";
-  if (status === 429) return "V.I.C. is busy right now. Try again in a minute.";
-  if (status === 403) return "V.I.C. isn't allowed to run this request right now. A workspace admin may need to check AI settings.";
-  return "V.I.C. couldn't read this signal right now. Try again in a minute.";
+  return geminiErrorMessage(e, "V.I.C. couldn't read this signal right now. Try again in a minute.");
 }
 
 export async function suggestSignalMatches(s: SignalForMatch): Promise<SignalMatchResult> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
-  if (!apiKey) return { ok: false, error: "V.I.C. isn't connected to the AI service." };
+  if (!isVertexAiConfigured()) return { ok: false, error: "V.I.C. isn't connected to the AI service." };
   const { buildContacts, buildPortfolioCompanies } = await import("./sheets.server");
   let portfolio, rawContacts;
   try {
@@ -93,14 +87,13 @@ export async function suggestSignalMatches(s: SignalForMatch): Promise<SignalMat
   ].filter((l) => l !== "").join("\n");
 
   try {
-    const runId = createLovableAiGatewayRunIdFetch();
-    const provider = createOpenAI({ baseURL: "https://ai.gateway.lovable.dev/v1", apiKey, headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" }, fetch: runId.fetch });
+    const model = await geminiFlash();
     const result = streamText({
-      model: provider.responses("openai/gpt-6-astra"),
+      model,
       output: Output.object({ schema: Schema }),
       system: SYSTEM,
       prompt,
-      providerOptions: { openai: { forceReasoning: true, reasoningEffort: "medium", reasoningSummary: "auto", store: false, include: ["reasoning.encrypted_content"] } },
+      providerOptions: flashThinking(4096),
     });
     const raw = await result.output;
     return { ok: true, ...validateMatches(raw, people, portcos, s.company) };

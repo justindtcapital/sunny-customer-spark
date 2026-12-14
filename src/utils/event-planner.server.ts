@@ -1,6 +1,7 @@
 // Event Planner storage — the shared "Event Tracker" spreadsheet is the event
 // database. VP-managed rows live in the "Events DB" tab (seeded once from the
 // FY tabs, which stay untouched); attendance lives in "Event Attendees".
+import { z } from "zod";
 import { getAccessToken, sheetsFetch, colLetters, buildPortfolioCompanies } from "./sheets.server";
 import { readThroughMirror } from "./sheet-mirror.server";
 import { canonicalEventPortcos } from "@/lib/event-portcos";
@@ -461,8 +462,8 @@ export async function enrichFromAsana(
 
 // ── Add from link ───────────────────────────────────────────────
 export async function extractEventFromUrl(url: string): Promise<Partial<PlannerEvent>> {
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) throw new Error("AI is not configured");
+  const { geminiObject, isVertexAiConfigured } = await import("./vertex-ai.server");
+  if (!isVertexAiConfigured()) throw new Error("AI is not configured");
   let text = "";
   try {
     const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 VenturePulse" }, signal: AbortSignal.timeout(12000) });
@@ -476,29 +477,18 @@ export async function extractEventFromUrl(url: string): Promise<Partial<PlannerE
     text = "(page unreachable)";
   }
   const today = new Date().toISOString().slice(0, 10);
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/responses", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Lovable-AIG-SDK": "fetch" },
-    body: JSON.stringify({
-      model: "openai/gpt-6-astra",
-      store: false,
-      reasoning: { effort: "low" },
-      instructions: `Extract event details as JSON from the page. Today is ${today}. Dates YYYY-MM-DD ("" if unknown; pick the next future occurrence if the year is missing). location: "City" or "City, Country". format: in-person, virtual or hybrid. sector: one of Cyber, Data/AI, Supply Chain, Industry, Multiple, or "". notes: 1-2 plain sentences on what the event is and who attends.`,
-      input: `URL: ${url}\n${text}`,
-      text: { format: { type: "json_schema", name: "event", strict: true, schema: {
-        type: "object", additionalProperties: false,
-        required: ["name", "start", "end", "location", "format", "sector", "notes"],
-        properties: {
-          name: { type: "string" }, start: { type: "string" }, end: { type: "string" },
-          location: { type: "string" }, format: { type: "string" }, sector: { type: "string" }, notes: { type: "string" },
-        },
-      } } },
-    }),
-  });
-  if (!res.ok) throw new Error(`Could not read that page (AI ${res.status})`);
-  const j = (await res.json()) as { output?: { content?: { type: string; text?: string }[] }[]; output_text?: string };
-  const raw = j.output_text || j.output?.flatMap((o) => o.content || []).find((c) => c.type === "output_text")?.text || "{}";
-  const o = JSON.parse(raw) as Record<string, string>;
+  const str = z.string();
+  let o: Record<string, string>;
+  try {
+    o = await geminiObject({
+      schema: z.object({ name: str, start: str, end: str, location: str, format: str, sector: str, notes: str }),
+      system: `Extract event details as JSON from the page. Today is ${today}. Dates YYYY-MM-DD ("" if unknown; pick the next future occurrence if the year is missing). location: "City" or "City, Country". format: in-person, virtual or hybrid. sector: one of Cyber, Data/AI, Supply Chain, Industry, Multiple, or "". notes: 1-2 plain sentences on what the event is and who attends.`,
+      prompt: `URL: ${url}\n${text}`,
+    });
+  } catch (e) {
+    console.error("[event-planner] extract from link failed", e);
+    throw new Error("Could not read that page");
+  }
   const isLuma = /lu\.ma|luma\.com/i.test(url);
   return {
     name: o.name || "", start: o.start || "", end: o.end || o.start || "", location: o.location || "",

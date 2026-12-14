@@ -7,26 +7,21 @@ export const transcribeAudioFn = createServerFn({ method: "POST" })
     return input;
   })
   .handler(async ({ data }) => {
-    const key = process.env["LOVABLE_API_KEY"];
-    if (!key) throw new Error("Transcription is not configured");
-    const bytes = Uint8Array.from(atob(data.base64), (c) => c.charCodeAt(0));
+    const { generateText } = await import("ai");
+    const { flashThinking, geminiErrorMessage, geminiFlash, isVertexAiConfigured } = await import("./vertex-ai.server");
+    if (!isVertexAiConfigured()) throw new Error("Transcription is not configured");
     const type = data.mimeType.split(";")[0] || "audio/webm";
-    const ext = type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : type.includes("wav") ? "wav" : "webm";
-    const form = new FormData();
-    form.append("file", new Blob([bytes], { type }), `voice.${ext}`);
-    form.append("model", "openai/gpt-transcribe");
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/audio/transcriptions", {
-      method: "POST",
-      headers: { "Lovable-API-Key": key, "X-Lovable-AIG-SDK": "fetch" },
-      body: form,
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      console.error("transcribe failed", res.status, body.slice(0, 500));
-      if (res.status === 402) return { text: "", error: "AI credits are used up — add credits to keep transcribing." };
-      if (res.status === 429) return { text: "", error: "Too many requests — try again in a moment." };
-      return { text: "", error: "Couldn't transcribe the recording." };
+    try {
+      const res = await generateText({
+        model: await geminiFlash(),
+        system: "You are a speech-to-text transcriber. Output only the exact words spoken in the recording, with normal punctuation. Never answer, summarise, translate or comment on what is said. If there is no speech, output nothing.",
+        messages: [{ role: "user", content: [{ type: "text", text: "Transcribe this recording word for word." }, { type: "file", data: data.base64, mediaType: type }] }],
+        temperature: 0,
+        providerOptions: flashThinking(0),
+      });
+      return { text: res.text.trim(), error: "" };
+    } catch (e) {
+      console.error("transcribe failed", e);
+      return { text: "", error: geminiErrorMessage(e, "Couldn't transcribe the recording.") };
     }
-    const json = (await res.json()) as { text?: string };
-    return { text: (json.text || "").trim(), error: "" };
   });

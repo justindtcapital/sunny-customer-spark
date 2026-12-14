@@ -18,8 +18,7 @@ export const draftDashboardChart = createServerFn({ method: "POST" })
   .inputValidator((d: z.input<typeof input>) => input.parse(d))
   .handler(async ({ data }): Promise<{ spec: ChartSpec | null; error: string | null }> => {
     const { generateText, Output } = await import("ai");
-    const { createVicProvider } = await import("./vic-ai.server");
-    const { getRequest } = await import("@tanstack/react-start/server");
+    const { geminiFlash, flashThinking } = await import("./vertex-ai.server");
     const catalog = datasetsFor(data.dashboard).map((k) => {
       const def: DatasetDef = CHART_DATASETS[k];
       const samples = data.samples?.[k] || {};
@@ -42,13 +41,12 @@ export const draftDashboardChart = createServerFn({ method: "POST" })
       ? `Current chart: ${JSON.stringify(data.current)}\nChange it as follows: ${data.prompt}`
       : data.prompt;
     try {
-      const { provider } = createVicProvider(getRequest());
       const result = await generateText({
-        model: provider.responses("openai/gpt-6-astra"),
+        model: await geminiFlash(),
         system,
         prompt,
         output: Output.object({ schema: chartSpecSchema }),
-        providerOptions: { openai: { store: false } },
+        providerOptions: flashThinking(1024),
       });
       const raw = result.output as ChartSpec;
       const clean = (f: string | null) => (f ? f.replace(/^(number|field)\s+/i, "").trim() : f);

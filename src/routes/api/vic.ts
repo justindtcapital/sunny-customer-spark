@@ -6,7 +6,7 @@ export const Route = createFileRoute("/api/vic")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { authenticateVic, createVicProvider, vicInstructions, vicTools } = await import("@/utils/vic-ai.server");
+        const { authenticateVic, vicInstructions, vicTools } = await import("@/utils/vic-ai.server");
         const auth = await authenticateVic(request);
         if (!auth) return Response.json({ error: "Verified team sign-in required." }, { status: 401 });
 
@@ -32,15 +32,16 @@ export const Route = createFileRoute("/api/vic")({
           }
         }
 
-        const { provider, getRunId } = createVicProvider(request);
+        const { geminiFlash, flashThinking, repairGeminiToolCall } = await import("@/utils/vertex-ai.server");
         const result = streamText({
-          model: provider.responses("openai/gpt-6-astra"),
+          model: await geminiFlash(),
           system: vicInstructions(auth.teamEmail, body.page, body.skillId, body.externalSources),
           messages: await convertToModelMessages(messages),
           tools: vicTools({ teamEmail: auth.teamEmail, kbFolderIds: Array.isArray(body.kbFolderIds) ? body.kbFolderIds.filter((x): x is string => typeof x === "string" && /^[\w-]{10,80}$/.test(x)).slice(0, 20) : [] }),
           stopWhen: stepCountIs(50),
+          repairToolCall: repairGeminiToolCall,
           abortSignal: request.signal,
-          providerOptions: { openai: { store: false, reasoningEffort: "low", reasoningSummary: "auto", include: ["reasoning.encrypted_content"] } },
+          providerOptions: flashThinking(2048, true),
         });
 
         const response = result.toUIMessageStreamResponse({
@@ -59,8 +60,6 @@ export const Route = createFileRoute("/api/vic")({
             await auth.supabase.from("vic_threads").update({ updated_at: new Date().toISOString() }).eq("id", threadId);
           },
         });
-        const runId = getRunId();
-        if (runId) response.headers.set("X-Lovable-AIG-Run-ID", runId);
         return response;
       },
     },

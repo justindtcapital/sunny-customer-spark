@@ -106,37 +106,19 @@ async function fetchPageText(url: string): Promise<string> {
 }
 
 async function aiSummary(name: string, context: string): Promise<{ summary: string; focusArea: string }> {
-  const key = process.env.LOVABLE_API_KEY;
-  if (!key || !context.trim()) return { summary: "", focusArea: "" };
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "google/gemini-3-flash-preview",
-      messages: [
-        {
-          role: "system",
-          content:
-            `You write concise venture-portfolio company profiles. Reply with JSON only: {"summary": "2-3 factual sentences on what the company does, for whom, and how", "focusArea": "exactly one of: ${DOMAIN_CATEGORIES.join(", ")}"}. Use only the provided source text; no hype.`,
-        },
-        { role: "user", content: `Company: ${name}\n\nSources:\n${context.slice(0, 9000)}` },
-      ],
-      response_format: { type: "json_object" },
-    }),
-  });
-  if (!res.ok) {
-    console.error("[portco-lookup] AI summary failed", res.status, (await res.text()).slice(0, 200));
+  const { callGeminiJSON, isGeminiConfigured } = await import("./gemini.server");
+  if (!isGeminiConfigured() || !context.trim()) return { summary: "", focusArea: "" };
+  const res = await callGeminiJSON<{ summary?: string; focusArea?: string }>(
+    `You write concise venture-portfolio company profiles. Reply with JSON only: {"summary": "2-3 factual sentences on what the company does, for whom, and how", "focusArea": "exactly one of: ${DOMAIN_CATEGORIES.join(", ")}"}. Use only the provided source text; no hype.`,
+    `Company: ${name}\n\nSources:\n${context.slice(0, 9000)}`,
+    800,
+  );
+  if (!res.ok || !res.data) {
+    console.error("[portco-lookup] AI summary failed", res.error);
     return { summary: "", focusArea: "" };
   }
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const raw = data.choices?.[0]?.message?.content || "";
-  try {
-    const parsed = JSON.parse(raw.replace(/^```(?:json)?|```$/g, "").trim()) as { summary?: string; focusArea?: string };
-  const normalized = domainCategory(normalizeFocusArea(parsed.focusArea || ""));
-  return { summary: (parsed.summary || "").trim(), focusArea: normalized === "Other" ? "" : normalized };
-  } catch {
-    return { summary: raw.trim(), focusArea: "" };
-  }
+  const normalized = domainCategory(normalizeFocusArea(res.data.focusArea || ""));
+  return { summary: (res.data.summary || "").trim(), focusArea: normalized === "Other" ? "" : normalized };
 }
 
 export async function lookupCompany(input: {

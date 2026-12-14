@@ -1,4 +1,5 @@
 # Server utils rules (knowledge harvest, Drive, Gmail)
+- Every model call runs on Gemini Flash in the team's own Google Cloud project: AI SDK calls get their model from src/utils/vertex-ai.server.ts (global route; tool loops pass repairGeminiToolCall), raw calls use gemini.server — the owner pays Google for AI, so no Lovable AI Gateway or OpenAI model calls.
 - Partner action membership combines the existing team reminder read with review-level and per-step partner tags through pure partner-actions helpers; per-step tags win, stable source IDs feed the shared ActionComposer, and browsing never creates or reassigns tasks.
 - Partner Connections is a read-only evidence index over the same reviewed-record membership as both Activity totals plus direct/legacy introductions; canonical exact normalized company names group sources and dates, with mentions/plans/activity distinct from confirmed introductions so multi-company emails do not imply completed intros.
 
