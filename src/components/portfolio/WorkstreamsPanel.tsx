@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { Workstream } from "@/lib/workstream-parse";
 import { PROGRAM_FIELDS, workstreamBarStatus, initialsOf, statusMarksComplete } from "@/lib/workstream-parse";
 import { OWNER_OPTIONS } from "@/lib/portco-fields-schema";
@@ -84,7 +84,7 @@ const UNASSIGNED = "__unassigned__";
 const optionNames = (m: { options?: Array<{ gid: string; name: string }> }, v: string | string[]) =>
   (Array.isArray(v) ? v : v ? [v] : []).map((x) => m.options?.find((o) => o.gid === x)?.name ?? x);
 
-function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: Workstream; onSaved: (w: Workstream) => void; onCancel: () => void; onDeleteClick?: () => void; inline?: boolean }) {
+function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }: { w: Workstream; onSaved: (w: Workstream) => void; onCancel: () => void; onDeleteClick?: () => void; inline?: boolean; meta?: ReactNode }) {
   const save = useServerFn(updateWorkstreamFn);
   const qc = useQueryClient();
   const [editingTitle, setEditingTitle] = useState(false);
@@ -170,6 +170,14 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
 
   return (
     <div className="@container space-y-2">
+      <div className="flex flex-wrap items-center justify-end gap-1 text-[10px] text-muted-foreground">
+        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle} aria-label="Edit title" title="Edit title"><Pencil className="h-3.5 w-3.5" /></Button>
+        {onDeleteClick && (
+          <Button type="button" size="icon" variant="ghost" disabled={saving} onClick={onDeleteClick} aria-label="Delete workstream" title="Delete workstream"
+            className="h-7 w-7 text-destructive hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
+        )}
+        {meta}
+      </div>
       {editingTitle && <div className="space-y-1 border-b border-border pb-3"><Label htmlFor={`workstream-title-${w.gid}`}>Workstream title</Label><Input id={`workstream-title-${w.gid}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></div>}
       <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-3">
         <section className={column} aria-label="DTC workstream">
@@ -197,16 +205,6 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
           {dellGroup.map(([l, k]) => field(l, k))}
         </section>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
-          <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-muted-foreground" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle}><Pencil className="h-3.5 w-3.5" />Edit title</Button>
-          {onDeleteClick && (
-            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDeleteClick}
-              className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
-              <Trash2 className="h-3.5 w-3.5" />Delete
-            </Button>
-          )}
-        </div>
         {(!inline || dirty) && <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setOwner(savedOwner); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
             Cancel
@@ -215,7 +213,6 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
             {saving && <Loader2 className="h-3 w-3 animate-spin" />} Save{inline ? " changes" : ""}
           </Button>
         </div>}
-      </div>
     </div>
   );
 }
@@ -447,17 +444,11 @@ export function WorkstreamDetail({ w: initial, onSaved, onDeleted }: { w: Workst
   const w = saved && saved.gid === initial.gid ? saved : initial;
   return (
     <div className="space-y-3">
-      <EditView key={w.rawName} w={w} inline onCancel={() => {}} onDeleteClick={onDeleted ? () => setConfirmDelete(true) : undefined} onSaved={(next) => { setSaved(next); onSaved?.(next); }} />
-      {w.notes && (
-        <div className="space-y-1">
-          <p className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Detail</p>
-          <p className="text-[11px] whitespace-pre-wrap text-foreground/90">{w.notes}</p>
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-        <span>{w.lastActivity ? `Updated ${w.lastActivity}` : ""}</span>
-        {w.url && <a href={w.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">Asana <ExternalLink className="h-3 w-3" /></a>}
-      </div>
+      <EditView key={w.rawName} w={w} inline onCancel={() => {}} onDeleteClick={onDeleted ? () => setConfirmDelete(true) : undefined} onSaved={(next) => { setSaved(next); onSaved?.(next); }}
+        meta={<>
+          {w.lastActivity && <span className="pl-1">Updated {w.lastActivity}</span>}
+          {w.url && <a href={w.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 pl-1 text-primary hover:underline">Asana <ExternalLink className="h-3 w-3" /></a>}
+        </>} />
       {onDeleted && (
         <DeleteWorkstreamDialog
           workstream={w}

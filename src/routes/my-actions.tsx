@@ -704,6 +704,7 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
           <WorkstreamDetail key={ws.gid} w={ws}
             onSaved={() => { void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }}
             onDeleted={() => { setSel(null); void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }} />
+          <WorkstreamTrail gid={ws.gid} company={ws.company} segment={ws.segment} />
           {wsGroupFu.length > 0 && <div className="space-y-1 border-t border-border pt-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Follow-ups · {wsGroupFu.length}</div>
             {wsGroupFu.map((x) => (
@@ -714,7 +715,6 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
               </button>
             ))}
           </div>}
-          <WorkstreamTrail gid={ws.gid} company={ws.company} segment={ws.segment} />
         </div> : r ? fuDetail(r) : <p className="text-sm text-muted-foreground">Select an action to see its details.</p>;
   const inline = (on: boolean) => !wide && on ? <div className="@container mb-2 mt-1 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">{detailNode}</div> : null;
   const priChip = (p?: string) => p ? <span title={p} className={`shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold ${priorityTone(p)}`}>{priorityShort(p)}</span> : null;
