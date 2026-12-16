@@ -133,3 +133,13 @@ export function fileFollowUp(r: FilingInput, portcoName: (name: string) => strin
   if (personName) return asNetwork(true);
   return { kind: "ops", group: "", portcoTag: "", auto: true };
 }
+
+/** The workstream a follow-up is tagged to: its explicit link, else a "ws:<gid>" source record. */
+export function followUpWorkstreamGid(x: { workstreamGid?: string | undefined; recordId?: string | undefined }): string {
+  return x.workstreamGid || (x.recordId?.startsWith("ws:") ? x.recordId.slice(3) : "");
+}
+
+/** Follow-ups tagged to one workstream — never the company's other follow-ups. */
+export function followUpsForWorkstream<T extends { workstreamGid?: string | undefined; recordId?: string | undefined }>(list: T[], gid: string): T[] {
+  return gid ? list.filter((x) => followUpWorkstreamGid(x) === gid) : [];
+}

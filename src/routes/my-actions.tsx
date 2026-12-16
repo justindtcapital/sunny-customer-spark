@@ -29,7 +29,7 @@ import { followUpValues } from "@/lib/follow-up-edit";
 import { ActionCalendar } from "@/components/actions/ActionCalendar";
 import { actionDueLabel, inActionRange, currentWeekRange, type ActionDateRange } from "@/lib/action-calendar";
 import { reportingDay } from "@/lib/home-momentum";
-import { fileFollowUp, portcoMatchKey, type Filing } from "@/lib/action-grouping";
+import { fileFollowUp, followUpsForWorkstream, portcoMatchKey, type Filing } from "@/lib/action-grouping";
 import { canUndoCompletion, completionPlan, dropReminders, restoreReminder, withRetry } from "@/lib/follow-up-completion";
 import { ACTION_SORTS, abbreviateTitle, companyKindVisible, sortActions, type ActionSort, type CompanyKind } from "@/lib/action-sort";
 
@@ -437,11 +437,8 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
   const cur = resolved || firstSel;
   const ws = cur?.kind === "ws" ? wsList.find((w) => w.gid === cur.id) || null : null;
   const r = cur?.kind === "fu" ? doneShown?.x || fuList.find((x) => x.id === cur.id) || null : null;
-  // Detail pane: follow-ups linked to this workstream first, falling back to the same company.
-  const wsGroup = ws ? groups.find((g) => g.ws.some((w) => w.gid === ws.gid)) : undefined;
-  const wsGroupBase = ws && wsGroup ? (wsGroup.linked.get(ws.gid) || [...wsGroup.general, ...[...wsGroup.linked.values()].flat()]) : [];
-  // Network follow-ups linked to this workstream are filed elsewhere but still listed here.
-  const wsGroupFu = ws && toggles.followups ? [...wsGroupBase, ...fuList.filter((x) => !wsGroupBase.includes(x) && (x.workstreamGid || (x.recordId?.startsWith("ws:") ? x.recordId.slice(3) : "")) === ws.gid)] : [];
+  // Detail pane: only follow-ups tagged to this workstream (wherever they are filed), never the rest of the company's.
+  const wsGroupFu = ws && toggles.followups ? followUpsForWorkstream(fuList, ws.gid) : [];
 
   const mergeRows = mergeSel.map((id) => fuList.find((x) => x.id === id)).filter(Boolean) as Reminder[];
   // Default each merged field to the first selected follow-up.
