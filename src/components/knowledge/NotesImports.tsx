@@ -45,8 +45,8 @@ import { quickCompleteInput } from "@/lib/quick-complete-note";
 
 function Tick({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 text-xs", ok ? "text-foreground" : "text-muted-foreground")}>
-      {ok ? <Check className="h-3.5 w-3.5 text-primary" /> : <X className="h-3.5 w-3.5 text-destructive" />}
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-muted-foreground">
+      {ok ? <Check className="h-3 w-3 text-primary" /> : <X className="h-3 w-3 text-destructive" />}
       {label}
     </span>
   );
@@ -517,40 +517,32 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
 
   return (
     <div className="px-3 py-2">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <button className="flex min-w-[260px] flex-1 items-center gap-2 text-left" onClick={onToggle}>
-          <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")} />
-          <Badge variant="outline" className="shrink-0 text-[10px]">{isActivity ? item.track || "Email" : item.source}</Badge>
-          {!isActivity && item.track === "Network" && <Badge variant="secondary" className="shrink-0 text-[10px]">NWK</Badge>}
-          <div>
-            <div className="text-sm font-medium">{item.title}</div>
-            <div className="text-xs text-muted-foreground">{item.date} · {item.portco || "No PortCo matched"}{item.author ? ` · From ${canonicalOwnerName(item.author)}` : ""}</div>
-          </div>
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <button className="flex min-w-[220px] flex-1 items-start gap-2 text-left" onClick={onToggle}>
+          <ChevronDown className={cn("mt-0.5 h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")} />
+          <span className="flex shrink-0 flex-col items-start gap-0.5">
+            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{isActivity ? item.track || "Email" : item.source}</Badge>
+            {!isActivity && item.track === "Network" && <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">NWK</Badge>}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium leading-5">{item.title}</span>
+            <span className="block text-[11px] text-muted-foreground">{item.date} · {item.portco || "No PortCo matched"}{item.author ? ` · From ${canonicalOwnerName(item.author)}` : ""}</span>
+          </span>
         </button>
-        {!isActivity && <Tick ok={item.saved} label="Saved" />}
-        {!isActivity && <Tick ok={item.copiedToDrive} label="Copied to Drive" />}
-        {isActivity && item.review && (
-          <Badge variant={item.review.status === "skipped" ? "outline" : "secondary"} className="text-[10px]">
-            {item.review.status === "skipped" ? "Skipped" : "Confirmed"}
-          </Badge>
-        )}
-        {item.source === "Granola" && <Tick ok={item.hasTranscript} label="Transcript included" />}
-        {item.source === "Granola" && <Tick ok={item.safeToDelete} label="Safe to delete" />}
-        <div className="flex gap-2 text-xs">
-          {item.driveUrl && (
-            <a className="inline-flex items-center gap-1 text-primary hover:underline" href={item.driveUrl} target="_blank" rel="noreferrer">
-              Drive <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-          {item.sourceUrl && item.source !== "Upload" && (
-            <a className="inline-flex items-center gap-1 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">
-              {item.source} <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {onQuickComplete && !item.review && <Button size="sm" variant="outline" className="h-7" disabled={completing || saving} onClick={onQuickComplete}>{completing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1 h-3.5 w-3.5" />}Mark complete</Button>}
-          {onActionNow && <Button size="sm" className="h-7" onClick={() => onActionNow(item)}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>}
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            {onQuickComplete && !item.review && <Button size="sm" variant="outline" className="h-7" disabled={completing || saving} onClick={onQuickComplete}>{completing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1 h-3.5 w-3.5" />}Mark complete</Button>}
+            {onActionNow && <Button size="sm" className="h-7" onClick={() => onActionNow(item)}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>}
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-x-2 text-[10px] leading-4">
+            {!isActivity && <Tick ok={item.saved} label="Saved" />}
+            {!isActivity && <Tick ok={item.copiedToDrive} label="In Drive" />}
+            {isActivity && item.review && <span className="text-muted-foreground">{item.review.status === "skipped" ? "Skipped" : "Confirmed"}</span>}
+            {item.source === "Granola" && <Tick ok={item.hasTranscript} label="Transcript" />}
+            {item.source === "Granola" && <Tick ok={item.safeToDelete} label="Safe to delete" />}
+            {item.driveUrl && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.driveUrl} target="_blank" rel="noreferrer">Drive <ExternalLink className="h-2.5 w-2.5" /></a>}
+            {item.sourceUrl && item.source !== "Upload" && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.source} <ExternalLink className="h-2.5 w-2.5" /></a>}
+          </div>
         </div>
       </div>
 

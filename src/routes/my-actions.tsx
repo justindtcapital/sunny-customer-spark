@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, GitBranch, Merge, Pencil, Plus, Trash2, Undo2, Sparkles } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ExternalLink, GitBranch, Merge, Pencil, Plus, Trash2, Undo2, Search, Sparkles } from "lucide-react";
 import { ActionsFilterBar, DEFAULT_INBOX, priorityShort, priorityTone, type BannerView, type InboxKind, type InboxToggles } from "@/components/actions/ActionsBanner";
 import { useLogoColor } from "@/lib/logo-color";
 import { CompanyLogo } from "@/components/dashboard/WorkstreamSummary";
@@ -122,26 +122,30 @@ function MyActionsPage() {
   const hiddenPriorities = picked.length ? priorities.filter((p) => !picked.includes(p)) : [];
 
   return (
-    <div className="w-full min-w-0 space-y-4 p-6">
+    <div className="w-full min-w-0 space-y-3 p-6 pt-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-semibold">My Actions</h1>
           <p className="text-sm text-muted-foreground">Workstreams and follow-ups by company, plus your notes and activity inbox.</p>
         </div>
-        <div className="flex flex-wrap items-start justify-end gap-4">
+        <div className="flex w-56 flex-col gap-1">
         <Select value={owner} onValueChange={(v) => set({ owner: v })}>
-          <SelectTrigger className="h-9 w-56"><SelectValue placeholder="Action owner" /></SelectTrigger>
+          <SelectTrigger className="h-8 w-full"><SelectValue placeholder="Action owner" /></SelectTrigger>
           <SelectContent>{ACTION_OWNERS.map((o) => <SelectItem key={o.name} value={o.name}>{o.name}</SelectItem>)}</SelectContent>
         </Select>
+        <div className="relative">
+          <Search className="absolute left-2 top-1.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Input className="h-7 pl-7 text-xs md:text-xs" placeholder="Search actions" value={listSearch} onChange={(e) => { setListSearch(e.target.value); if (tab === "notes") set({ tab: "actions" }); }} />
+        </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-stretch gap-x-4 gap-y-3 border-b border-border pb-3">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3 border-b border-border pb-3">
         <ActionCalendar compact owner={owner} range={dateRange} onChange={(r) => { setDateRange(r); toActions(); }} />
         <ActionsFilterBar view={view} onView={onView} counts={counts} inbox={inbox} onToggleInbox={onToggleInbox}
           kinds={kinds} kindCounts={kindCounts} onKinds={setKinds}
           priorities={priorities} picked={picked} onPicked={setPicked}
-          showWs={showWs} onShowWs={setShowWs} showActions={showActions} onShowActions={setShowActions} search={listSearch} onSearch={setListSearch} />
+          showWs={showWs} onShowWs={setShowWs} showActions={showActions} onShowActions={setShowActions} />
       </div>
 
       {!owner ? <p className="text-sm text-muted-foreground">Pick an action owner to see their inbox.</p> : <div role="tabpanel" id={`actions-${tab}`}>
