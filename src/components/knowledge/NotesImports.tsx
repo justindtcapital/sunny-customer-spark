@@ -41,6 +41,7 @@ import { MAX_MERGE } from "@/lib/contact-merge";
 import { MergeContactsDialog } from "@/components/crm/MergeContactsDialog";
 import { PeopleFinder } from "./PeopleFinder";
 import { OPERATIONS_FOLDER } from "@/lib/notes-filing";
+import { quickCompleteInput } from "@/lib/quick-complete-note";
 
 function Tick({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -186,6 +187,31 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
     await load();
   }
 
+  // One click: register the item as completed with what is already known; Undo puts it back.
+  const { workstreams: allWs } = useWorkstreams();
+  const partnerDirectory = usePartners();
+  const [completing, setCompleting] = useState("");
+  async function quickComplete(item: NoteInboxItem) {
+    setCompleting(item.recordId);
+    try {
+      await reviewNoteFn({ data: quickCompleteInput(item, email || "", kind, {
+        workstreamGids: new Set(allWs.map((w) => w.gid)),
+        partners: detectPartners(`${item.title} ${item.summary}`, partnerDirectory),
+      }) });
+      setOpenId(null);
+      setItems((xs) => xs.filter((x) => x.recordId !== item.recordId));
+      void qc.invalidateQueries({ queryKey: ["my-actions", "done"] });
+      toast.success("Marked complete — it's in Completed.", {
+        action: { label: "Undo", onClick: () => { void reopenNoteFn({ data: { recordId: item.recordId } }).then(() => load()).catch(() => toast.error("Couldn't undo — reopen it from History.")); } },
+      });
+      await load();
+    } catch (e) {
+      toast.error(`Couldn't mark complete: ${(e as Error).message}`);
+    } finally {
+      setCompleting("");
+    }
+  }
+
   const shown = useMemo(() => items.filter((i) =>
     (trackFilter === "all" || i.track === trackFilter) &&
     (!q.trim() || `${i.title} ${i.portco} ${i.summary}`.toLowerCase().includes(q.trim().toLowerCase())),
@@ -275,21 +301,28 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
             <div className="grid gap-3 lg:grid-cols-[minmax(280px,2fr)_3fr]">
               <div className="max-h-[75vh] divide-y divide-border overflow-y-auto rounded-md border border-border">
                 {shown.map((i) => (
-                  <button key={i.recordId} onClick={() => setOpenId(i.recordId)}
-                    className={cn("block w-full px-3 py-2 text-left hover:bg-muted/40", sel?.recordId === i.recordId && "bg-secondary/60")}>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="shrink-0 text-[10px]">{isActivity ? i.track || "Email" : i.source}</Badge>
-                      {!isActivity && i.track === "Network" && <Badge variant="secondary" className="shrink-0 text-[10px]">NWK</Badge>}
-                      <span className="truncate text-sm font-medium">{i.title}</span>
-                    </div>
-                    <div className="mt-0.5 truncate text-xs text-muted-foreground">{i.date} · {i.portco || "No PortCo matched"}{i.author ? ` · From ${canonicalOwnerName(i.author)}` : ""}</div>
-                  </button>
+                  <div key={i.recordId} className={cn("flex items-center hover:bg-muted/40", sel?.recordId === i.recordId && "bg-secondary/60")}>
+                    <button onClick={() => setOpenId(i.recordId)} className="block min-w-0 flex-1 px-3 py-2 text-left">
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="shrink-0 text-[10px]">{isActivity ? i.track || "Email" : i.source}</Badge>
+                        {!isActivity && i.track === "Network" && <Badge variant="secondary" className="shrink-0 text-[10px]">NWK</Badge>}
+                        <span className="truncate text-sm font-medium">{i.title}</span>
+                      </div>
+                      <div className="mt-0.5 truncate text-xs text-muted-foreground">{i.date} · {i.portco || "No PortCo matched"}{i.author ? ` · From ${canonicalOwnerName(i.author)}` : ""}</div>
+                    </button>
+                    {!i.review && (
+                      <Button size="icon" variant="ghost" className="mr-1 h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground" aria-label={`Mark complete: ${i.title}`} title="Mark complete"
+                        disabled={!!completing} onClick={() => void quickComplete(i)}>
+                        {completing === i.recordId ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                      </Button>
+                    )}
+                  </div>
                 ))}
               </div>
               <div className="max-h-[75vh] overflow-y-auto rounded-md border border-border lg:sticky lg:top-4">
                 {sel && (
                   <NoteRow kind={kind} canonicalCompanies={canonicalCompanies} key={sel.recordId} item={sel} open onToggle={() => {}} reviewer={email || ""}
-                    onActionNow={onActionNow} onDone={async () => { setOpenId(null); await load(); }} />
+                    onActionNow={onActionNow} onQuickComplete={() => void quickComplete(sel)} completing={!!completing} onDone={async () => { setOpenId(null); await load(); }} />
                 )}
               </div>
             </div>
@@ -306,6 +339,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
               onToggle={() => setOpenId((o) => (o === i.recordId ? null : i.recordId))}
               reviewer={email || ""}
               onActionNow={onActionNow}
+              onQuickComplete={() => void quickComplete(i)} completing={!!completing}
               onDone={async () => { setOpenId(null); await load(); }}
             />
           ))}
@@ -327,8 +361,10 @@ export function detectPortcos(text: string, names: string[]): string[] {
   });
 }
 
-function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, canonicalCompanies }: {
+function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, onQuickComplete, completing = false, canonicalCompanies }: {
   canonicalCompanies: string[];
+  /** One-click completion with the item's current tags. */
+  onQuickComplete?: () => void; completing?: boolean;
   kind: "notes" | "activity"; item: NoteInboxItem; open: boolean; onToggle: () => void; reviewer: string; onDone: () => Promise<void>;
   onActionNow?: (item: NoteInboxItem) => void;
 }) {
@@ -509,7 +545,10 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, ca
             </a>
           )}
         </div>
-        {onActionNow && <Button size="sm" variant="outline" className="ml-auto h-7" onClick={() => onActionNow(item)}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>}
+        <div className="ml-auto flex items-center gap-2">
+          {onQuickComplete && !item.review && <Button size="sm" variant="outline" className="h-7" disabled={completing || saving} onClick={onQuickComplete}>{completing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1 h-3.5 w-3.5" />}Mark complete</Button>}
+          {onActionNow && <Button size="sm" className="h-7" onClick={() => onActionNow(item)}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>}
+        </div>
       </div>
 
       {open && (
