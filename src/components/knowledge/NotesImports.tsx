@@ -224,26 +224,26 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
   ), [items, trackFilter, q]);
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-2 space-y-0 px-4 py-3 xl:flex-row xl:items-start xl:justify-between">
-        <div className="flex items-center gap-2">
-          <CardTitle className="text-base">{isActivity ? "Activity Review" : "Notes Imports"}</CardTitle>
-          <span className="text-xs text-muted-foreground">
+    <Card className="@container">
+      <CardHeader className="flex flex-col gap-1 space-y-0 px-4 py-2 @3xl:flex-row @3xl:items-start @3xl:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pt-1">
+          <CardTitle className="shrink-0 text-xs">{isActivity ? "Activity Review" : "Notes Imports"}</CardTitle>
+          <span className="text-[10px] text-muted-foreground">
             {loading ? "loading…" : history ? `${items.length} reviewed` : `${items.length} to review`}
             {actionOwner ? ` · ${isActivity ? "involving" : "imported by"} ${actionOwner}` : ""}
           </span>
         </div>
-        <div className="flex flex-col items-start gap-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" disabled={!!busy || !granolaConnected} onClick={syncGranola}>
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-0">
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {!isActivity && <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" disabled={!!busy || !granolaConnected} onClick={syncGranola}>
               {busy === "granola" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Sync Granola
             </Button>}
-            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" variant="outline" disabled={!!busy} onClick={syncDrive}>
+            {!isActivity && <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" variant="outline" disabled={!!busy} onClick={syncDrive}>
               {busy === "drive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Sync Drive
             </Button>}
-            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" variant="outline" ref={uploadTriggerRef} disabled={!!busy} onClick={() => setUploadOpen(true)}>
+            {!isActivity && <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" variant="outline" ref={uploadTriggerRef} disabled={!!busy} onClick={() => setUploadOpen(true)}>
               {busy === "upload" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
               Upload notes
             </Button>}
@@ -251,7 +251,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
               {busy === "mail" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Sync Mailbox
             </Button>}
-            <Button size="sm" className="h-7 px-2 text-xs" variant={history ? "secondary" : "ghost"} onClick={() => setHistory((h) => !h)}>
+            <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" variant={history ? "secondary" : "ghost"} onClick={() => setHistory((h) => !h)}>
               <History className="h-3.5 w-3.5" /> {history ? "Back to inbox" : "Show history"}
             </Button>
           </div>
