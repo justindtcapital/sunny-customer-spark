@@ -27,20 +27,22 @@ export function WorkstreamFieldEditor({
   value: string | string[];
   onChange: (v: string | string[]) => void;
   multiline?: boolean;
-  /** Multiple-choice fields collapse into a dropdown that shows only the current selection. */
+  /** Tight layout: small controls, and multiple-choice fields collapse into a dropdown showing only the current selection. */
   compact?: boolean;
 }) {
+  const size = compact ? "h-6 px-2 text-[10px] md:text-[10px]" : "h-7 text-[11px]";
+  const itemText = compact ? "text-[10px]" : "text-[11px]";
   if (meta.type === "enum") {
     const v = typeof value === "string" && value ? value : NONE;
     return (
       <Select value={v} onValueChange={(x) => onChange(x === NONE ? "" : x)}>
-        <SelectTrigger className="h-7 text-[11px]">
+        <SelectTrigger className={size}>
           <SelectValue placeholder="Not set" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NONE} className="text-[11px] italic">Not set</SelectItem>
+          <SelectItem value={NONE} className={`${itemText} italic`}>Not set</SelectItem>
           {(meta.options || []).map((o) => (
-            <SelectItem key={o.gid} value={o.gid} className="text-[11px]">{o.name}</SelectItem>
+            <SelectItem key={o.gid} value={o.gid} className={itemText}>{o.name}</SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -55,7 +57,7 @@ export function WorkstreamFieldEditor({
       <Popover>
         <PopoverTrigger asChild>
           <Button type="button" variant="outline" title={label}
-            className={`h-7 w-full justify-between gap-1 px-2 text-[11px] font-normal ${names.length === 0 ? "text-muted-foreground" : ""}`}>
+            className={`h-6 w-full justify-between gap-1 px-2 text-[10px] font-normal ${names.length === 0 ? "text-muted-foreground" : ""}`}>
             <span className="min-w-0 truncate">{label}</span>
             <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" />
           </Button>
@@ -63,7 +65,7 @@ export function WorkstreamFieldEditor({
         <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-56 p-1">
           <div className="max-h-64 overflow-y-auto">
             {options.map((o) => (
-              <label key={o.gid} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-[11px] hover:bg-muted">
+              <label key={o.gid} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-[10px] hover:bg-muted">
                 <Checkbox
                   checked={sel.includes(o.gid)}
                   onCheckedChange={(c) => onChange(c ? [...sel, o.gid] : sel.filter((g) => g !== o.gid))}
@@ -71,11 +73,11 @@ export function WorkstreamFieldEditor({
                 {o.name}
               </label>
             ))}
-            {options.length === 0 && <p className="px-2 py-1.5 text-[11px] italic text-muted-foreground">No choices set up</p>}
+            {options.length === 0 && <p className="px-2 py-1.5 text-[10px] italic text-muted-foreground">No choices set up</p>}
           </div>
           {sel.length > 0 && (
             <button type="button" onClick={() => onChange([])}
-              className="mt-1 w-full border-t border-border px-2 pt-1.5 pb-1 text-left text-[11px] italic text-muted-foreground hover:text-foreground">
+              className="mt-1 w-full border-t border-border px-2 pt-1.5 pb-1 text-left text-[10px] italic text-muted-foreground hover:text-foreground">
               Clear all
             </button>
           )}
@@ -109,10 +111,10 @@ export function WorkstreamFieldEditor({
   }
   const s = typeof value === "string" ? value : value.join(", ");
   if (meta.type === "number")
-    return <Input inputMode="decimal" className="h-7 text-[11px]" value={s} onChange={(e) => onChange(e.target.value)} />;
+    return <Input inputMode="decimal" className={size} value={s} onChange={(e) => onChange(e.target.value)} />;
   if (meta.type === "date")
-    return <Input type="date" className="h-7 text-[11px]" value={s} onChange={(e) => onChange(e.target.value)} />;
+    return <Input type="date" className={size} value={s} onChange={(e) => onChange(e.target.value)} />;
   if (multiline)
     return <Textarea className="min-h-[56px] text-[11px]" value={s} onChange={(e) => onChange(e.target.value)} />;
-  return <Input className="h-7 text-[11px]" value={s} onChange={(e) => onChange(e.target.value)} />;
+  return <Input className={size} value={s} onChange={(e) => onChange(e.target.value)} />;
 }

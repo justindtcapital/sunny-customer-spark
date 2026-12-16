@@ -142,10 +142,12 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }:
     onSaved(res.workstream);
   };
 
+  // Label on the left, control on the right; the fixed label width lines the controls up within a column.
+  const row = "grid min-w-0 grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-x-2";
   const field = (label: string, key: EditKey) => {
     const m = w.editable?.[key];
     return (
-      <div key={label} className="min-w-0 space-y-0.5">
+      <div key={label} className={row}>
         <p className="text-[10px] text-muted-foreground">{label}</p>
         {m && m.editable ? (
           <WorkstreamFieldEditor
@@ -155,7 +157,7 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }:
             onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
           />
         ) : (
-          <p className="text-[11px] italic text-muted-foreground/70">
+          <p className="min-w-0 truncate text-[10px] italic text-muted-foreground/70">
             {m ? `${String(w[key] || "Not set")} (read-only)` : "Not set"}
           </p>
         )}
@@ -166,15 +168,15 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }:
   const hasStakeholders = w.segment === "BD" || w.segment === "GTM";
   const dirty = Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || owner !== savedOwner || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "");
   const heading = (text: string) => <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground">{text}</p>;
-  const column = "min-w-0 space-y-2 rounded-md border border-border bg-muted/30 p-2.5";
+  const column = "min-w-0 space-y-1 rounded-md border border-border bg-muted/30 p-2";
 
   return (
-    <div className="@container space-y-2">
-      <div className="flex flex-wrap items-center justify-end gap-1 text-[10px] text-muted-foreground">
-        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle} aria-label="Edit title" title="Edit title"><Pencil className="h-3.5 w-3.5" /></Button>
+    <div className="@container space-y-1.5">
+      <div className={`flex flex-wrap items-center justify-end gap-0.5 text-[10px] text-muted-foreground ${inline ? "-mt-4" : ""}`}>
+        <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle} aria-label="Edit title" title="Edit title"><Pencil className="h-3.5 w-3.5" /></Button>
         {onDeleteClick && (
           <Button type="button" size="icon" variant="ghost" disabled={saving} onClick={onDeleteClick} aria-label="Delete workstream" title="Delete workstream"
-            className="h-7 w-7 text-destructive hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
+            className="h-6 w-6 text-destructive hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
         )}
         {meta}
       </div>
@@ -182,13 +184,13 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }:
       <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-3">
         <section className={column} aria-label="DTC workstream">
           {heading("DTC workstream")}
-          <div className="min-w-0 space-y-0.5">
+          <div className={row}>
             <p className="text-[10px] text-muted-foreground">Workstream owner</p>
             <Select value={owner || UNASSIGNED} onValueChange={(v) => setOwner(v === UNASSIGNED ? "" : v)}>
-              <SelectTrigger className="h-7 text-[11px]" aria-label="Workstream owner"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-6 px-2 text-[10px]" aria-label="Workstream owner"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={UNASSIGNED} className="text-[11px] italic">Unassigned</SelectItem>
-                {[...new Set([...OWNER_OPTIONS, ...(owner ? [owner] : [])])].map((o) => <SelectItem key={o} value={o} className="text-[11px]">{o}</SelectItem>)}
+                <SelectItem value={UNASSIGNED} className="text-[10px] italic">Unassigned</SelectItem>
+                {[...new Set([...OWNER_OPTIONS, ...(owner ? [owner] : [])])].map((o) => <SelectItem key={o} value={o} className="text-[10px]">{o}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -197,7 +199,7 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false, meta }:
         {hasStakeholders && (
           <section className={column} aria-label="Stakeholders">
             {heading("Stakeholders")}
-            <StakeholderPicker value={stakeholders} onChange={setStakeholders} />
+            <StakeholderPicker value={stakeholders} onChange={setStakeholders} compact />
           </section>
         )}
         <section className={`${column} ${hasStakeholders ? "" : "@2xl:col-span-2"}`} aria-label="Dell leverage">

@@ -23,7 +23,7 @@ export function parseStakeholders(text: string): Stakeholder[] {
     .map((name) => ({ name, email: "", where: "" }));
 }
 
-export function StakeholderPicker({ value, onChange }: { value: Stakeholder[]; onChange: (v: Stakeholder[]) => void }) {
+export function StakeholderPicker({ value, onChange, compact }: { value: Stakeholder[]; onChange: (v: Stakeholder[]) => void; /** Small text and controls, matching the compact workstream editor. */ compact?: boolean }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<PersonMatch[]>([]);
   const [searching, setSearching] = useState(false);
@@ -48,12 +48,12 @@ export function StakeholderPicker({ value, onChange }: { value: Stakeholder[]; o
   };
 
   return (
-    <div className="space-y-1.5">
+    <div className={compact ? "space-y-1" : "space-y-1.5"}>
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {value.map((s, i) => {
             const chip = (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/50 px-2 py-0.5 text-[11px]">
+              <span className={`inline-flex items-center gap-1 rounded-full border border-border bg-secondary/50 ${compact ? "px-1.5 text-[10px]" : "px-2 py-0.5 text-[11px]"}`}>
                 {s.name}
                 {s.where && <span className="text-[9px] text-muted-foreground">{s.where === "Network" ? "NWK" : s.where}</span>}
                 <button type="button" aria-label={`Remove ${s.name}`} onClick={() => onChange(value.filter((_, j) => j !== i))}><X className="h-3 w-3" /></button>
@@ -68,9 +68,9 @@ export function StakeholderPicker({ value, onChange }: { value: Stakeholder[]; o
         </div>
       )}
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Search className={`pointer-events-none absolute left-2 top-1/2 ${compact ? "h-3 w-3" : "h-3.5 w-3.5"} -translate-y-1/2 text-muted-foreground`} />
         <Input
-          className="h-8 pl-7 text-xs"
+          className={compact ? "h-6 pl-6 text-[10px] md:text-[10px]" : "h-8 pl-7 text-xs"}
           placeholder="Add a stakeholder…"
           aria-label="Search Network & Prospecting to add a stakeholder"
           value={q}
@@ -82,7 +82,7 @@ export function StakeholderPicker({ value, onChange }: { value: Stakeholder[]; o
         <div className="max-h-40 overflow-y-auto rounded-md border border-border bg-popover shadow-sm">
           {results.map((p, i) => (
             <button key={`${p.email || p.name}-${i}`} type="button" onClick={() => add(p)}
-              className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-muted">
+              className={`flex w-full items-center justify-between gap-2 ${compact ? "px-2 py-1 text-[10px]" : "px-2.5 py-1.5 text-xs"} text-left hover:bg-muted`}>
               <span className="min-w-0 truncate">{p.name}{p.company ? <span className="text-muted-foreground"> · {p.company}</span> : null}</span>
               <span className="shrink-0 rounded border border-border px-1 text-[9px] text-muted-foreground">{p.where}</span>
             </button>
