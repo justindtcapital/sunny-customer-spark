@@ -91,7 +91,10 @@ function MyActionsPage() {
   const navigate = Route.useNavigate();
   const tab: Tab = search.tab || "actions";
   const owner = ACTION_OWNERS.find((o) => o.name === search.owner)?.name || teamProfile(email)?.displayName || "";
-  const [ctx, setCtx] = useState<ActionContext | null>(null);
+  const [ctx, setCtxState] = useState<ActionContext | null>(null);
+  // Inbox items actioned with V.I.C. are also marked complete once the action is sent or logged.
+  const afterAction = useRef<(() => Promise<void>) | null>(null);
+  const setCtx = (c: ActionContext | null, complete?: () => Promise<void>) => { afterAction.current = complete || null; setCtxState(c); };
   const [counts, setCounts] = useState({ notes: 0, activity: 0 });
   const [inbox, setInbox] = useState<InboxToggles>(DEFAULT_INBOX);
   const [dateRange, setDateRange] = useState<ActionDateRange>(null);
@@ -152,6 +155,8 @@ function MyActionsPage() {
         // Drop the finished follow-up from the cached list instead of re-reading every sheet.
         const done = ctx;
         if (done) qc.setQueriesData<{ reminders?: { id: string; activityId?: string }[] }>({ queryKey: ["my-actions", "followups"] }, (d) => dropReminders(d, (r) => (!!done.followUpActivityId && r.activityId === done.followUpActivityId) || r.id === done.sourceId));
+        const finish = afterAction.current; afterAction.current = null;
+        if (finish) void finish();
         void qc.invalidateQueries({ queryKey: ["my-actions", "done"] });
         void qc.invalidateQueries({ queryKey: ["home-momentum"], refetchType: "none" });
       }} />
@@ -159,14 +164,14 @@ function MyActionsPage() {
   );
 }
 
-function NotesTab({ owner, show, onAction, onCounts }: { owner: string; show: InboxToggles; onAction: (c: ActionContext) => void; onCounts: (c: { notes: number; activity: number }) => void }) {
+function NotesTab({ owner, show, onAction, onCounts }: { owner: string; show: InboxToggles; onAction: (c: ActionContext, complete?: () => Promise<void>) => void; onCounts: (c: { notes: number; activity: number }) => void }) {
   const [, setN] = useState({ notes: 0, activity: 0 });
   const update = (k: "notes" | "activity", v: number) => setN((c) => { const next = { ...c, [k]: v }; onCounts(next); return next; });
   return (
     <div className="space-y-4">
       {!show.notes && !show.activity && <p className="text-sm text-muted-foreground">Tick Notes or Activity to see what's waiting for review.</p>}
-      <div className={show.notes ? "" : "hidden"}><NotesImports actionOwner={owner} onStats={(s) => update("notes", s.pending)} onActionNow={(i) => onAction(fromNote(i, "note"))} split /></div>
-      <div className={show.activity ? "" : "hidden"}><NotesImports kind="activity" actionOwner={owner} onStats={(s) => update("activity", s.pending)} onActionNow={(i) => onAction(fromNote(i, "activity"))} split /></div>
+      <div className={show.notes ? "" : "hidden"}><NotesImports actionOwner={owner} onStats={(s) => update("notes", s.pending)} onActionNow={(i, complete) => onAction(fromNote(i, "note"), complete)} split /></div>
+      <div className={show.activity ? "" : "hidden"}><NotesImports kind="activity" actionOwner={owner} onStats={(s) => update("activity", s.pending)} onActionNow={(i, complete) => onAction(fromNote(i, "activity"), complete)} split /></div>
     </div>
   );
 }

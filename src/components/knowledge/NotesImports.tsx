@@ -63,7 +63,8 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
   actionOwner?: string; kind?: "notes" | "activity"; onCount?: (n: number) => void; onItems?: (items: NoteInboxItem[]) => void;
   onStats?: (stats: { pending: number; reviewed: number }) => void;
   /** My Actions: show an Action Now button per item. */
-  onActionNow?: (item: NoteInboxItem) => void;
+  /** `complete` registers the item as completed (no toast) once the action is sent or logged. */
+  onActionNow?: (item: NoteInboxItem, complete: () => Promise<void>) => void;
   /** My Actions: inbox list on the left, selected item's review pane on the right. */
   split?: boolean;
 }) {
@@ -191,7 +192,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
   const { workstreams: allWs } = useWorkstreams();
   const partnerDirectory = usePartners();
   const [completing, setCompleting] = useState("");
-  async function quickComplete(item: NoteInboxItem) {
+  async function quickComplete(item: NoteInboxItem, quiet = false) {
     setCompleting(item.recordId);
     try {
       await reviewNoteFn({ data: quickCompleteInput(item, email || "", kind, {
@@ -201,7 +202,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
       setOpenId(null);
       setItems((xs) => xs.filter((x) => x.recordId !== item.recordId));
       void qc.invalidateQueries({ queryKey: ["my-actions", "done"] });
-      toast.success("Marked complete — it's in Completed.", {
+      if (!quiet) toast.success("Marked complete — it's in Completed.", {
         action: { label: "Undo", onClick: () => { void reopenNoteFn({ data: { recordId: item.recordId } }).then(() => load()).catch(() => toast.error("Couldn't undo — reopen it from History.")); } },
       });
       await load();
@@ -211,6 +212,8 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
       setCompleting("");
     }
   }
+
+  const actionNow = onActionNow ? (i: NoteInboxItem) => onActionNow(i, () => quickComplete(i, true)) : undefined;
 
   const shown = useMemo(() => items.filter((i) =>
     (trackFilter === "all" || i.track === trackFilter) &&
@@ -322,7 +325,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
               <div className="max-h-[75vh] overflow-y-auto rounded-md border border-border lg:sticky lg:top-4">
                 {sel && (
                   <NoteRow kind={kind} canonicalCompanies={canonicalCompanies} key={sel.recordId} item={sel} open onToggle={() => {}} reviewer={email || ""}
-                    onActionNow={onActionNow} onQuickComplete={() => void quickComplete(sel)} completing={!!completing} onDone={async () => { setOpenId(null); await load(); }} />
+                    onActionNow={actionNow} onQuickComplete={() => void quickComplete(sel)} completing={!!completing} onDone={async () => { setOpenId(null); await load(); }} />
                 )}
               </div>
             </div>
@@ -338,7 +341,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
               open={openId === i.recordId}
               onToggle={() => setOpenId((o) => (o === i.recordId ? null : i.recordId))}
               reviewer={email || ""}
-              onActionNow={onActionNow}
+              onActionNow={actionNow}
               onQuickComplete={() => void quickComplete(i)} completing={!!completing}
               onDone={async () => { setOpenId(null); await load(); }}
             />
