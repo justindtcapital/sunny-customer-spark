@@ -522,9 +522,9 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
   }
 
   return (
-    <div className="px-3 py-2">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-        <button className="flex min-w-[220px] flex-1 items-start gap-2 text-left" onClick={onToggle}>
+    <div className="@container px-3 py-2">
+      <div className="grid grid-cols-1 items-start gap-2 @md:grid-cols-[minmax(0,1fr)_auto]">
+        <button className="flex min-w-0 items-start gap-1.5 text-left" onClick={onToggle}>
           <ChevronDown className={cn("mt-0.5 h-4 w-4 shrink-0 transition-transform", !open && "-rotate-90")} />
           <span className="flex shrink-0 flex-col items-start gap-0.5">
             <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{isActivity ? item.track || "Email" : item.source}</Badge>
@@ -535,19 +535,23 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
             <span className="block text-[11px] text-muted-foreground">{item.date} · {item.portco || "No PortCo matched"}{item.author ? ` · From ${canonicalOwnerName(item.author)}` : ""}</span>
           </span>
         </button>
-        <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-          <div className="flex items-center gap-2">
-            {onQuickComplete && !item.review && <Button size="sm" variant="outline" className="h-7" disabled={completing || saving} onClick={onQuickComplete}>{completing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1 h-3.5 w-3.5" />}Mark complete</Button>}
-            {onActionNow && <Button size="sm" className="h-7" onClick={() => onActionNow(item)}><Sparkles className="h-3.5 w-3.5 mr-1" />Action with V.I.C.</Button>}
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5">
+          <div className="flex flex-col items-end gap-0.5">
+            {onActionNow && <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" aria-label="Action with V.I.C." onClick={() => onActionNow(item)}><Sparkles />Action w/ V.I.C.</Button>}
+            {onQuickComplete && !item.review && <Button size="sm" variant="outline" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" disabled={completing || saving} onClick={onQuickComplete}>{completing ? <Loader2 className="animate-spin" /> : <Check />}Mark complete</Button>}
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-x-2 text-[10px] leading-4">
-            {!isActivity && <Tick ok={item.saved} label="Saved" />}
-            {!isActivity && <Tick ok={item.copiedToDrive} label="In Drive" />}
-            {isActivity && item.review && <span className="text-muted-foreground">{item.review.status === "skipped" ? "Skipped" : "Confirmed"}</span>}
-            {item.source === "Granola" && <Tick ok={item.hasTranscript} label="Transcript" />}
-            {item.source === "Granola" && <Tick ok={item.safeToDelete} label="Safe to delete" />}
-            {item.driveUrl && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.driveUrl} target="_blank" rel="noreferrer">Drive <ExternalLink className="h-2.5 w-2.5" /></a>}
-            {item.sourceUrl && item.source !== "Upload" && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.source} <ExternalLink className="h-2.5 w-2.5" /></a>}
+          <div className="flex flex-col items-end gap-0 text-[9px] leading-3 [&_svg]:size-2.5">
+            <div className="flex items-center justify-end gap-1.5">
+              {!isActivity && <Tick ok={item.saved} label="Saved" />}
+              {!isActivity && <Tick ok={item.copiedToDrive} label="In Drive" />}
+              {isActivity && item.review && <span className="text-muted-foreground">{item.review.status === "skipped" ? "Skipped" : "Confirmed"}</span>}
+              {item.source === "Granola" && <Tick ok={item.hasTranscript} label="Transcript" />}
+            </div>
+            <div className="flex items-center justify-end gap-1.5">
+              {item.source === "Granola" && <Tick ok={item.safeToDelete} label="Safe to delete" />}
+              {item.driveUrl && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.driveUrl} target="_blank" rel="noreferrer">Drive <ExternalLink /></a>}
+              {item.sourceUrl && item.source !== "Upload" && <a className="inline-flex items-center gap-0.5 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">{item.source} <ExternalLink /></a>}
+            </div>
           </div>
         </div>
       </div>
