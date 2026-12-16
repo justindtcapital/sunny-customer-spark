@@ -4,6 +4,7 @@
 
 - Two new fields on every portfolio company: **Short tagline** (one line) and **Description** (a longer paragraph).
 - Both shown at the very top of the company detail pane on the PortCo page, tagline first, description beneath it.
+- The long description takes the place of the paragraph of company text shown there today; that old paragraph is removed, not shown alongside.
 - A single pencil beside them opens both for editing in place, with Save and Cancel. This is the only place they can be edited.
 - Your pasted list loaded into both fields for every company, replacing all prior descriptions.
 - Landscapes and the PortCo bullets added to emails read from these two fields and nothing else.
