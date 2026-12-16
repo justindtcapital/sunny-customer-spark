@@ -704,17 +704,20 @@ function ActionsTab({ owner, onAction, focusGid, focusFu, dateRange, toggles, hi
           <WorkstreamDetail key={ws.gid} w={ws}
             onSaved={() => { void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }}
             onDeleted={() => { setSel(null); void refresh(); void qc.invalidateQueries({ queryKey: ["my-actions", "done"] }); }} />
-          <WorkstreamTrail gid={ws.gid} company={ws.company} segment={ws.segment} />
           {wsGroupFu.length > 0 && <div className="space-y-1 border-t border-border pt-3">
             <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Follow-ups · {wsGroupFu.length}</div>
-            {wsGroupFu.map((x) => (
-              <button key={x.id} onClick={() => setSel({ kind: "fu", id: x.id })} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/40">
-                <Bullet kind="fu" company={ws.company} website={websites.get(ws.company) || ""} />
-                <span className="min-w-0 flex-1 truncate text-sm">{x.summary || `Follow up with ${x.person}`}</span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{x.due ? x.due.slice(0, 10) : "No date"}</span>
-              </button>
-            ))}
+            <div className="max-h-40 overflow-y-auto rounded-md border border-border bg-muted/20 p-1 text-[11px]">
+              {wsGroupFu.map((x) => { const d = actionDueLabel(x.due, today); return (
+                <button key={x.id} onClick={() => setSel({ kind: "fu", id: x.id })} className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-0.5 text-left hover:bg-muted/40">
+                  <Badge variant="outline" className="shrink-0 bg-background px-1 text-[11px]">Follow-up</Badge>
+                  <span className="min-w-0 truncate" title={x.summary || `Follow up with ${x.person}`}>{x.summary || `Follow up with ${x.person}`}</span>
+                  {x.person && <span title={x.person} className="max-w-40 shrink-0 truncate rounded-full border border-border bg-secondary/50 px-1.5">{x.person}</span>}
+                  <span title={d.overdue ? "Overdue" : undefined} className={`ml-auto shrink-0 pl-2 tabular-nums ${d.overdue ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{d.text}</span>
+                </button>
+              ); })}
+            </div>
           </div>}
+          <WorkstreamTrail gid={ws.gid} company={ws.company} segment={ws.segment} />
         </div> : r ? fuDetail(r) : <p className="text-sm text-muted-foreground">Select an action to see its details.</p>;
   const inline = (on: boolean) => !wide && on ? <div className="@container mb-2 mt-1 rounded-lg border border-border bg-card p-4 [overflow-wrap:anywhere]">{detailNode}</div> : null;
   const priChip = (p?: string) => p ? <span title={p} className={`shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold ${priorityTone(p)}`}>{priorityShort(p)}</span> : null;

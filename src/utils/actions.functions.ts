@@ -200,8 +200,8 @@ export const workstreamTrailFn = createServerFn({ method: "POST" }).middleware([
   .handler(async ({ data }) => {
     const k = await import("./knowledge.server");
     const { workstreamTrail } = await import("@/lib/workstream-trail");
-    const [activities, links, undoneRaw] = await Promise.all([k.listHarvestedActivities(), k.listWorkstreamLinks(), k.getHarvestState("action-undone")]);
-    return workstreamTrail({ ...data, activities, links, undone: new Set(undoneRaw.split(",").filter(Boolean)) });
+    const [activities, links, undoneRaw, records] = await Promise.all([k.listHarvestedActivities(), k.listWorkstreamLinks(), k.getHarvestState("action-undone"), k.listKnowledgeRecords().catch(() => [])]);
+    return workstreamTrail({ ...data, activities, links, records, undone: new Set(undoneRaw.split(",").filter(Boolean)) });
   });
 
 export const undoActionFn = createServerFn({ method: "POST" })

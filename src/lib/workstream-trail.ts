@@ -20,6 +20,9 @@ export interface TrailActivity {
 
 export interface TrailLink { recordId: string; workstreamGid: string; status: string }
 
+/** The saved note behind an activity: its Drive copy (textRef) and its summary. */
+export interface TrailRecord { recordId: string; textRef: string; summary: string }
+
 export interface TrailItem {
   id: string;
   date: string;
@@ -29,6 +32,8 @@ export interface TrailItem {
   person: string;
   owner: string;
   url: string;
+  /** True when url opens the team's Drive copy of the note rather than the original source. */
+  drive: boolean;
   direct: boolean;
 }
 
@@ -44,6 +49,8 @@ function labelFor(a: TrailActivity): TrailItem["label"] {
  * Recent activity for one workstream: rows filed against it (Action with V.I.C., linked notes)
  * plus the company's other activity on the same track. Open follow-ups are excluded (they are
  * already listed as follow-ups), undone actions are hidden, and multi-track actions show once.
+ * When the note behind an entry has a Drive copy, the entry links to that copy instead of the
+ * original source (e.g. Granola), and an empty activity summary falls back to the note's summary.
  */
 export function workstreamTrail(input: {
   gid: string;
@@ -52,10 +59,12 @@ export function workstreamTrail(input: {
   activities: TrailActivity[];
   links: TrailLink[];
   undone: Set<string>;
+  records?: TrailRecord[];
   limit?: number;
 }): TrailItem[] {
   const { gid, company, segment, activities, links, undone, limit = 8 } = input;
   const linked = new Set(links.filter((l) => l.workstreamGid === gid && (l.status === "matched" || l.status === "confirmed")).map((l) => l.recordId));
+  const records = new Map((input.records || []).map((r) => [r.recordId, r]));
   const key = portcoMatchKey(company);
   const seen = new Set<string>();
   const out: TrailItem[] = [];
@@ -68,10 +77,13 @@ export function workstreamTrail(input: {
     const otherTrack = (a.track === "BD" || a.track === "GTM") && (segment === "BD" || segment === "GTM") && a.track !== segment;
     if (!direct && (!sameCompany || otherTrack)) continue;
     seen.add(base);
+    const rec = records.get(a.recordId);
+    const driveId = (rec?.textRef || "").trim();
     out.push({
       id: base,
       date: (a.track === "Follow-up" ? a.resolvedAt || a.date : a.date || a.createdAt || "").slice(0, 10),
-      label: labelFor(a), title: a.title, summary: a.summary, person: a.person, owner: a.owner, url: a.sourceUrl, direct,
+      label: labelFor(a), title: a.title, summary: a.summary || rec?.summary || "", person: a.person, owner: a.owner,
+      url: driveId ? `https://drive.google.com/file/d/${driveId}/view` : a.sourceUrl, drive: !!driveId, direct,
     });
   }
   return out.sort((x, y) => y.date.localeCompare(x.date) || Number(y.direct) - Number(x.direct)).slice(0, limit);
