@@ -29,7 +29,7 @@ export function priorityShort(p: string) {
   return (m ? m[1]! : p.replace(/^\s*\d+\s*[:.)-]?\s*/, "")).trim();
 }
 
-const chipCls = (on: boolean) => cn("h-7 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors",
+const chipCls = (on: boolean) => cn("h-6 whitespace-nowrap rounded-md border px-1.5 text-[10px] font-medium transition-colors",
   on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:bg-accent/50");
 
 function Chip({ label, count, on, onClick }: { label: string; count?: number; on: boolean; onClick: () => void }) {
@@ -69,9 +69,9 @@ export function ActionsFilterBar({ view, onView, counts, inbox, onToggleInbox, k
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <RowLabel>Priority</RowLabel>
-        <button type="button" onClick={() => onPicked([])} className={cn("rounded-full border px-2 py-0.5 text-[11px] font-semibold", !picked.length ? "ring-2 ring-primary ring-offset-1 ring-offset-background" : "border-border text-muted-foreground")}>All</button>
+        <button type="button" onClick={() => onPicked([])} className={cn("h-6 rounded-full border px-1.5 text-[10px] font-medium", !picked.length ? "ring-2 ring-primary ring-offset-1 ring-offset-background" : "border-border text-muted-foreground")}>All</button>
         {pri.map((p) => <button key={p} type="button" title={p} aria-pressed={picked.includes(p)} onClick={() => { onPicked(toggle(picked, p)); onView("actions"); }}
-          className={cn("rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors", priorityTone(p), picked.includes(p) && "ring-2 ring-primary ring-offset-1 ring-offset-background")}>{priorityShort(p)}</button>)}
+          className={cn("h-6 rounded-full border px-1.5 text-[10px] font-medium transition-colors", priorityTone(p), picked.includes(p) && "ring-2 ring-primary ring-offset-1 ring-offset-background")}>{priorityShort(p)}</button>)}
         <label className="ml-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Checkbox checked={showWs} onCheckedChange={(v) => { onShowWs(v === true); onView("actions"); }} aria-label="Show workstreams" />Show workstreams
         </label>
