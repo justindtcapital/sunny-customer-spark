@@ -19,7 +19,7 @@ export function ConnectGranolaButton({ onChange }: { onChange: (connected: boole
   const [error, setError] = useState("");
   useEffect(() => { let active = true; void status().then((r) => { if (active) { setConnected(r.connected); onChange(r.connected); } }).catch(() => { if (active) onChange(false); }); return () => { active = false; }; }, [status, onChange]);
   return <>
-    <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Link2 className="h-3.5 w-3.5" />{connected ? "My Granola · Connected" : "Connect Granola"}</Button>
+    <Button size="sm" variant="link" className="h-5 gap-1 px-0 text-[10px] font-normal text-muted-foreground" onClick={() => setOpen(true)}><Link2 className="h-2.5 w-2.5" />{connected ? "My Granola · Connect again" : "My Granola · Connect"}</Button>
     <Dialog open={open} onOpenChange={(value) => { if (busy) return; setOpen(value); setApiKey(""); setError(""); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{connected ? "My Granola connection" : "Connect my Granola"}</DialogTitle></DialogHeader>

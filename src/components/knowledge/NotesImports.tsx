@@ -1,6 +1,6 @@
 // Notes Imports — one review inbox for every imported note (Granola, uploads,
 // Drive, workstream emails). Notes stay here until reviewed; reviewed notes
-// move to History. Granola is pulled only when "Import from Granola" is clicked.
+// move to History. Granola is pulled only when "Sync Granola" is clicked.
 
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -82,8 +83,10 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
   const [busy, setBusy] = useState("");
   const [history, setHistory] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const uploadTriggerRef = useRef<HTMLButtonElement>(null);
 
   const cbRef = useRef({ onCount, onItems, onStats });
   cbRef.current = { onCount, onItems, onStats };
@@ -222,7 +225,7 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+      <CardHeader className="flex flex-col gap-2 space-y-0 px-4 py-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="flex items-center gap-2">
           <CardTitle className="text-base">{isActivity ? "Activity Review" : "Notes Imports"}</CardTitle>
           <span className="text-xs text-muted-foreground">
@@ -230,41 +233,57 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
             {actionOwner ? ` · ${isActivity ? "involving" : "imported by"} ${actionOwner}` : ""}
           </span>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {!isActivity && <ConnectGranolaButton onChange={setGranolaConnected} />}
-          <Button size="sm" variant={history ? "secondary" : "ghost"} onClick={() => setHistory((h) => !h)}>
-            <History className="h-3.5 w-3.5" /> {history ? "Back to inbox" : "Show history"}
-          </Button>
-          {!isActivity && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => fileRef.current?.click()}>
-            {busy === "upload" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-            Upload notes
-          </Button>}
-          {!isActivity && <Button size="sm" variant="outline" disabled={!!busy} onClick={syncDrive}>
-            {busy === "drive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Import from Drive
-          </Button>}
-          {isActivity && <Button size="sm" variant="outline" disabled={!!busy} onClick={syncMailbox}>
-            {busy === "mail" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            Sync Mailbox
-          </Button>}
-          {granolaConnected && !isActivity && (
-            <Button size="sm" disabled={!!busy} onClick={syncGranola}>
+        <div className="flex flex-col items-start gap-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" disabled={!!busy || !granolaConnected} onClick={syncGranola}>
               {busy === "granola" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              {granolaProgress ? `Importing ${granolaProgress.done}${granolaProgress.total ? ` of ${granolaProgress.total}` : ""}…` : "Import from my Granola"}
+              Sync Granola
+            </Button>}
+            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" variant="outline" disabled={!!busy} onClick={syncDrive}>
+              {busy === "drive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Sync Drive
+            </Button>}
+            {!isActivity && <Button size="sm" className="h-7 px-2 text-xs" variant="outline" ref={uploadTriggerRef} disabled={!!busy} onClick={() => setUploadOpen(true)}>
+              {busy === "upload" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+              Upload notes
+            </Button>}
+            {isActivity && <Button size="sm" variant="outline" disabled={!!busy} onClick={syncMailbox}>
+              {busy === "mail" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Sync Mailbox
+            </Button>}
+            <Button size="sm" className="h-7 px-2 text-xs" variant={history ? "secondary" : "ghost"} onClick={() => setHistory((h) => !h)}>
+              <History className="h-3.5 w-3.5" /> {history ? "Back to inbox" : "Show history"}
             </Button>
-          )}
-          {granolaProgress && (
-            <div className="flex w-40 items-center gap-2">
-              <Progress value={granolaProgress.total ? (granolaProgress.done / granolaProgress.total) * 100 : 5} className="h-2" />
-            </div>
-          )}
-          <input
-            ref={fileRef} type="file" multiple accept=".md,.txt,.markdown,.vtt,.srt,.docx,.doc,.pdf,.rtf,text/plain,text/markdown" className="hidden"
-            onChange={(e) => { if (e.target.files?.length) void uploadFiles(e.target.files); e.target.value = ""; }}
-          />
+          </div>
+          {!isActivity && <ConnectGranolaButton onChange={setGranolaConnected} />}
+          {granolaProgress && <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+            <span>Importing {granolaProgress.done}{granolaProgress.total ? ` of ${granolaProgress.total}` : ""}…</span>
+            <Progress value={granolaProgress.total ? (granolaProgress.done / granolaProgress.total) * 100 : 5} className="h-1 w-24" />
+          </div>}
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
+      {!isActivity && <Dialog open={uploadOpen} onOpenChange={(open) => { setUploadOpen(open); setDrag(false); }}>
+        <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-lg" onCloseAutoFocus={(event) => { event.preventDefault(); uploadTriggerRef.current?.focus(); }}>
+          <DialogHeader>
+            <DialogTitle>Upload notes</DialogTitle>
+            <DialogDescription>Upload meeting notes or Meet transcripts. They’re filed by PortCo and tagged to you.</DialogDescription>
+          </DialogHeader>
+          <button type="button" disabled={!!busy}
+            onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); if (!busy) setDrag(true); }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => { e.preventDefault(); setDrag(false); if (!busy && e.dataTransfer.files.length) void uploadFiles(e.dataTransfer.files); }}
+            className={cn("flex min-h-36 flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground disabled:opacity-50", drag && "border-primary bg-primary/5 text-foreground")}
+          >
+            {busy === "upload" ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+            <span>{busy === "upload" ? "Uploading notes…" : "Drop meeting notes or transcripts here"}</span>
+            <span className="text-xs">or click to choose files (.docx, .pdf, .txt, .md, .vtt)</span>
+          </button>
+          <input ref={fileRef} type="file" multiple accept=".md,.txt,.markdown,.vtt,.srt,.docx,.doc,.pdf,.rtf,text/plain,text/markdown" className="hidden"
+            onChange={(e) => { if (e.target.files?.length) void uploadFiles(e.target.files); e.target.value = ""; }} />
+        </DialogContent>
+      </Dialog>}
+      <CardContent className="space-y-3 px-4 pb-4">
         {companyQuery.isError && <p className="text-xs text-destructive">The complete PortCo list could not be loaded. <Button size="sm" variant="link" onClick={() => void companyQuery.refetch()}>Retry</Button></p>}
         {isActivity && (
           <div className="flex flex-wrap items-center gap-2">
@@ -278,24 +297,11 @@ export function NotesImports({ actionOwner = "", kind = "notes", onCount, onItem
             <Input className="h-8 w-64 text-xs" placeholder="Search subject, PortCo, summary" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         )}
-        {!history && !isActivity && (
-          <div
-            onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void uploadFiles(e.dataTransfer.files); }}
-            className={cn(
-              "rounded-md border border-dashed border-border px-4 py-3 text-center text-xs text-muted-foreground",
-              drag && "border-primary bg-primary/5 text-foreground",
-            )}
-          >
-            Drop meeting notes or Meet transcripts here (.docx, .pdf, .txt, .md, .vtt) — they're filed by PortCo and tagged to you
-          </div>
-        )}
         {!loading && items.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {isActivity
               ? history ? "No reviewed activity yet." : "No new tracked emails to review."
-              : history ? "No reviewed notes yet." : "Nothing to review. Import from Granola or upload notes."}
+              : history ? "No reviewed notes yet." : "Nothing to review. Sync Granola or upload notes."}
           </p>
         )}
         {split ? (() => {
