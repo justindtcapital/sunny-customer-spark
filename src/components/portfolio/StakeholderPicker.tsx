@@ -71,7 +71,8 @@ export function StakeholderPicker({ value, onChange }: { value: Stakeholder[]; o
         <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="h-8 pl-7 text-xs"
-          placeholder="Search Network & Prospecting to add a stakeholder…"
+          placeholder="Add a stakeholder…"
+          aria-label="Search Network & Prospecting to add a stakeholder"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />

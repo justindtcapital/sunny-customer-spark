@@ -9,6 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { ChevronsUpDown } from "lucide-react";
 
 const NONE = "__none__";
 
@@ -18,11 +21,14 @@ export function WorkstreamFieldEditor({
   value,
   onChange,
   multiline,
+  compact,
 }: {
   meta: WorkstreamFieldMeta;
   value: string | string[];
   onChange: (v: string | string[]) => void;
   multiline?: boolean;
+  /** Multiple-choice fields collapse into a dropdown that shows only the current selection. */
+  compact?: boolean;
 }) {
   if (meta.type === "enum") {
     const v = typeof value === "string" && value ? value : NONE;
@@ -38,6 +44,43 @@ export function WorkstreamFieldEditor({
           ))}
         </SelectContent>
       </Select>
+    );
+  }
+  if (meta.type === "multi_enum" && compact) {
+    const sel = Array.isArray(value) ? value : [];
+    const options = meta.options || [];
+    const names = options.filter((o) => sel.includes(o.gid)).map((o) => o.name);
+    const label = names.length === 0 ? "Not set" : names.join(", ");
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="outline" title={label}
+            className={`h-7 w-full justify-between gap-1 px-2 text-[11px] font-normal ${names.length === 0 ? "text-muted-foreground" : ""}`}>
+            <span className="min-w-0 truncate">{label}</span>
+            <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-56 p-1">
+          <div className="max-h-64 overflow-y-auto">
+            {options.map((o) => (
+              <label key={o.gid} className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-[11px] hover:bg-muted">
+                <Checkbox
+                  checked={sel.includes(o.gid)}
+                  onCheckedChange={(c) => onChange(c ? [...sel, o.gid] : sel.filter((g) => g !== o.gid))}
+                />
+                {o.name}
+              </label>
+            ))}
+            {options.length === 0 && <p className="px-2 py-1.5 text-[11px] italic text-muted-foreground">No choices set up</p>}
+          </div>
+          {sel.length > 0 && (
+            <button type="button" onClick={() => onChange([])}
+              className="mt-1 w-full border-t border-border px-2 pt-1.5 pb-1 text-left text-[11px] italic text-muted-foreground hover:text-foreground">
+              Clear all
+            </button>
+          )}
+        </PopoverContent>
+      </Popover>
     );
   }
   if (meta.type === "multi_enum") {

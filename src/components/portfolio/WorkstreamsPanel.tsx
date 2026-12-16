@@ -128,52 +128,76 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
     onSaved(res.workstream);
   };
 
-  return (
-    <div className="space-y-2">
-      {editingTitle && <div className="space-y-1 border-b border-border pb-3"><Label htmlFor={`workstream-title-${w.gid}`}>Workstream title</Label><Input id={`workstream-title-${w.gid}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></div>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
-        {keys.map(([label, key]) => {
-          const m = w.editable?.[key];
-          return (
-            <div key={label} className="space-y-0.5">
-              <p className="text-[10px] text-muted-foreground">{label}</p>
-              {m && m.editable ? (
-                <WorkstreamFieldEditor
-                  meta={m}
-                  value={key in draft ? draft[key]! : m.value}
-                  multiline={key === "dellStakeholders"}
-                  onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
-                />
-              ) : (
-                <p className="text-[11px] italic text-muted-foreground/70">
-                  {m ? `${String(w[key] || "Not set")} (read-only)` : "Not set"}
-                </p>
-              )}
-            </div>
-          );
-        })}
+  const field = (label: string, key: EditKey) => {
+    const m = w.editable?.[key];
+    return (
+      <div key={label} className="min-w-0 space-y-0.5">
+        <p className="text-[10px] text-muted-foreground">{label}</p>
+        {m && m.editable ? (
+          <WorkstreamFieldEditor
+            meta={m}
+            value={key in draft ? draft[key]! : m.value}
+            compact
+            onChange={(v) => setDraft((d) => ({ ...d, [key]: v }))}
+          />
+        ) : (
+          <p className="text-[11px] italic text-muted-foreground/70">
+            {m ? `${String(w[key] || "Not set")} (read-only)` : "Not set"}
+          </p>
+        )}
       </div>
-      {(w.segment === "BD" || w.segment === "GTM") && (
-        <div className="space-y-0.5">
-          <p className="text-[10px] text-muted-foreground">Stakeholders &amp; contacts</p>
-          <StakeholderPicker value={stakeholders} onChange={setStakeholders} />
-        </div>
-      )}
-      <label className="flex items-center gap-1.5 text-[11px]">
-        <Checkbox checked={completed} onCheckedChange={(c) => setCompleted(c === true)} />
-        Mark workstream complete
-      </label>
+    );
+  };
+  const program = keys.slice(2);
+  const labelOf = (key: EditKey) => program.find(([, k]) => k === key)?.[0];
+  const pick = (...ks: EditKey[]) => ks.flatMap((k) => { const l = labelOf(k); return l ? [[l, k] as [string, EditKey]] : []; });
+  // Right column: Dell leverage first, then go-to-market details (GTM) — every program field still appears once.
+  const dellGroup = w.segment === "GTM" ? pick("gtmMaturity") : w.segment === "BD" ? pick("targets", "sellInStatus", "maturity") : [];
+  const gtmGroup = w.segment === "GTM" ? pick("sageTapStatus", "category") : [];
+  const placed = new Set([...dellGroup, ...gtmGroup].map(([, k]) => k));
+  const otherGroup = program.filter(([, k]) => !placed.has(k));
+  const hasStakeholders = w.segment === "BD" || w.segment === "GTM";
+  const dirty = Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || completed !== w.completed || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "");
+  const heading = (text: string) => <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground">{text}</p>;
+  const column = "min-w-0 space-y-2 rounded-md border border-border bg-muted/30 p-2.5";
+
+  return (
+    <div className="@container space-y-2">
+      {editingTitle && <div className="space-y-1 border-b border-border pb-3"><Label htmlFor={`workstream-title-${w.gid}`}>Workstream title</Label><Input id={`workstream-title-${w.gid}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} /></div>}
+      <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-3">
+        <section className={column} aria-label="DTC workstream">
+          {heading("DTC workstream")}
+          {keys.slice(0, 2).map(([label, key]) => field(label, key))}
+          <label className="flex items-center gap-1.5 pt-1 text-[11px]">
+            <Checkbox checked={completed} onCheckedChange={(c) => setCompleted(c === true)} />
+            Mark workstream complete
+          </label>
+        </section>
+        {hasStakeholders && (
+          <section className={column} aria-label="Stakeholders">
+            {heading("Stakeholders")}
+            <StakeholderPicker value={stakeholders} onChange={setStakeholders} />
+          </section>
+        )}
+        {(dellGroup.length > 0 || gtmGroup.length > 0 || otherGroup.length > 0) && (
+          <section className={`${column} ${hasStakeholders ? "" : "@2xl:col-span-2"}`} aria-label="Dell leverage and go-to-market">
+            {dellGroup.length > 0 && <>{heading("Dell leverage")}{dellGroup.map(([l, k]) => field(l, k))}</>}
+            {gtmGroup.length > 0 && <div className={dellGroup.length > 0 ? "space-y-2 border-t border-border pt-2" : "space-y-2"}>{heading("Go-to-market")}{gtmGroup.map(([l, k]) => field(l, k))}</div>}
+            {otherGroup.length > 0 && <div className={dellGroup.length + gtmGroup.length > 0 ? "space-y-2 border-t border-border pt-2" : "space-y-2"}>{heading("Details")}{otherGroup.map(([l, k]) => field(l, k))}</div>}
+          </section>
+        )}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle}><Pencil className="h-3.5 w-3.5" />Edit title</Button>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-muted-foreground" disabled={saving} onClick={() => setEditingTitle((v) => !v)} aria-expanded={editingTitle}><Pencil className="h-3.5 w-3.5" />Edit title</Button>
           {onDeleteClick && (
             <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDeleteClick}
-              className="h-8 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
+              className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
               <Trash2 className="h-3.5 w-3.5" />Delete
             </Button>
           )}
         </div>
-        {(!inline || Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || completed !== w.completed || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "")) && <div className="flex justify-end gap-2">
+        {(!inline || dirty) && <div className="flex justify-end gap-2">
           <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setCompleted(w.completed); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
             Cancel
           </Button>
