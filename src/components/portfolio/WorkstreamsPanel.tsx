@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import type { Workstream } from "@/lib/workstream-parse";
-import { PROGRAM_FIELDS, workstreamBarStatus, initialsOf } from "@/lib/workstream-parse";
+import { PROGRAM_FIELDS, workstreamBarStatus, initialsOf, statusMarksComplete } from "@/lib/workstream-parse";
+import { OWNER_OPTIONS } from "@/lib/portco-fields-schema";
+import { canonicalOwnerName } from "@/lib/user-ownership";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StakeholderPicker, parseStakeholders, type Stakeholder } from "./StakeholderPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Pencil, Trash2 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { SWD_STATUS_FIELD } from "@/lib/sell-with-dell-status";
@@ -77,6 +79,10 @@ function FieldGrid({ items }: { items: Array<[string, string]> }) {
 }
 
 type EditKey = keyof Workstream;
+const UNASSIGNED = "__unassigned__";
+/** Chosen option names for a field value (options are keyed by id, statuses are judged by name). */
+const optionNames = (m: { options?: Array<{ gid: string; name: string }> }, v: string | string[]) =>
+  (Array.isArray(v) ? v : v ? [v] : []).map((x) => m.options?.find((o) => o.gid === x)?.name ?? x);
 
 function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: Workstream; onSaved: (w: Workstream) => void; onCancel: () => void; onDeleteClick?: () => void; inline?: boolean }) {
   const save = useServerFn(updateWorkstreamFn);
@@ -86,12 +92,15 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
   const keys: Array<[string, EditKey]> = [
     ["Work stream status", "workstreamStatus"],
     ["Work stream priority", "workstreamPriority"],
-    // Stakeholders get a dedicated people picker below, not the free-text editor.
-    ...PROGRAM_FIELDS[w.segment].filter(([, k]) => k !== "dellStakeholders"),
+    // Dell leverage is the same three fields for every workstream; stakeholders use the people picker.
+    ["Dell targets", "targets"],
+    ["Sell-in status", "sellInStatus"],
+    ["Sell With Dell status", "maturity"],
   ];
   const [draft, setDraft] = useState<Record<string, string | string[]>>({});
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>(() => parseStakeholders(String(w.dellStakeholders || "")));
-  const [completed, setCompleted] = useState(w.completed);
+  const savedOwner = canonicalOwnerName(w.owner);
+  const [owner, setOwner] = useState(savedOwner);
   const [saving, setSaving] = useState(false);
 
   const onSave = async () => {
@@ -107,12 +116,17 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
     const stakeholderNames = stakeholders.map((s) => s.name).join(", ");
     if (sm && stakeholderNames !== String(w.dellStakeholders || "") && !sameValue(stakeholderNames, sm.value))
       changes.push({ gid: sm.gid, type: sm.type, original: sm.value, value: stakeholderNames });
-    const completedChanged = completed !== w.completed;
+    // Completion follows the status: picking "Complete" closes the workstream, moving off it reopens it.
+    const sm2 = w.editable?.workstreamStatus;
+    const statusChange = sm2 ? changes.find((c) => c.gid === sm2.gid) : undefined;
+    const completed = statusChange ? statusMarksComplete(optionNames(sm2!, statusChange.value)) : w.completed;
+    const completedChanged = !!statusChange && (completed !== w.completed || completed);
+    const ownerChanged = owner !== savedOwner;
     const titleChanged = title.trim() !== (w.name || w.rawName);
-    if (!changes.length && !completedChanged && !titleChanged) return onCancel();
+    if (!changes.length && !completedChanged && !titleChanged && !ownerChanged) return onCancel();
     setSaving(true);
     const res = await save({
-      data: { gid: w.gid, changes, completed: completedChanged ? completed : undefined, title: titleChanged ? { original: w.rawName, value: title.trim() } : undefined },
+      data: { gid: w.gid, changes, completed: completedChanged ? completed : undefined, title: titleChanged ? { original: w.rawName, value: title.trim() } : undefined, owner: ownerChanged ? { original: w.owner, value: owner } : undefined },
     }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     setSaving(false);
     if (!res.ok) {
@@ -148,16 +162,9 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
       </div>
     );
   };
-  const program = keys.slice(2);
-  const labelOf = (key: EditKey) => program.find(([, k]) => k === key)?.[0];
-  const pick = (...ks: EditKey[]) => ks.flatMap((k) => { const l = labelOf(k); return l ? [[l, k] as [string, EditKey]] : []; });
-  // Right column: Dell leverage first, then go-to-market details (GTM) — every program field still appears once.
-  const dellGroup = w.segment === "GTM" ? pick("gtmMaturity") : w.segment === "BD" ? pick("targets", "sellInStatus", "maturity") : [];
-  const gtmGroup = w.segment === "GTM" ? pick("sageTapStatus", "category") : [];
-  const placed = new Set([...dellGroup, ...gtmGroup].map(([, k]) => k));
-  const otherGroup = program.filter(([, k]) => !placed.has(k));
+  const dellGroup = keys.slice(2);
   const hasStakeholders = w.segment === "BD" || w.segment === "GTM";
-  const dirty = Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || completed !== w.completed || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "");
+  const dirty = Object.keys(draft).length > 0 || title.trim() !== (w.name || w.rawName) || owner !== savedOwner || stakeholders.map((s) => s.name).join(", ") !== String(w.dellStakeholders || "");
   const heading = (text: string) => <p className="text-[10px] font-semibold uppercase tracking-wider text-foreground">{text}</p>;
   const column = "min-w-0 space-y-2 rounded-md border border-border bg-muted/30 p-2.5";
 
@@ -167,11 +174,17 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
       <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-3">
         <section className={column} aria-label="DTC workstream">
           {heading("DTC workstream")}
+          <div className="min-w-0 space-y-0.5">
+            <p className="text-[10px] text-muted-foreground">Workstream owner</p>
+            <Select value={owner || UNASSIGNED} onValueChange={(v) => setOwner(v === UNASSIGNED ? "" : v)}>
+              <SelectTrigger className="h-7 text-[11px]" aria-label="Workstream owner"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={UNASSIGNED} className="text-[11px] italic">Unassigned</SelectItem>
+                {[...new Set([...OWNER_OPTIONS, ...(owner ? [owner] : [])])].map((o) => <SelectItem key={o} value={o} className="text-[11px]">{o}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           {keys.slice(0, 2).map(([label, key]) => field(label, key))}
-          <label className="flex items-center gap-1.5 pt-1 text-[11px]">
-            <Checkbox checked={completed} onCheckedChange={(c) => setCompleted(c === true)} />
-            Mark workstream complete
-          </label>
         </section>
         {hasStakeholders && (
           <section className={column} aria-label="Stakeholders">
@@ -179,13 +192,10 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
             <StakeholderPicker value={stakeholders} onChange={setStakeholders} />
           </section>
         )}
-        {(dellGroup.length > 0 || gtmGroup.length > 0 || otherGroup.length > 0) && (
-          <section className={`${column} ${hasStakeholders ? "" : "@2xl:col-span-2"}`} aria-label="Dell leverage and go-to-market">
-            {dellGroup.length > 0 && <>{heading("Dell leverage")}{dellGroup.map(([l, k]) => field(l, k))}</>}
-            {gtmGroup.length > 0 && <div className={dellGroup.length > 0 ? "space-y-2 border-t border-border pt-2" : "space-y-2"}>{heading("Go-to-market")}{gtmGroup.map(([l, k]) => field(l, k))}</div>}
-            {otherGroup.length > 0 && <div className={dellGroup.length + gtmGroup.length > 0 ? "space-y-2 border-t border-border pt-2" : "space-y-2"}>{heading("Details")}{otherGroup.map(([l, k]) => field(l, k))}</div>}
-          </section>
-        )}
+        <section className={`${column} ${hasStakeholders ? "" : "@2xl:col-span-2"}`} aria-label="Dell leverage">
+          {heading("Dell leverage")}
+          {dellGroup.map(([l, k]) => field(l, k))}
+        </section>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1">
@@ -198,7 +208,7 @@ function EditView({ w, onSaved, onCancel, onDeleteClick, inline = false }: { w: 
           )}
         </div>
         {(!inline || dirty) && <div className="flex justify-end gap-2">
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setCompleted(w.completed); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setTitle(w.name || w.rawName); setEditingTitle(false); if (inline) { setDraft({}); setOwner(savedOwner); setStakeholders(parseStakeholders(String(w.dellStakeholders || ""))); } else onCancel(); }} disabled={saving}>
             Cancel
           </Button>
           <Button size="sm" className="h-7 text-xs" onClick={onSave} disabled={saving || !title.trim()}>

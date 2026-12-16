@@ -145,6 +145,11 @@ export function workstreamBarStatus(w: Pick<Workstream, "completed" | "workstrea
   return w.completed || /^(complete|completed)$/i.test(status) ? "Completed" : status || "Not set";
 }
 
+/** A chosen status closes the workstream only when it is exactly "Complete" — "Working to Complete" stays open. */
+export function statusMarksComplete(status: string | string[]): boolean {
+  return (Array.isArray(status) ? status : status.split(",")).some((s) => /^(complete|completed)$/i.test(s.trim()));
+}
+
 /** True only when the workstream is actually completed — "Working to Complete" is still active. */
 export function isWorkstreamCompleted(w: Pick<Workstream, "completed" | "workstreamStatus">): boolean {
   return workstreamBarStatus(w) === "Completed";
