@@ -11,7 +11,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Building2, Loader2, Search, Users, Sparkles } from "lucide-react";
@@ -50,7 +49,6 @@ export function AddPortfolioCompanyDialog({
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [focusArea, setFocusArea] = useState("");
   const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [looking, setLooking] = useState(false);
   const [lookupNote, setLookupNote] = useState("");
@@ -61,7 +59,7 @@ export function AddPortfolioCompanyDialog({
 
   const reset = () => {
     setName(""); setWebsite(""); setLinkedinUrl(""); setFocusArea(""); setLocation("");
-    setDescription(""); setBusy(false); setLooking(false); setLookupNote("");
+    setBusy(false); setLooking(false); setLookupNote("");
     setPeople(null); setPeopleError(""); setPicked(new Set());
   };
 
@@ -99,7 +97,6 @@ export function AddPortfolioCompanyDialog({
       if (!linkedinUrl.trim() && r.linkedinUrl) setLinkedinUrl(r.linkedinUrl);
       if (!focusArea.trim() && r.focusArea) setFocusArea(r.focusArea);
       if (!location.trim() && r.location) setLocation(r.location);
-      if (r.description) setDescription(r.description);
       setLookupNote(
         [r.sources.length ? `Filled from ${r.sources.join(", ")}.` : "", ...r.warnings].filter(Boolean).join(" "),
       );
@@ -140,7 +137,6 @@ export function AddPortfolioCompanyDialog({
           linkedinUrl: linkedinUrl.trim(),
           focusArea: focusArea.trim(),
           location: location.trim(),
-          description: description.trim(),
         },
       });
       let added = 0;
@@ -240,12 +236,6 @@ export function AddPortfolioCompanyDialog({
           <div>
             <Label className={labelClass}>HQ</Label>
             <Input className="h-8 text-sm" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="San Jose, CA" />
-          </div>
-          <div className="col-span-2">
-            <Label className={labelClass}>
-              Summary {description && <Sparkles className="inline h-3 w-3 ml-1" />}
-            </Label>
-            <Textarea className="text-sm min-h-[80px]" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What the company does…" />
           </div>
 
           <div className="col-span-2 rounded-md border border-border p-3 space-y-2">

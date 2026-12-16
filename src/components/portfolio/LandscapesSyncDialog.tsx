@@ -118,7 +118,7 @@ export function LandscapesSyncDialog({ open, onOpenChange }: LandscapesSyncDialo
               <div className="flex flex-wrap items-center gap-3">
                 <span><strong className="text-foreground">{data.activeCount}</strong> active</span>
                 <span><strong className="text-foreground">{data.exitedCount}</strong> exited (hidden)</span>
-                <span><strong className="text-foreground">{data.approvedSummaryCount}</strong> approved taglines</span>
+                <span><strong className="text-foreground">{data.approvedSummaryCount}</strong> taglines</span>
                 <Badge variant={readyToPush ? "default" : "secondary"} className="text-[11px]">
                   {readyToPush ? "Webhook connected" : "Waiting for Landscapes receiver"}
                 </Badge>

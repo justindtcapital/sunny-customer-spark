@@ -72,6 +72,7 @@ import { matchActivitiesToCompany } from "@/lib/activity-match";
 import type { PortcoIntelResult, PortcoBriefResult } from "@/utils/sumble.server";
 import { CustomerDiscoveryPanel } from "./CustomerDiscoveryPanel";
 import { EditPortfolioCompanyDialog } from "./EditPortfolioCompanyDialog";
+import { PortcoDescriptionBlock } from "./PortcoDescriptionBlock";
 import { AddWorkstreamDialog } from "./AddWorkstreamDialog";
 import { PortcoSignalsPanel } from "./PortcoSignalsPanel";
 import { StatSection } from "./StatSection";
@@ -383,10 +384,7 @@ export function PortfolioDetail({
                   </Button>
                 </section>
               )}
-              {/* Description */}
-              <section className="border-b border-border pb-4">
-                <p className="text-sm text-muted-foreground">{company.description}</p>
-              </section>
+              <PortcoDescriptionBlock company={company} canEdit={isSheetBacked} {...(onCompanyUpdate ? { onSaved: onCompanyUpdate } : {})} />
 
               {/* Company Info */}
               <section className="border-b border-border pb-6">

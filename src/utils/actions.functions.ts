@@ -4,12 +4,13 @@ import { requireTeamAuth } from "./team-auth";
 
 export const fetchPortcoListFn = createServerFn({ method: "GET" }).handler(async () => {
   try {
-    const { loadPortcoList } = await import("./portco-list.server");
-    const { list, file } = await loadPortcoList();
-    return { list, file, error: "" };
+    // Fresh read: the PortCo page's tagline is the one source for email bullets.
+    const { buildPortfolioCompanies } = await import("./sheets.server");
+    const list = (await buildPortfolioCompanies(true)).map((c) => ({ name: c.name, website: c.website, summary: c.tagline || "" }));
+    return { list, file: "PortCo taglines", error: "" };
   } catch (e) {
     console.error("[portco-list]", e);
-    return { list: [], file: "", error: e instanceof Error ? e.message : "PortCo List unavailable" };
+    return { list: [], file: "", error: e instanceof Error ? e.message : "PortCo taglines unavailable" };
   }
 });
 

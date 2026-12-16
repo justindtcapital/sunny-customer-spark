@@ -24,7 +24,7 @@ export const previewLandscapesSyncFn = createServerFn({ method: "GET" })
       generatedAt: payload.generated_at,
       activeCount: payload.active_count,
       exitedCount: payload.exited_count,
-      approvedSummaryCount: rows.filter((r) => r.summary_source === "portco_list").length,
+      approvedSummaryCount: rows.filter((r) => r.summary_source === "crm").length,
       rows,
       config,
     };

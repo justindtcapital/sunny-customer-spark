@@ -17,7 +17,6 @@ export async function saveCompanyDomains(
         website: company.website,
         focusArea: company.sector,
         location: company.location,
-        description: company.description,
         domainAliases: patch.domainAliases ? parseDomainList(patch.domainAliases) : undefined,
         dismissedDomains: patch.dismissedDomains ? parseDomainList(patch.dismissedDomains) : undefined,
         upsertNew: company.id.startsWith("asana-pc-"),

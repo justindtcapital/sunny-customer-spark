@@ -121,7 +121,6 @@ export const addPortfolioCompany = createServerFn({ method: "POST" })
       website?: string;
       focusArea?: string;
       location?: string;
-      description?: string;
       linkedinUrl?: string;
     }) => data,
   )
@@ -133,7 +132,6 @@ export const addPortfolioCompany = createServerFn({ method: "POST" })
       website: data.website,
       focusArea: data.focusArea,
       location: data.location,
-      description: data.description,
     });
     const { notifyLandscapesInBackground } = await import("./landscapes-sync.server");
     await notifyLandscapesInBackground(`add:${data.name}`, context.teamEmail);
@@ -150,7 +148,6 @@ export const updatePortfolioCompany = createServerFn({ method: "POST" })
       website?: string;
       focusArea?: string;
       location?: string;
-      description?: string;
       /** Verified alternate email domains (team-only; logged). */
       domainAliases?: string[];
       /** Dismissed domain suggestions. */

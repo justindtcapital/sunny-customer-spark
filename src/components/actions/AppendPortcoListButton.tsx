@@ -26,7 +26,7 @@ export function AppendPortcoListButton({ preselected = [], onAppend, size = "sm"
   const shown = list.filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase()));
   const apply = () => {
     const r = formatPortcoList(list, chosen);
-    if (r.missing.length) toast.warning(`Not in the PortCo List: ${r.missing.join(", ")}`);
+    if (r.missing.length) toast.warning(`Not a saved PortCo: ${r.missing.join(", ")}`);
     if (!r.text) return;
     onAppend(r.text);
     setOpen(false);

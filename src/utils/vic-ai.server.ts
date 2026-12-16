@@ -80,9 +80,9 @@ export function vicTools(opts: { teamEmail: string; kbFolderIds: string[] }) {
       execute: async ({ query, offset = 0, limit = 250 }) => {
         const { buildPortfolioCompanies } = await import("./sheets.server");
         const all = await buildPortfolioCompanies();
-        const list = query.trim() ? all.filter((c) => hit(query, c.name, c.sector, c.location, c.description, c.website)) : all;
+        const list = query.trim() ? all.filter((c) => hit(query, c.name, c.sector, c.location, c.tagline || "", c.description, c.website)) : all;
         const page = list.slice(offset, offset + limit);
-        return { companies: page.map((c) => ({ name: c.name, sector: c.sector, website: c.website, location: c.location, summary: (c.description || "").slice(0, 1200) })), total: list.length, offset, truncated: offset + page.length < list.length };
+        return { companies: page.map((c) => ({ name: c.name, sector: c.sector, website: c.website, location: c.location, tagline: c.tagline || "", summary: (c.description || c.tagline || "").slice(0, 1200) })), total: list.length, offset, truncated: offset + page.length < list.length };
       },
     }),
     searchSignals: tool({

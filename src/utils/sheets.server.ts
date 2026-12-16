@@ -1,4 +1,5 @@
 import { findCompanyClash, parseDomainList, validateDomainAliases } from "@/lib/company-domains";
+import { shownDescriptions } from "@/lib/portco-descriptions";
 import type {
   Contact,
   TargetLead,
@@ -2564,7 +2565,9 @@ const PORTFOLIO_COLS: Record<string, string> = {
   website: "website",
   "focus area(s)": "domain",
   hq: "location",
-  summary: "description",
+  summary: "legacySummary",
+  "short tagline": "tagline",
+  "long description": "longDescription",
   "domain aliases": "domainAliases",
   "dismissed domains": "dismissedDomains",
   "profile overrides": "profileOverrides",
@@ -4082,8 +4085,6 @@ export interface PortfolioCompanyInput {
   focusArea?: string;
   /** Maps to the "HQ" column. */
   location?: string;
-  /** Maps to the "Summary" column. */
-  description?: string;
   /** Company LinkedIn page — written to the "LinkedIn URL" column. */
   linkedinUrl?: string;
 }
@@ -4121,7 +4122,7 @@ export async function addPortfolioCompany(data: PortfolioCompanyInput): Promise<
     website: (data.website || "").trim(),
     "focus area(s)": (data.focusArea || "").trim(),
     hq: (data.location || "").trim(),
-    summary: (data.description || "").trim(),
+    summary: "",
     "linkedin url": (data.linkedinUrl || "").trim(),
   };
 
@@ -4158,7 +4159,6 @@ export async function updatePortfolioCompany(entry: {
   website?: string;
   focusArea?: string;
   location?: string;
-  description?: string;
   /** Verified extra email domains; undefined leaves the cell untouched. */
   domainAliases?: string[];
   /** Dismissed suggestion domains; undefined leaves the cell untouched. */
@@ -4239,7 +4239,6 @@ export async function updatePortfolioCompany(entry: {
     website: (entry.website || "").trim(),
     "focus area(s)": (entry.focusArea || "").trim(),
     hq: (entry.location || "").trim(),
-    summary: (entry.description || "").trim(),
   };
   if (aliasCell !== undefined) valueByHeader["domain aliases"] = aliasCell;
   if (entry.linkedinUrl !== undefined) valueByHeader["linkedin url"] = normalizeLinkedinUrl(entry.linkedinUrl);
@@ -4549,7 +4548,7 @@ export async function buildTargetCampaigns(): Promise<string[]> {
 /**
  * Fill blank Portfolio Companies cells for a named company. Never overwrites
  * existing sheet values. Keys map to sheet columns: website, hq (location),
- * summary (description), focus area(s) (domain).
+ * focus area(s) (domain). Descriptions are human-authored and never filled here.
  * Returns the sheet column labels that were written.
  */
 export async function fillBlankPortfolioFields(
@@ -4557,7 +4556,6 @@ export async function fillBlankPortfolioFields(
   fields: {
     website?: string;
     location?: string;
-    description?: string;
     domain?: string;
   },
 ): Promise<string[]> {
@@ -4573,13 +4571,11 @@ export async function fillBlankPortfolioFields(
   const colFor: Record<string, string> = {
     website: "website",
     location: "hq",
-    description: "summary",
     domain: "focus area(s)",
   };
   const proposed: Record<string, string> = {};
   if (fields.website?.trim()) proposed.website = fields.website.trim();
   if (fields.location?.trim()) proposed.location = fields.location.trim();
-  if (fields.description?.trim()) proposed.description = fields.description.trim();
   if (fields.domain?.trim()) proposed.domain = fields.domain.trim();
 
   let rowNumber = -1; // 1-based sheet row
@@ -4670,7 +4666,7 @@ export async function buildPortfolioCompanies(fresh = false): Promise<PortfolioC
       profileOverrides: parseProfileOverrides(c.profileOverrides),
       linkedinUrl: "",
       location: c.location || "",
-      description: c.description || "",
+      ...shownDescriptions(c.tagline, c.longDescription, c.legacySummary),
       contactName: "",
       contactEmail: "",
       contactPhone: "",

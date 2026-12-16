@@ -23,7 +23,8 @@ describe("landscapes-payload", () => {
         urid: "urid-vast",
         name: "VAST Data",
         website: "vastdata.com",
-        description: "Old CRM description",
+        tagline: "Approved AI data platform one-liner.",
+        description: "Longer VAST description.",
         location: "New York, NY",
         sector: "AI Infrastructure",
         domain: "Cloud" as const,
@@ -56,16 +57,13 @@ describe("landscapes-payload", () => {
       { urid: "urid-vast", company: "VAST Data", fields: { "DTC Priority": "1 - Needle Mover", "DTC Investment ($M)": "25" } },
     ];
 
-    const portcoList = [
-      { name: "VAST Data", website: "https://www.vastdata.com", summary: "Approved AI data platform one-liner." },
-    ];
-
-    const rows = buildLandscapesPreviewRows(companies, profiles, portcoList);
+    const rows = buildLandscapesPreviewRows(companies, profiles);
     expect(rows.map((r) => r.name)).toEqual(["Exotec", "Netskope", "VAST Data"]);
 
     const vast = rows.find((r) => r.name === "VAST Data");
     expect(vast?.summary).toBe("Approved AI data platform one-liner.");
-    expect(vast?.summary_source).toBe("portco_list");
+    expect(vast?.description).toBe("Longer VAST description.");
+    expect(vast?.summary_source).toBe("crm");
     expect(vast?.website).toBe("https://vastdata.com");
     expect(vast?.is_active).toBe(true);
     expect(vast?.priority).toBe("1 - Needle Mover");
@@ -76,7 +74,8 @@ describe("landscapes-payload", () => {
 
     const exotec = rows.find((r) => r.name === "Exotec");
     expect(exotec?.domain).toBe("Supply Chain");
-    expect(exotec?.summary_source).toBe("crm");
+    expect(exotec?.summary).toBeNull();
+    expect(exotec?.summary_source).toBe("none");
     expect(exotec?.is_active).toBe(true);
     expect(exotec?.priority).toBeNull();
   });
@@ -103,7 +102,6 @@ describe("landscapes-payload", () => {
         },
       ],
       [{ urid: "urid-sentra", company: "Sentra", fields: { "DTC Priority": "2 - Nurture", "DTC Ownership": "14%" } }],
-      [],
     );
 
     const payload = buildLandscapesSyncPayload(rows, "2026-11-30T19:00:00.000Z");
@@ -114,6 +112,7 @@ describe("landscapes-payload", () => {
     const exported = payload.companies[0]!;
     expect(Object.keys(exported).sort()).toEqual([
       "crm_urid",
+      "description",
       "domain",
       "focus_area",
       "hq",

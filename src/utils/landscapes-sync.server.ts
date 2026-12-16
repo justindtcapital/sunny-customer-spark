@@ -7,7 +7,6 @@ import {
 } from "@/lib/landscapes-payload";
 import { buildPortfolioCompanies, logOpsEvent } from "./sheets.server";
 import { readProfiles } from "./portco-store.server";
-import { loadPortcoList } from "./portco-list.server";
 import { runInBackground } from "./background.server";
 
 export interface LandscapesSyncConfigStatus {
@@ -72,21 +71,11 @@ export async function authenticateLandscapesRequest(request: Request): Promise<R
 
 /** Load fresh or cached sanitized portfolio payload from Sheets + Profiles + PortCo List. */
 export async function loadLandscapesFeed(fresh = false): Promise<LandscapesFeedResult> {
-  const [companies, profiles, listOutcome] = await Promise.all([
-    buildPortfolioCompanies(fresh),
-    readProfiles(fresh),
-    loadPortcoList()
-      .then((res) => ({ list: res.list, warning: undefined as string | undefined }))
-      .catch((err) => ({
-        list: [],
-        warning: `Could not read Drive PortCo List (${err instanceof Error ? err.message : String(err)}); using CRM summaries where available.`,
-      })),
-  ]);
+  const [companies, profiles] = await Promise.all([buildPortfolioCompanies(fresh), readProfiles(fresh)]);
 
   const rows = buildLandscapesPreviewRows(
     companies,
     profiles.map((p) => ({ urid: p.urid, company: p.company, fields: p.fields })),
-    listOutcome.list,
   );
   const payload = buildLandscapesSyncPayload(rows);
   const out: LandscapesFeedResult = {
@@ -94,7 +83,6 @@ export async function loadLandscapesFeed(fresh = false): Promise<LandscapesFeedR
     rows,
     config: getLandscapesConfig(),
   };
-  if (listOutcome.warning) out.portcoListWarning = listOutcome.warning;
   return out;
 }
 

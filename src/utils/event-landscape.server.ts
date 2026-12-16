@@ -124,7 +124,7 @@ async function resolvePortcoDetails(namesOrUrids: string[]): Promise<
       urid: match?.urid || match?.id || raw,
       domain: match?.domain || "",
       sector: match?.sector || "",
-      summary: (match?.description || "").slice(0, 260),
+      summary: (match?.description || match?.tagline || "").slice(0, 260),
     };
   });
 }
@@ -140,7 +140,7 @@ async function loadActivePortcoCatalog(): Promise<LandscapePortcoOption[]> {
         urid: r.crm_urid,
         domain: r.domain || "",
         sector: r.focus_area || "",
-        summary: (r.summary || "").slice(0, 240),
+        summary: (r.description || r.summary || "").slice(0, 240),
       }));
   } catch {
     const companies = await buildPortfolioCompanies().catch(() => []);
@@ -150,7 +150,7 @@ async function loadActivePortcoCatalog(): Promise<LandscapePortcoOption[]> {
         urid: c.urid || c.id || c.name.trim(),
         domain: c.domain || "",
         sector: c.sector || "",
-        summary: (c.description || "").slice(0, 240),
+        summary: (c.description || c.tagline || "").slice(0, 240),
       }))
       .filter((c) => Boolean(c.name))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));

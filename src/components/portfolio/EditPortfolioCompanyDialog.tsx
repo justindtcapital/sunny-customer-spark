@@ -113,7 +113,6 @@ export function EditPortfolioCompanyDialog({
   const [website, setWebsite] = useState("");
   const [focusArea, setFocusArea] = useState("");
   const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
   const [aliases, setAliases] = useState("");
   const [linkedin, setLinkedin] = useState("");
   const [profile, setProfile] = useState<Record<string, string>>({});
@@ -132,9 +131,8 @@ export function EditPortfolioCompanyDialog({
       if (!linkedin.trim() && r.linkedinUrl && isLinkedInCompanyUrl(r.linkedinUrl)) setLinkedin(normalizeLinkedinUrl(r.linkedinUrl));
       if (!focusArea.trim() && r.focusArea) setFocusArea(r.focusArea);
       if (!location.trim() && r.location) setLocation(r.location);
-      if (!description.trim() && r.description) setDescription(r.description);
       setFindNote(
-        r.website || r.description
+        r.website || r.linkedinUrl
           ? "Filled empty fields. Check the website and LinkedIn are the right company before saving."
           : "No match found. Add the website or LinkedIn page by hand.",
       );
@@ -152,7 +150,6 @@ export function EditPortfolioCompanyDialog({
     setWebsite(company.website || "");
     setFocusArea(company.sector || "");
     setLocation(company.location || "");
-    setDescription(company.description || "");
     setAliases((company.domainAliases || []).join(", "));
     setLinkedin(company.linkedinUrl || "");
     setProfile(Object.fromEntries(PROFILE_FIELD_DEFS.map((d) => [d.name, initialDraft(d, fieldValue(company.asanaFields, d.name))])));
@@ -171,7 +168,6 @@ export function EditPortfolioCompanyDialog({
         website: website.trim(),
         focusArea: focusArea.trim(),
         location: location.trim(),
-        description: description.trim(),
         domainAliases: parseDomainList(aliases),
         linkedinUrl: normalizeLinkedinUrl(linkedin),
         // Only changed profile values are sent, with the value they started from (conflict check).
@@ -201,7 +197,6 @@ export function EditPortfolioCompanyDialog({
         sector: payload.focusArea,
         domain: domainFromFocus(payload.focusArea),
         location: payload.location,
-        description: payload.description,
         linkedinUrl: payload.linkedinUrl,
         asanaFields: (() => {
           const out: Record<string, string> = { ...(company.asanaFields || {}) };
@@ -265,10 +260,6 @@ export function EditPortfolioCompanyDialog({
               </div>
             </div>
             <p className="text-[10px] text-muted-foreground">The tagline under the company name reads “Focus area · HQ”.</p>
-            <div>
-              <Label className={labelClass}>Description</Label>
-              <Textarea className="text-sm min-h-[110px]" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What the company does…" />
-            </div>
           </section>
 
           <section className="space-y-3 border-t border-border pt-4">

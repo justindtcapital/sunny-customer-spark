@@ -68,3 +68,7 @@
 
 ## Note review
 - [x] Compact filing and tracking into two columns; bottom Mark complete uses the existing review save beside + Next step; signed-in wide/narrow checks passed without saving real notes.
+
+## PortCo descriptions
+- [x] Short tagline + long description fields with pencil editor; 103 companies loaded from the edited list after backups of both sheets; old summaries cleared; emails and Landscapes read the new fields; signed-in Akka check passed.
+- [ ] Ten companies not in the edited list are blank (Datometry, Entro, LayerX, Mirantis, Netskope, Regrello, Rivos, RunPod, Swish.ai, Xometry) — waiting on wording from Chris.

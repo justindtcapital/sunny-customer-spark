@@ -63,3 +63,30 @@ export const saveProfileCellFn = createServerFn({ method: "POST" })
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
+
+/** Save a PortCo's short tagline and long description (the only editor for these fields). */
+export const savePortcoDescriptionsFn = createServerFn({ method: "POST" })
+  .middleware([requireTeamAuth])
+  .inputValidator((d) => {
+    const text = z.string().max(4000);
+    return z.object({
+      urid: z.string().max(80).optional(), name: z.string().min(1).max(200),
+      tagline: z.string().max(300), description: text,
+      expected: z.object({ tagline: text, description: text }),
+    }).parse(d);
+  })
+  .handler(async ({ data, context }): Promise<{ ok: true; tagline: string; description: string; syncError?: string } | { ok: false; error: string }> => {
+    try {
+      const { savePortcoDescriptions } = await import("./portco-store.server");
+      const { teamMemberFor } = await import("@/lib/user-ownership");
+      const by = teamMemberFor(context.teamEmail)?.displayName || context.teamEmail;
+      const { urid, ...rest } = data;
+      const saved = await savePortcoDescriptions({ ...rest, ...(urid ? { urid } : {}) }, by);
+      const { notifyLandscapesInBackground } = await import("./landscapes-sync.server");
+      await notifyLandscapesInBackground(`description:${data.name}`, by);
+      return { ok: true, ...saved };
+    } catch (e) {
+      console.error("[portco-descriptions] save failed", e);
+      return { ok: false, error: e instanceof Error ? e.message : "Could not save" };
+    }
+  });

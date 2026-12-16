@@ -452,7 +452,10 @@ export interface PortfolioCompany {
   website: string;
   linkedinUrl: string;
   location: string;
+  /** Long description ("Long Description" column); human-authored. */
   description: string;
+  /** One-line tagline ("Short Tagline" column); human-authored. */
+  tagline?: string;
   contactName: string;
   contactEmail: string;
   contactPhone: string;

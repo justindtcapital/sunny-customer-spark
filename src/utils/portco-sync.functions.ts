@@ -94,7 +94,6 @@ export const syncPortcoFromAsana = createServerFn({ method: "POST" })
       const sheetFieldsUpdated = await fillBlankPortfolioFields(companyName, {
         website: profile.website,
         location: profile.location,
-        description: profile.description,
         domain: profile.sector,
       }).catch(() => [] as string[]);
 

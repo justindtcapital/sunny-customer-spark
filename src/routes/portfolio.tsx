@@ -412,7 +412,7 @@ function PortfolioPage() {
         if (
           filters.search &&
           !c.name.toLowerCase().includes(filters.search.toLowerCase()) &&
-          !c.description.toLowerCase().includes(filters.search.toLowerCase())
+          !`${c.tagline || ""} ${c.description}`.toLowerCase().includes(filters.search.toLowerCase())
         )
           return false;
         if (filters.sector.length && !focusAreaMatches(c.sector, filters.sector)) return false;

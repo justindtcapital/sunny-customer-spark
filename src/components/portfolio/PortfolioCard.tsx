@@ -57,11 +57,11 @@ export function PortfolioCard({
           <Badge variant="outline" className="text-[10px] shrink-0">{company.domain}</Badge>
         </div>
 
-        {company.description ? (
-          <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{company.description}</p>
+        {company.tagline ? (
+          <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{company.tagline}</p>
         ) : (
           <p className="text-xs italic text-muted-foreground/70 mb-3">
-            {company.website?.trim() ? "No summary yet — open and click Edit to add one." : "No website yet — open and Edit to add it."}
+            {company.website?.trim() ? "No tagline yet — open the company and use the pencil to add one." : "No website yet — open and Edit to add it."}
           </p>
         )}
 

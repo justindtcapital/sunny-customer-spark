@@ -1,5 +1,4 @@
 import { domainCategory, type PortfolioCompany } from "./types";
-import { findPortco, type PortcoListEntry } from "./portco-list";
 import { applyProfileOverrides } from "./portco-list-view";
 import { isExitedSignalCompany, signalCompaniesWithProfiles } from "./signal-company";
 
@@ -15,7 +14,10 @@ export interface LandscapesCompanyPayload {
   slug: string;
   name: string;
   website: string | null;
+  /** Short tagline. */
   summary: string | null;
+  /** Long description. */
+  description: string | null;
   hq: string | null;
   focus_area: string | null;
   domain: string;
@@ -23,7 +25,7 @@ export interface LandscapesCompanyPayload {
   priority: string | null;
 }
 
-export type LandscapesSummarySource = "portco_list" | "crm" | "none";
+export type LandscapesSummarySource = "crm" | "none";
 
 export interface LandscapesPreviewRow extends LandscapesCompanyPayload {
   summary_source: LandscapesSummarySource;
@@ -77,12 +79,11 @@ function extractDtcPriority(company: Pick<PortfolioCompany, "asanaFields" | "pro
 
 /**
  * Build sanitized preview rows from CRM Portfolio Companies, PortCo Profiles
- * (for authoritative Exited status), and the approved Drive PortCo List.
+ * (for authoritative Exited status). Tagline and description come only from the CRM.
  */
 export function buildLandscapesPreviewRows(
-  companies: ReadonlyArray<Pick<PortfolioCompany, "id" | "urid" | "name" | "website" | "description" | "location" | "sector" | "domain" | "asanaFields" | "profileOverrides">>,
+  companies: ReadonlyArray<Pick<PortfolioCompany, "id" | "urid" | "name" | "website" | "tagline" | "description" | "location" | "sector" | "domain" | "asanaFields" | "profileOverrides">>,
   profiles: ReadonlyArray<LandscapesProfileInput>,
-  portcoList: ReadonlyArray<PortcoListEntry>,
 ): LandscapesPreviewRow[] {
   const withProfiles = signalCompaniesWithProfiles([...companies], [...profiles]);
   const seenKey = new Set<string>();
@@ -100,17 +101,9 @@ export function buildLandscapesPreviewRows(
     seenKey.add(dedupeKey);
     seenKey.add(`slug:${slug}`);
 
-    const approved = findPortco([...portcoList], name);
-    const approvedSummary = cleanText(approved?.summary);
-    const crmSummary = cleanText(company.description);
-    const summary = approvedSummary ?? crmSummary;
-    const summary_source: LandscapesSummarySource = approvedSummary
-      ? "portco_list"
-      : crmSummary
-        ? "crm"
-        : "none";
-
-    const website = normalizeWebsiteUrl(company.website) ?? normalizeWebsiteUrl(approved?.website);
+    const summary = cleanText(company.tagline);
+    const summary_source: LandscapesSummarySource = summary ? "crm" : "none";
+    const website = normalizeWebsiteUrl(company.website);
     const is_active = !isExitedSignalCompany(company);
     const priority = extractDtcPriority(company);
 
@@ -120,6 +113,7 @@ export function buildLandscapesPreviewRows(
       name,
       website,
       summary,
+      description: (company.description || "").trim() || null,
       hq: cleanText(company.location),
       focus_area: cleanText(company.sector),
       domain: domainCategory(company.domain),
@@ -143,6 +137,7 @@ export function buildLandscapesSyncPayload(
     name: row.name,
     website: row.website,
     summary: row.summary,
+    description: row.description,
     hq: row.hq,
     focus_area: row.focus_area,
     domain: row.domain,

@@ -1,11 +1,8 @@
 import { getAccessToken } from "./sheets.server";
-import { parsePortcoList, type PortcoListEntry } from "@/lib/portco-list";
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { planPortcoMirror, type PortcoMirrorInput } from "@/lib/portco-sheet-sync";
 
-let cache: { at: number; list: PortcoListEntry[]; file: string } | null = null;
-
-/** Newest "PortCo List …" spreadsheet in Drive (or PORTCO_LIST_FILE_ID), exported as CSV. */
+/** The Drive list only receives copies of CRM edits; nothing reads descriptions from it. Newest "PortCo List …" spreadsheet in Drive (or PORTCO_LIST_FILE_ID), exported as CSV. */
 export const resolvePortcoList = createServerOnlyFn(async () => {
   const token = await getAccessToken();
   const h = { Authorization: `Bearer ${token}` };
@@ -21,23 +18,6 @@ export const resolvePortcoList = createServerOnlyFn(async () => {
     id = f.id; file = f.name;
   }
   return { id, file: file || id, headers: h };
-});
-
-export const loadPortcoList = createServerOnlyFn(async (): Promise<{ list: PortcoListEntry[]; file: string }> => {
-  // A fresh read prevents other Worker instances serving old approved descriptions after a save.
-  const { id, file, headers: h } = await resolvePortcoList();
-  const metaResponse = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=sheets.properties`, { headers: h, signal: AbortSignal.timeout(15000) });
-  if (!metaResponse.ok) throw new Error(`PortCo List metadata [${metaResponse.status}]: ${await metaResponse.text()}`);
-  const meta = await metaResponse.json() as { sheets?: { properties: { title: string; sheetId: number } }[] };
-  const tab = meta.sheets?.find(s => /^portfolio companies$/i.test(s.properties.title)) || meta.sheets?.find(s => !/backup|archived/i.test(s.properties.title));
-  if (!tab) throw new Error("PortCo List active tab missing");
-  const range = `'${tab.properties.title.replace(/'/g, "''")}'`;
-  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(range)}`, { headers: h, cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  if (!r.ok) throw new Error(`PortCo List export failed [${r.status}]: ${await r.text()}`);
-  const values = await r.json() as { values?: string[][] };
-  const csv = (values.values || []).map(row => row.map(value => `"${value.replace(/"/g, '""')}"`).join(",")).join("\n");
-  cache = { at: Date.now(), list: parsePortcoList(csv), file: file || id };
-  return cache;
 });
 
 export const mirrorPortco = createServerOnlyFn(async (input: PortcoMirrorInput): Promise<{ syncError?: string }> => {
@@ -67,7 +47,6 @@ export const mirrorPortco = createServerOnlyFn(async (input: PortcoMirrorInput):
       const data = plan.row.flatMap((value, index) => value !== (rows[plan.rowIndex]?.[index] || "") ? [{ range: `${range}!${letters(index)}${plan.rowIndex + 1}`, values: [[value]] }] : []);
       if (data.length) await request("/values:batchUpdate", "POST", { valueInputOption: "RAW", data });
     }
-    cache = null;
     return {};
   } catch (error) {
     console.error("PortCo mirror failed", error);

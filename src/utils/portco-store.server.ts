@@ -3,7 +3,8 @@
  * Sheets tabs). Replaces Asana as the source of truth: every write lands here, never in Asana.
  * Edits re-read the row fresh, refuse conflicting changes, write only changed cells and log them.
  */
-import { addHeaderColumns, appendSheetRows, colLetters, deleteSheetRow, ensureTab, fetchSheetTab, updateSheetCells } from "./sheets.server";
+import { TAB_NAMES, addHeaderColumns, appendSheetRows, colLetters, deleteSheetRow, ensureColumn, ensureTab, fetchSheetTab, updateSheetCells } from "./sheets.server";
+import { planDescriptionSave, shownDescriptions, type PortcoDescriptions } from "@/lib/portco-descriptions";
 import type { Workstream, WorkstreamSegment } from "@/lib/workstream-parse";
 import type { FieldChange } from "@/lib/asana-field-payload";
 import { PORTDEV_OPS } from "@/lib/portco-import";
@@ -458,4 +459,51 @@ export async function deleteWorkstream(gid: string, by: string): Promise<Deleted
     );
   }
   return { gid: id, company, name, segment, hadDellStatus: synced.length > 0 };
+}
+
+// ─── PortCo tagline + description ───────────────────────────────────
+/**
+ * Save the two human-authored description fields on the Portfolio Companies row.
+ * Fresh read, URID-first, refuses a conflicting edit, writes only these cells, logs the
+ * change, then copies the tagline to the Drive PortCo List.
+ */
+export async function savePortcoDescriptions(
+  entry: { urid?: string; name: string; tagline: string; description: string; expected: PortcoDescriptions },
+  by: string,
+): Promise<{ tagline: string; description: string; syncError?: string }> {
+  const tab = TAB_NAMES.portfolio;
+  await ensureColumn(tab, "Short Tagline");
+  await ensureColumn(tab, "Long Description");
+  const rows = await fetchSheetTab(tab, true);
+  const headers = (rows[0] || []).map((h) => h.trim().toLowerCase());
+  const at = (h: string) => headers.indexOf(h);
+  const [uridIdx, nameIdx, tagIdx, longIdx, oldIdx] = [at("urid"), at("company name"), at("short tagline"), at("long description"), at("summary")];
+  if (nameIdx < 0 || tagIdx < 0 || longIdx < 0) throw new Error("The Portfolio Companies tab is missing its description columns.");
+  const wantUrid = (entry.urid || "").trim().toLowerCase();
+  const wantName = entry.name.trim().toLowerCase();
+  const hits = rows.flatMap((r, i) => {
+    if (i === 0) return [];
+    if (wantUrid) return uridIdx >= 0 && (r[uridIdx] || "").trim().toLowerCase() === wantUrid ? [i] : [];
+    return (r[nameIdx] || "").trim().toLowerCase() === wantName ? [i] : [];
+  });
+  const index = hits[0];
+  if (hits.length !== 1 || index === undefined) throw new Error(`Could not find exactly one saved company for ${entry.name}. Reload and try again.`);
+  const row = rows[index] || [];
+  const current = shownDescriptions(row[tagIdx], row[longIdx], oldIdx >= 0 ? row[oldIdx] : "");
+  const plan = planDescriptionSave(current, entry.expected, entry);
+  if (!plan.ok) throw new Error(plan.error);
+  const next = { tagline: plan.changes.find((c) => c.field === "Short Tagline")?.after ?? current.tagline, description: plan.changes.find((c) => c.field === "Long Description")?.after ?? current.description };
+  if (!plan.changes.length) return next;
+  const updates = [
+    { range: `${colLetters(tagIdx)}${index + 1}`, value: next.tagline },
+    { range: `${colLetters(longIdx)}${index + 1}`, value: next.description },
+  ];
+  // The old single summary is retired once either new field is saved, so it can never reappear.
+  if (oldIdx >= 0 && (row[oldIdx] || "").trim()) updates.push({ range: `${colLetters(oldIdx)}${index + 1}`, value: "" });
+  await updateSheetCells(tab, updates, true);
+  const urid = uridIdx >= 0 ? (row[uridIdx] || "").trim() : "";
+  const company = (row[nameIdx] || entry.name).trim();
+  await logChanges("profile", urid || company, company, by, plan.changes);
+  const { mirrorPortco } = await import("./portco-list.server");
+  return { ...next, ...await mirrorPortco({ name: company, description: next.tagline, ...(urid ? { urid } : {}) }) };
 }
