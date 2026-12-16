@@ -573,12 +573,13 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
             </div>
           ) : (
             <>
+              <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 @lg:grid-cols-2" data-testid="note-filing-grid">
               {!isActivity && item.driveUrl && (
                 <section className="space-y-1.5">
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">File to</h4>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="grid grid-cols-2 gap-1">
                     {([["portco", "PortCo folder"], ["operations", OPERATIONS_FOLDER], ["network", "Network Updates"], ["investor", "Investor Call"]] as const).map(([k, l]) => (
-                      <Button key={k} size="sm" variant={folder === k ? "default" : "outline"} onClick={() => setFolder(k)}>{l}</Button>
+                      <Button key={k} size="sm" className="h-7 px-1.5 text-[11px]" variant={folder === k ? "default" : "outline"} onClick={() => setFolder(k)}>{l}</Button>
                     ))}
                   </div>
                   {folder === "investor" && (
@@ -610,7 +611,7 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Activity tracking</h4>
                   <div className="flex flex-wrap gap-1.5">
                     {(["BD", "GTM"] as const).map((t) => (
-                      <Button key={t} size="sm" variant={actTracks.includes(t) ? "default" : "outline"}
+                      <Button key={t} size="sm" className="h-7 px-2 text-[11px]" variant={actTracks.includes(t) ? "default" : "outline"}
                         onClick={() => setActTracks((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]))}>{t}</Button>
                     ))}
                   </div>
@@ -632,7 +633,7 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Partners</h4>
                 <Popover>
                   <PopoverTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-8 w-60 justify-between text-xs font-normal">
+                    <Button variant="outline" size="sm" className="h-7 w-full min-w-0 justify-between text-[11px] font-normal">
                       <span className="truncate">{chosenPartners.length ? chosenPartners.join(", ") : "Tag partners (optional)"}</span>
                       <ChevronDown className="h-3.5 w-3.5 opacity-60" />
                     </Button>
@@ -660,10 +661,10 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
               </section>
               <section className="space-y-1.5">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isNews ? "PortCo" : "PortCo & workstream"}</h4>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid min-w-0 gap-1.5">
                   <Popover>
                     <PopoverTrigger asChild>
-                      <Button variant="outline" size="sm" className="h-8 w-60 justify-between text-xs font-normal">
+                      <Button variant="outline" size="sm" className="h-7 w-full min-w-0 justify-between text-[11px] font-normal">
                         <span className="truncate">{chosen.length ? chosen.join(", ") : "Pick PortCos"}</span>
                         <ChevronDown className="h-3.5 w-3.5 opacity-60" />
                       </Button>
@@ -688,7 +689,7 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
                     </PopoverContent>
                   </Popover>
                   {!isNews && <Select value={wsChoice} onValueChange={setWsChoice} disabled={!primary}>
-                    <SelectTrigger className="h-8 w-80 text-xs"><SelectValue placeholder={primary ? "Pick workstream" : "Pick a PortCo first"} /></SelectTrigger>
+                    <SelectTrigger className="h-7 w-full min-w-0 text-[11px]"><SelectValue placeholder={primary ? "Pick workstream" : "Pick a PortCo first"} /></SelectTrigger>
                     <SelectContent>
                       {suggestedGid && sugg && (
                         <SelectItem value={suggestedGid}>★ Suggested · {sugg.workstreamName}</SelectItem>
@@ -717,6 +718,8 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
                   )}
                 </div>
               </section>
+
+              </div>
 
               {!isNews && <section className="space-y-1.5">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isActivity ? "People in this email" : "People in this meeting"}</h4>
@@ -852,14 +855,14 @@ function NoteRow({ item, open, onToggle, reviewer, onDone, kind, onActionNow, on
                   </div>
                   );
                 })}
-                <Button size="sm" variant="ghost" onClick={() => setSteps((x) => [...x, { action: "", who: "", other: "", dueDate: "", portco: "", partner: "", whoGuess: false }])}>+ Next step</Button>
               </section>}
 
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="ghost" disabled={saving} onClick={skip}>Skip</Button>
-                <Button size="sm" disabled={saving} onClick={save}>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {!isNews && <Button size="sm" variant="outline" className="mr-auto h-6 px-1.5 text-[10px]" onClick={() => setSteps((x) => [...x, { action: "", who: "", other: "", dueDate: "", portco: "", partner: "", whoGuess: false }])}>+ Next step</Button>}
+                <Button size="sm" variant="ghost" className="h-6 px-1.5 text-[10px]" disabled={saving} onClick={skip}>Skip</Button>
+                <Button size="sm" className="h-6 gap-1 px-1.5 text-[10px] [&_svg]:size-3" disabled={saving} onClick={() => void save()}>
                   {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  {isActivity ? "Confirm" : "Mark reviewed"}
+                  Mark complete
                 </Button>
               </div>
             </>

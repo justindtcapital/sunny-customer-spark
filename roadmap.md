@@ -65,3 +65,6 @@
 ## Dell statuses
 - [x] New Sell-In (7) and Sell-With (8) choices; sheet values renamed with backups
 - [x] Distyl Services / Exotec OEM "Not Moving Forward" statuses cleared (with backups)
+
+## Note review
+- [x] Compact filing and tracking into two columns; bottom Mark complete uses the existing review save beside + Next step; signed-in wide/narrow checks passed without saving real notes.
