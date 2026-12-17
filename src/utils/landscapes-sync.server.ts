@@ -5,6 +5,7 @@ import {
   type LandscapesPreviewRow,
   type LandscapesSyncPayload,
 } from "@/lib/landscapes-payload";
+import { signalCompaniesWithProfiles, signalCompanyKey } from "@/lib/signal-company";
 import { buildPortfolioCompanies, logOpsEvent } from "./sheets.server";
 import { readProfiles } from "./portco-store.server";
 import { runInBackground } from "./background.server";
@@ -69,13 +70,37 @@ export async function authenticateLandscapesRequest(request: Request): Promise<R
   return null;
 }
 
-/** Load fresh or cached sanitized portfolio payload from Sheets + Profiles + PortCo List. */
-export async function loadLandscapesFeed(fresh = false): Promise<LandscapesFeedResult> {
-  const [companies, profiles] = await Promise.all([buildPortfolioCompanies(fresh), readProfiles(fresh)]);
+/**
+ * Load fresh or cached sanitized portfolio payload from Sheets + Profiles, with each
+ * company's public news signals. Signals are read strictly: an unreadable Signals tab
+ * fails the feed, because an empty list tells Landscapes "this company has none".
+ * `signals: false` skips them for in-app callers that only need company rows.
+ */
+export async function loadLandscapesFeed(fresh = false, opts: { signals?: boolean } = {}): Promise<LandscapesFeedResult> {
+  const withSignals = opts.signals ?? true;
+  const [companies, profiles, stored] = await Promise.all([
+    buildPortfolioCompanies(fresh),
+    readProfiles(fresh),
+    withSignals
+      ? import("./signal-store.server").then((m) => m.fetchStoredSignals({ fresh, strict: true }))
+      : Promise.resolve([]),
+  ]);
+
+  // Only public company news filed under an exact PortCo name is a candidate, and the
+  // shared Signals identity gate must confirm it is that company (never a namesake).
+  const portfolio = signalCompaniesWithProfiles(companies, profiles);
+  const portcoKeys = new Set(portfolio.map((c) => signalCompanyKey(c.name)));
+  const candidates = stored.filter(
+    (s) => s.type === "awareness" && !s.person && !s.email && portcoKeys.has(signalCompanyKey(s.company)),
+  );
+  const confirmed = candidates.length
+    ? await (await import("./signal-company.server")).confirmedCompanySignals(candidates, portfolio)
+    : [];
 
   const rows = buildLandscapesPreviewRows(
     companies,
     profiles.map((p) => ({ urid: p.urid, company: p.company, fields: p.fields })),
+    confirmed,
   );
   const payload = buildLandscapesSyncPayload(rows);
   const out: LandscapesFeedResult = {

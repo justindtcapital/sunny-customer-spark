@@ -132,7 +132,7 @@ async function resolvePortcoDetails(namesOrUrids: string[]): Promise<
 /** Load active (non-exited) portfolio companies with approved summaries for wizard selection & V.I.C. matching. */
 async function loadActivePortcoCatalog(): Promise<LandscapePortcoOption[]> {
   try {
-    const { rows } = await loadLandscapesFeed(false);
+    const { rows } = await loadLandscapesFeed(false, { signals: false });
     return rows
       .filter((r) => r.is_active)
       .map((r) => ({

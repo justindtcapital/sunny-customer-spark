@@ -119,6 +119,7 @@ describe("landscapes-payload", () => {
       "is_active",
       "name",
       "priority",
+      "signals",
       "slug",
       "summary",
       "website",

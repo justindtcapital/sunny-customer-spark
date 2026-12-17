@@ -1,11 +1,15 @@
 import { domainCategory, type PortfolioCompany } from "./types";
 import { applyProfileOverrides } from "./portco-list-view";
-import { isExitedSignalCompany, signalCompaniesWithProfiles } from "./signal-company";
+import { isExitedSignalCompany, signalCompanyKey, signalCompaniesWithProfiles } from "./signal-company";
+import { LANDSCAPES_SIGNALS_PER_COMPANY, landscapesSignalsByCompany, type LandscapesCompanySignal, type LandscapesSignalInput } from "./landscapes-signals";
+
+export type { LandscapesCompanySignal } from "./landscapes-signals";
 
 /**
  * Strictly whitelisted PortCo record for DTC Landscapes.
  * Public fields plus `priority` (raw "DTC Priority", stored editor-only in
- * DTC Landscapes and never shown publicly). All other internal CRM fields
+ * DTC Landscapes and never shown publicly) and public news `signals`
+ * (always present: [] means "this company has none"). All other internal CRM fields
  * (ownership, investment, workstreams, notes, stakeholders, contacts) are
  * excluded.
  */
@@ -23,6 +27,8 @@ export interface LandscapesCompanyPayload {
   domain: string;
   is_active: boolean;
   priority: string | null;
+  /** Public company news, newest first. Never omitted. */
+  signals: LandscapesCompanySignal[];
 }
 
 export type LandscapesSummarySource = "crm" | "none";
@@ -80,11 +86,19 @@ function extractDtcPriority(company: Pick<PortfolioCompany, "asanaFields" | "pro
 /**
  * Build sanitized preview rows from CRM Portfolio Companies, PortCo Profiles
  * (for authoritative Exited status). Tagline and description come only from the CRM.
+ * `signals` are stored Signals rows already confirmed as the real PortCo; they
+ * attach by exact company name to the one row kept for that company, and only
+ * to active companies.
  */
 export function buildLandscapesPreviewRows(
   companies: ReadonlyArray<Pick<PortfolioCompany, "id" | "urid" | "name" | "website" | "tagline" | "description" | "location" | "sector" | "domain" | "asanaFields" | "profileOverrides">>,
   profiles: ReadonlyArray<LandscapesProfileInput>,
+  signals: ReadonlyArray<LandscapesSignalInput> = [],
+  now: Date = new Date(),
 ): LandscapesPreviewRow[] {
+  const signalsByName = landscapesSignalsByCompany(signals, now);
+  const rowByKey = new Map<string, LandscapesPreviewRow>();
+  const nameKeysByRow = new Map<LandscapesPreviewRow, Set<string>>();
   const withProfiles = signalCompaniesWithProfiles([...companies], [...profiles]);
   const seenKey = new Set<string>();
   const rows: LandscapesPreviewRow[] = [];
@@ -97,7 +111,12 @@ export function buildLandscapesPreviewRows(
 
     const crmUrid = (company.urid || company.id || slug).trim();
     const dedupeKey = crmUrid.toLowerCase() || slug;
-    if (seenKey.has(dedupeKey) || seenKey.has(`slug:${slug}`)) continue;
+    if (seenKey.has(dedupeKey) || seenKey.has(`slug:${slug}`)) {
+      // A second spelling of a company already in the feed: its news belongs to the kept row.
+      const kept = rowByKey.get(dedupeKey) ?? rowByKey.get(`slug:${slug}`);
+      if (kept) nameKeysByRow.get(kept)?.add(signalCompanyKey(name));
+      continue;
+    }
     seenKey.add(dedupeKey);
     seenKey.add(`slug:${slug}`);
 
@@ -107,7 +126,7 @@ export function buildLandscapesPreviewRows(
     const is_active = !isExitedSignalCompany(company);
     const priority = extractDtcPriority(company);
 
-    rows.push({
+    const row: LandscapesPreviewRow = {
       crm_urid: crmUrid,
       slug,
       name,
@@ -119,8 +138,27 @@ export function buildLandscapesPreviewRows(
       domain: domainCategory(company.domain),
       is_active,
       priority,
+      signals: [],
       summary_source,
-    });
+    };
+    rows.push(row);
+    rowByKey.set(dedupeKey, row);
+    rowByKey.set(`slug:${slug}`, row);
+    nameKeysByRow.set(row, new Set([signalCompanyKey(name)]));
+  }
+
+  const claimed = new Set<string>();
+  for (const row of rows) {
+    if (!row.is_active) continue;
+    const merged = new Map<string, LandscapesCompanySignal>();
+    for (const key of nameKeysByRow.get(row) ?? []) {
+      if (claimed.has(key)) continue;
+      claimed.add(key);
+      for (const signal of signalsByName.get(key) ?? []) if (!merged.has(signal.id)) merged.set(signal.id, signal);
+    }
+    row.signals = [...merged.values()]
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id.localeCompare(b.id)))
+      .slice(0, LANDSCAPES_SIGNALS_PER_COMPANY);
   }
 
   return rows.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
@@ -143,6 +181,14 @@ export function buildLandscapesSyncPayload(
     domain: row.domain,
     is_active: row.is_active,
     priority: row.priority,
+    signals: row.signals.map((signal) => ({
+      id: signal.id,
+      date: signal.date,
+      title: signal.title,
+      summary: signal.summary,
+      category: signal.category,
+      source_url: signal.source_url,
+    })),
   }));
 
   const active_count = companies.filter((c) => c.is_active).length;
